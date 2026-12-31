@@ -12,6 +12,7 @@ dependencies {
     testImplementation libs.gson
     testImplementation libs.protobuf.java
     testImplementation libs.graalvm.polyglot
+    testImplementation libs.graalvm.truffle.api
     testImplementation libs.junit.jupiter
     testRuntimeOnly libs.junit.platform.launcher
 }

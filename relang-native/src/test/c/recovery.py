@@ -82,6 +82,21 @@ def withdraw_unsent():
     assert invoke(path, "status", source=source) == done
 
 
+def withdraw_before_collection():
+    path = OUT / "withdraw-before-collection"
+    source = ('let a = request("echo", 9, 1, 1h); let b = request("echo", 7, 1, 1h); '
+              'a.cancel(); let results: [!Int] = await [a, a, b]; '
+              'match (results[0] & results[1]) { '
+              '(x: ActionCanceled & y: ActionCanceled) -> '
+              'if x.meta.id == y.meta.id { results[2] catch 0 } else { 0 }, _ -> 0 }')
+    start = invoke(path, "start", source=source)
+    assert [r["argument"] for r in start["requests"]] == [integer(7)]
+    assert invoke(path, "status", source=source) == start
+    only = poll(path, start, source=source)
+    assert only["work"]["argument"] == integer(7)
+    complete(invoke(path, "success", only, source=source, **receipt(only["work"])))
+
+
 def lazy_backup():
     path = OUT / "lazy-backup"
     source = ('fn read(n: Int): !Int = await request("echo", n, 1, 1h)\n'
@@ -118,7 +133,11 @@ def replay_orders(directory, command_count, result):
             work = intent["work"]
             assert work["commandKey"] == request["commandKey"] and work["name"] == "echo"
             keys.add(work["commandKey"])
-            state = invoke(path, "success", intent, source=source, **receipt(work))
+            if event.get("fail"):
+                state = invoke(path, "failure", intent, source=source, **identity(work),
+                               message="offline", evidence="rejected")
+            else:
+                state = invoke(path, "success", intent, source=source, **receipt(work))
             assert state == invoke(path, "status", source=source)
             expected = event["pending"]
         assert not state["requests"] and len(keys) == command_count
@@ -348,9 +367,11 @@ if __name__ == "__main__":
     replay_orders(QUEUED.with_name("handle-identity"), 2, 42)
     replay_orders(QUEUED.with_name("wait-await"), 2, 42)
     replay_orders(QUEUED.with_name("direct-join"), 2, 42)
+    replay_orders(QUEUED.with_name("positional-await"), 2, 42)
     replay_orders(QUEUED.with_name("direct-race"), 2, 42)
     replay_orders(QUEUED.with_name("transitive-calls"), 2, 42)
     withdraw_unsent()
+    withdraw_before_collection()
     lazy_backup()
     race_and_reconcile()
     corrupt_pair()

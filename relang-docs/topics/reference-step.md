@@ -39,6 +39,26 @@ The trace uses zero-based positions for readability. A real host sends
 the operation ID from each command. Deliver replies against the most
 recent state. Reusing the state from the start would lose the early reply.
 
+## Collecting command results
+
+[Awaiting a list](reference-list-await.md) preserves input positions.
+The step emits one command for each dispatch. Here two commands fill
+three positions. Command 1 settles first. The program still waits for
+command 0, whose reply then fills the first two positions.
+
+<code-block lang="text" src="../examples/step/list-await.re"/>
+
+A position in the result is independent of the command index in
+the trace. The next program withdraws `a` before the first commit.
+Only `b` emits a command, so the trace calls it command 0.
+The two positions for `a` share a cancellation ID after restart.
+
+<code-block lang="text" src="../examples/step/list-cancel.re"/>
+
+Both programs wait on individual operation IDs. There is no separate
+command for the list. Keep the [saved positions](reference-state-format.md#list-collection)
+with the continuation and deliver one reply per transition.
+
 ## Joining commands
 
 Use [a join](reference-coordination.md#selecting-the-original-handles)
@@ -65,6 +85,10 @@ of the first two operands. An identical retry of a queued or settled
 reply keeps its original admission.
 A join formed later can still exceed the limit when saving a checkpoint.
 The step then fails before publishing new commands.
+Collecting a list reserves two more levels along each path for the list
+and its element. A flat join in that list can therefore have at most 47
+scalar operands. Repeating the same handle adds no further depth.
+The compiler checks known product depths even after an earlier wait.
 For larger groups, combine smaller joins in a balanced tree. This changes
 the grouping of both the selected handles and the collected values.
 

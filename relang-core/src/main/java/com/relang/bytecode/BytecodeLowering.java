@@ -487,17 +487,7 @@ final class BytecodeLowering {
             case ExprAndContext a -> logical(result, AND, a.left, a.right);
             case ExprOrContext o -> logical(result, OR, o.left, o.right);
             case ExprAwaitContext a when a.op.getText().equals("wait") -> select(a, result);
-            case ExprAwaitContext a -> {
-                var handle = expression(a.expr());
-                if (type instanceof ReLangType.UnknownType) {
-                    body.add(new Await(result, handle, site(a), location(a)));
-                } else {
-                    // Pending handles carry no result type at runtime. Check a concrete await when observed.
-                    var observed = temporary(new ReLangType.UnknownType());
-                    body.add(new Await(observed, handle, site(a), location(a)));
-                    emitCheck(result, observed, a);
-                }
-            }
+            case ExprAwaitContext a -> collect(a, result);
             case ExprListContext list -> {
                 int base = operands.size();
                 for (var item : list.expr()) retain(item);
@@ -626,6 +616,70 @@ final class BytecodeLowering {
         var descriptor = ModuleFile.encodeBindingType(new ReLangType.FailureType(), declarationsByType);
         body.add(new Binary(failed, "is", value, constant(descriptor, STRING_TYPE)));
         return failed;
+    }
+
+    private void collect(ExprAwaitContext prefix, Slot result) {
+        var input = expression(prefix.expr());
+        var type = checked.typeOf(prefix.expr());
+        var output = result.type() instanceof ReLangType.UnknownType ? result : temporary(new ReLangType.UnknownType());
+        if (type instanceof ReLangType.ListType) {
+            collectPositions(prefix, input, output);
+        } else if (mayBeList(type)) {
+            var scalar = label();
+            var end = label();
+            var list = temporary(BoolType.INSTANCE);
+            body.add(new Unary(list, IS_LIST, input, location(prefix)));
+            body.add(new BranchUnless(list, scalar, span(prefix)));
+            collectPositions(prefix, input, output);
+            body.add(new Jump(end));
+            body.add(scalar);
+            body.add(new Await(output, input, site(prefix), location(prefix)));
+            body.add(end);
+        } else {
+            body.add(new Await(output, input, site(prefix), location(prefix)));
+        }
+        // Check the actual outcome when observed. A pending handle carries no runtime payload type.
+        if (result != output) emitCheck(result, output, prefix);
+    }
+
+    private static boolean mayBeList(ReLangType type) {
+        return switch (type) {
+            case ReLangType.ListType ignored -> true;
+            case ReLangType.UnknownType ignored -> true;
+            case ReLangType.OptionalType optional -> mayBeList(optional.inner());
+            case ReLangType.UnionType union -> union.alternatives().stream().anyMatch(BytecodeLowering::mayBeList);
+            default -> false;
+        };
+    }
+
+    // The operation table already holds every settled outcome. Save references and a cursor,
+    // observe each position once and materialize the list only after the last observation.
+    private void collectPositions(ExprAwaitContext prefix, Slot input, Slot output) {
+        var location = location(prefix);
+        var positions = new Slot(slots.size(), BytecodePlan.POSITIONS, checked.typeOf(prefix.expr()));
+        slots.add(positions);
+        var cursor = new Slot(slots.size(), BytecodePlan.POSITION, IntType.INSTANCE);
+        slots.add(cursor);
+        body.add(new Unary(positions, CHECK_POSITIONS, input, location));
+        body.add(new Constant(cursor, 0L));
+        operands.add(positions);
+        operands.add(cursor);
+        var start = body.size();
+        var exit = label();
+        var limit = temporary(IntType.INSTANCE);
+        var more = temporary(BoolType.INSTANCE);
+        var item = temporary(new ReLangType.UnknownType());
+        body.add(new Unary(limit, SIZE, positions, location));
+        body.add(new Binary(more, "<", cursor, limit));
+        body.add(new BranchUnless(more, exit, span(prefix)));
+        body.add(new Binary(item, "element", positions, cursor));
+        body.add(new Await(output, item, site(prefix), location));
+        body.add(new Binary(cursor, "cursorNext", cursor, constant(1L, IntType.INSTANCE)));
+        finishLoop(start, exit);
+        body.add(exit);
+        operands.removeLast();
+        operands.removeLast();
+        body.add(new Unary(output, COLLECT_POSITIONS, positions, location));
     }
 
     private void select(ExprAwaitContext prefix, Slot result) {

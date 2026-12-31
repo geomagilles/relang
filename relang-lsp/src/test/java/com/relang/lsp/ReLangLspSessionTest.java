@@ -313,6 +313,7 @@ class ReLangLspSessionTest {
             checkExplicitCancellation();
             checkJoin();
             checkRace();
+            checkListAwait();
             send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", URI)));
             assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
             assertTrue(actions(current).isEmpty());
@@ -321,6 +322,27 @@ class ReLangLspSessionTest {
             assertTrue(receive().get("result").isJsonNull());
             send("exit", null, Map.of());
             server.get(5, TimeUnit.SECONDS);
+        }
+    }
+
+    private void checkListAwait() throws Exception {
+        var source = Files.readString(Path.of("../relang-textmate/test/list-await.re")).strip();
+        int column = source.indexOf("await tasks");
+        change(140, source.substring(0, column) + "await [a,");
+        assertTrue(diagnostics(140).getFirst().get("code").getAsString().startsWith("RL1"));
+        change(141, source.replace("await tasks", "wait tasks"));
+        assertError(141, "RL2008", column, "wait tasks".length());
+        change(142, source.replace("await tasks", "await tasks catch return"));
+        assertError(142, "RL2006", column + "await tasks ".length(), "catch".length());
+        change(143, source);
+        assertTrue(diagnostics(143).isEmpty());
+        for (var entry : Map.of("visible", "[Awaitable<Int | String, *Int | *String>]",
+                "merged", "[*(Int | String)]", "tasks", "[*Int]", "outcomes", "[Failure | Int]").entrySet()) {
+            int start = source.indexOf(entry.getKey());
+            var result = hover(start).getAsJsonObject();
+            assertEquals(range(0, start, entry.getKey().length()), result.get("range"));
+            assertEquals("let " + entry.getKey() + ": " + entry.getValue(),
+                    result.getAsJsonObject("contents").get("value").getAsString());
         }
     }
 
@@ -829,6 +851,14 @@ class ReLangLspSessionTest {
             var end = hints(URI, range(0, 0, last.length()));
             assertEquals(1, end.size());
             assertHint(end, 0, 0, last.length(), ": [Int]");
+
+            var collection = Files.readString(fixture.resolve("list-await.re")).strip();
+            change(6, collection);
+            assertTrue(diagnostics(6).isEmpty());
+            int results = collection.indexOf("outcomes");
+            var positions = hints(URI, range(0, results, collection.length() - results));
+            assertEquals(1, positions.size());
+            assertHint(positions, 0, 0, results + "outcomes".length(), ": [Failure | Int]");
 
             Files.createDirectory(root.resolve("shop"));
             for (var file : java.util.List.of("catalog.relang", "shop/items.relang")) {

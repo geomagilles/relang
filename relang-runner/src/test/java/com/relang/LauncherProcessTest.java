@@ -104,6 +104,7 @@ class LauncherProcessTest {
         assertThrows(java.io.IOException.class, () -> EventScenario.discover(temp));
         var fixture = Files.readString(Path.of("../conformance/events/queued/scenario.json"));
         for (var invalid : List.of(fixture.replace("deliver", "ignored"), fixture.replace("[7, 5]", "[7, 7]"),
+                fixture.replace("\"deliver\": 7,", "\"deliver\": 7, \"fail\": \"true\","),
                 fixture.replace("[5, 700]", "[700, 5]"), fixture.replace("705", "null"))) {
             assertNotEquals(fixture, invalid);
             Files.writeString(event.resolve("scenario.json"), invalid);

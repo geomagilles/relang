@@ -47,6 +47,12 @@ the operand once and pass through failed acquisition and absence.
 A successful operation with absent data still selects the handle.
 An explicit `*T` supports collection only. Keep the source visible to
 select it. See [selection and collection](../relang-docs/examples/awaitables/selection.re).
+For [list collection](../conformance/events/positional-await/program.re),
+deliver one reply per distinct command. A repeated handle produces a
+result at each position. Failures stay in the list. An active collection
+reserves two additional nesting levels per path, so a flat step join in
+the list allows up to 47 scalar operands.
+
 For a join, `wait (a and b)` selects both original handles in operand
 order. `await (a and b)` collects the values. A chain has one direct
 edge per position. A nested group contributes its own handle.
@@ -375,7 +381,7 @@ The artifact includes the selected function, qualified declarations and exact
 source texts with relative paths. Rebuilding with a changed dependency invalidates
 the checkpoint before dispatch. Restore with the original artifact.
 
-`ReLang-step/15` stores the compiler's language identity after the format tag.
+`ReLang-step/16` stores the compiler's language identity after the format tag.
 A different runtime identity rejects the module before reading any instructions.
 The [transfer contract](../development/decisions/013-transfer-contract.md)
 also stores the linked declarations and the result type. A transmitted
@@ -403,6 +409,9 @@ against the original module digest. The worker checks the source, compiler build
 bindings. The two formats cannot be exchanged. Use the worker for `timer`, `request`, signal
 reception and other managed operations. The step compiler accepts joins
 and races on dispatch handles, including mixed graphs.
+[RFC 019](../development/decisions/019-positional-await.md) stores
+the list of original handles and its cursor across suspensions. Restoring
+the frame checks the observed prefix and current operation ID.
 A [join](../conformance/events/direct-join/program.re) has its own awaited ID.
 Deliver replies to the dispatched operations. An intermediate reply can
 leave the same join pending. StepState field 14 retains the direct edges

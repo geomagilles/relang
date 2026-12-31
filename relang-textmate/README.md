@@ -31,7 +31,7 @@ ordinary functions. Both editors use the shared scopes for these identifiers.
 
 | Token | Scope |
 |-------|-------|
-| `if`, `else`, `while`, `return`, `for`, `in`, `match`, [`wait`](test/wait-await.re), `await`, `catch`, `receive`, `break`, `continue` | `keyword.control.relang` |
+| `if`, `else`, `while`, `return`, `for`, `in`, `match`, [`wait`](test/wait-await.re), [`await`](test/list-await.re), `catch`, `receive`, `break`, `continue` | `keyword.control.relang` |
 | `fn` | `keyword.declaration.function.relang` |
 | `let`, `var`, `private`, `const` | `keyword.declaration.relang` |
 | `import`, `export`, `from`, alias `as` | `keyword.control.module.relang` |

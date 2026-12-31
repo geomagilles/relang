@@ -426,7 +426,7 @@ public final class StepProgram {
             for (var local : frame.getLocalsMap().entrySet()) {
                 // Only synthetic list indices and lengths are metadata. Other temporaries hold guest values.
                 var key = local.getKey();
-                if (key.startsWith("$") && key.matches("[$](cursor|size)[0-9]+")) {
+                if (key.equals(BytecodePlan.POSITION) || key.startsWith("$") && key.matches("[$](cursor|size)[0-9]+")) {
                     var value = local.getValue();
                     if (!value.hasLongValue() || value.getLongValue() < 0 || value.getLongValue() > Integer.MAX_VALUE) {
                         throw new IllegalArgumentException("Invalid list metadata");

@@ -58,6 +58,11 @@ hover over `selected` to see `*Timestamp` and `fired` to see `Timestamp`.
 Replacing `wait alarm` with `wait hidden` produces `RL2008` because
 `hidden` exposes only the result type.
 
+In the [list collection example](https://github.com/geomagilles/relang/blob/main/relang-textmate/test/list-await.re),
+the hints on `visible` and `merged` show how one hidden source changes
+the element type. Hover over `outcomes` to see `[Failure | Int]`.
+Applying `catch` to the entire list produces `RL2006`.
+
 In the [race example](https://github.com/geomagilles/relang/blob/main/relang-textmate/test/race.re),
 hover over `winner` to see `*Timestamp` and `fired` to see `Timestamp`.
 Replacing `wait race` with `wait hidden` produces `RL2008`.

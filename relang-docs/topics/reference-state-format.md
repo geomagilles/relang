@@ -107,6 +107,19 @@ The step host supplies [withdrawal evidence](reference-step.md#withdrawing-a-com
 anew for each transition. Never reuse that evidence from a previous
 revision after reopening a store.
 
+## List collection
+
+During [list collection](reference-list-await.md#resuming-a-partial-list),
+the suspended frame stores the input handles under `$positions` and
+the current zero-based index under `$position`. Keep repeated
+references in the list. Earlier positions have settled in the operation
+table. Later positions may already have replies too.
+
+On recovery the runtime checks list membership, the index, the settled
+prefix and the awaited operation ID. The worker and step host resume
+that wait without evaluating the list expression again. Keep the
+original build with the checkpoint.
+
 ## Local references and external values
 
 A checkpoint keeps references to the local operation table. If both parts
@@ -131,7 +144,7 @@ After a successful `catch` with an infallible fallback, a saved opaque
 reply can contain nested failures, but a top-level failure is invalid.
 The compiled slot descriptor `SuccessfulUnknown` preserves this check.
 
-The compiled module tag is `ReLang-step/15`. The compiled module carries
+The compiled module tag is `ReLang-step/16`. The compiled module carries
 the result type and linked declarations for checking data after restart.
 The reference runner uses
 `ReLang-runner/7` and `snapshotFormat` 6. Each product in a step value

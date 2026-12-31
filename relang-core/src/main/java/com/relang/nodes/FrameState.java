@@ -29,6 +29,9 @@ public final class FrameState implements Serializable {
     @Serial
     private static final long serialVersionUID = 2L;
 
+    public static final String POSITIONS = "$positions";
+    public static final String POSITION = "$position";
+
     private final HashMap<String, Object> locals;
     private final List<Integer> executionPath;
 
@@ -36,6 +39,24 @@ public final class FrameState implements Serializable {
         this.locals = new HashMap<>();
         validateAndCopyLocals(locals);
         this.executionPath = List.copyOf(path);
+    }
+
+    public void validatePositions(String awaited) {
+        if (!locals.containsKey(POSITIONS) && !locals.containsKey(POSITION)) return;
+        if (!(locals.get(POSITIONS) instanceof ReLangList list)
+                || !(locals.get(POSITION) instanceof Long cursor)
+                || cursor < 0 || cursor >= list.elements().size()) {
+            throw new IllegalArgumentException("Invalid list collection position");
+        }
+        var counts = new HashMap<String, Long>();
+        for (int i = 0; i < list.elements().size(); i++) {
+            if (!(list.elements().get(i) instanceof AwaitableHandle handle)
+                    || i == cursor && !handle.getId().equals(awaited)
+                    || i < cursor && (handle.isPending()
+                            || handle.observations() < counts.merge(handle.getId(), 1L, Long::sum))) {
+                throw new IllegalArgumentException("Invalid list collection handle");
+            }
+        }
     }
 
     private void validateAndCopyLocals(Map<String, Object> source) {

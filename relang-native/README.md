@@ -33,6 +33,12 @@ for interpreter tests or `./gradlew verifyNative` for the whole native suite.
 Run `relang --step request.pb program.re > response.pb` with a binary
 `StepRequest` for [one event per process](../relang-docs/topics/reference-cli.md#one-event-per-process).
 The interpreter returns the same state and command batch as the JVM step API.
+For [list collection](../conformance/events/positional-await/program.re),
+deliver one reply per distinct command. A repeated handle produces a
+result at each position. Failures stay in the list. An active collection
+reserves two additional nesting levels per path, so a flat step join in
+the list allows up to 47 scalar operands.
+
 For a [join](../conformance/events/direct-join/program.re), correlate each
 reply with a dispatch ID. The awaited join has a separate ID and emits
 no command. Preserve the whole StepState including its composite ledger.
@@ -170,6 +176,8 @@ A managed success value can nest up to 96 protobuf messages (48 lists around
 a scalar). Each pending join reserves two messages per product pair
 above the reply, including after a successful owner returns. A three-way
 join reserves four levels for the first two children and two for the last.
+An active list collection reserves two further levels per path. This leaves
+room for 47 nested lists around a scalar, or 46 through one pair.
 Deeper replies return −2 before admission. If guest code wraps a
 valid value into an unreadable checkpoint, the runner returns −6 before
 replacing the checkpoint with that result. Inspect status for a retained

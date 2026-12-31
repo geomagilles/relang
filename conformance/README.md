@@ -62,6 +62,10 @@ recovers from a timeout in an imported function.
 [Direct joins](durability/direct-join) compare chains, nested and named
 groups, hidden source operands and duplicate positions across restarts.
 The [two-command trace](events/direct-join) checks both reply orders.
+[List collection](durability/positional-await) checks a typed empty list
+and repeated timers across two restarts. The [event case](events/positional-await)
+delivers two replies in either order. The item marked `fail` receives an
+action failure. Both alias positions retain the other reply.
 [Direct races](durability/direct-race) preserve the winning handle across
 three suspensions. The [shared race and join](events/direct-race) checks
 both reply orders and uses the late success to complete the join.

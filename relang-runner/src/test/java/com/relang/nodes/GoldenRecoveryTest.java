@@ -53,8 +53,11 @@ class GoldenRecoveryTest {
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void replaysEveryQueuedEchoOrder(String format) throws Exception {
-        for (var scenario : EventScenario.discover(Path.of("../conformance/events"))) {
+        var scenarios = EventScenario.discover(Path.of("../conformance/events"));
+        assertTrue(scenarios.stream().map(EventScenario::id).toList().containsAll(List.of("queued", "positional-await")));
+        for (var scenario : scenarios) {
             for (int order = 0; order < scenario.orders().size(); order++) {
+                System.out.printf("worker %s %s order %d%n", format, scenario.id(), order);
                 var dir = Files.createDirectory(temp.resolve(scenario.id() + "-" + order));
                 Files.copy(scenario.directory().resolve("worker.re"), dir.resolve("worker.re"));
                 run(EchoProcess.class, dir, format, "start", 0);
@@ -70,7 +73,8 @@ class GoldenRecoveryTest {
                     var request = step.request();
                     if (request.hasCompletion()) {
                         var id = request.getCompletion().getOperationId();
-                        run(EchoProcess.class, dir, format, id, 0);
+                        var failed = request.getCompletion().getValue().hasFailure();
+                        run(EchoProcess.class, dir, format, failed ? "fail:" + id : id, 0);
                         sent.add(id);
                         assertEquals(sent, Files.readAllLines(dir.resolve("sends")));
                         assertEquals(sent, Files.readAllLines(dir.resolve("effects")));
@@ -111,6 +115,10 @@ class GoldenRecoveryTest {
                         assertEquals(sent.indexOf(handle.getId()) + 1, handle.resolutionOrder());
                         assertEquals(handle.isPending() ? 0 : 1, handle.operation().attempts().size());
                         if (handle.isResolved()) assertEquals(handle.operation().argument(), handle.getResult());
+                        if (handle.isFailed()) {
+                            assertEquals(ReLangFailure.host(table.executionId(), handle.getId(), 0, "echo", "offline"),
+                                    handle.getResult());
+                        }
                     }
                     var expected = step.response().getState();
                     assertEquals(handles.size() + expected.getJoinsCount(), table.getAll().size());
@@ -131,6 +139,21 @@ class GoldenRecoveryTest {
                         }
                     }
                     assertEquals(expected.hasResult(), state.closed());
+                    if (scenario.id().equals("positional-await")) {
+                        assertEquals(2, handles.size());
+                        assertEquals(0, expected.getJoinsCount());
+                        var a = handles.getFirst();
+                        var b = handles.getLast();
+                        assertEquals(List.of(21L, 22L), handles.stream().map(h -> h.operation().argument()).toList());
+                        assertEquals(sent.contains(b.getId()), b.isFailed());
+                        assertEquals(a.isResolved() ? 2 : 0, a.observations());
+                        assertEquals(state.closed() ? 1 : 0, b.observations());
+                        if (!state.closed()) {
+                            var locals = state.peekFrame().getLocals();
+                            assertEquals(new ReLangList(List.of(a, a, b)), locals.get("$positions"));
+                            assertEquals(a.isResolved() ? 2L : 0L, locals.get("$position"));
+                        }
+                    }
                     if (state.closed()) {
                         assertEquals(expected.getResult().getLongValue(), state.terminalResult());
                         if (scenario.id().equals("queued")) {
@@ -151,7 +174,7 @@ class GoldenRecoveryTest {
                             assertTrue(handles.stream().allMatch(h -> h.observations() == 0));
                         } else if (scenario.id().equals("wait-await")) {
                             assertEquals(List.of(2L, 1L), handles.stream().map(AwaitableHandle::observations).toList());
-                        } else {
+                        } else if (!scenario.id().equals("positional-await")) {
                             assertTrue(handles.stream().allMatch(h -> h.observations() == 1));
                         }
                     } else {
@@ -159,6 +182,43 @@ class GoldenRecoveryTest {
                     }
                 }
             }
+        }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void explicitWithdrawalBeforeListCollectionPreservesBothAliasPositions(String format) throws Exception {
+        Files.writeString(temp.resolve("worker.re"), """
+                let a = request("echo", 21, 1, 10s)
+                let b = request("echo", 22, 1, 10s)
+                a.cancel()
+                await [a, a, b]
+                """);
+        run(EchoProcess.class, temp, format, "start", 0);
+        var store = new CheckpointStore(temp.resolve("state"), format);
+        var saved = store.read().state();
+        var handles = List.copyOf(saved.getAwaitableTable().getAll().values());
+        assertEquals(2, handles.size());
+        var a = handles.getFirst();
+        var b = handles.getLast();
+        assertEquals("requested", a.cancellationReason());
+        assertEquals(a.canceledFailure(0), a.getResult());
+        assertEquals(2, a.observations());
+        assertEquals(0, b.observations());
+        assertEquals(b.getId(), saved.getAwaitedHandleId());
+        assertEquals(2L, saved.peekFrame().getLocals().get("$position"));
+        assertEquals(1, store.commands().size());
+        assertFalse(Files.exists(temp.resolve("sends")));
+        run(EchoProcess.class, temp, format, b.getId(), 0);
+        var done = store.read().state();
+        assertEquals("COMPLETED", done.header().getLifecycle());
+        assertEquals(new ReLangList(List.of(a.getResult(), a.getResult(), 22L)), done.terminalResult());
+        var table = done.getAwaitableTable();
+        assertTrue(table.get(a.getId()).operation().attempts().isEmpty());
+        assertEquals(1, table.get(b.getId()).operation().attempts().size());
+        assertEquals(2, table.get(a.getId()).observations());
+        assertEquals(1, table.get(b.getId()).observations());
+        for (var trace : List.of("sends", "effects", "acks")) {
+            assertEquals(List.of(b.getId()), Files.readAllLines(temp.resolve(trace)));
         }
     }
 

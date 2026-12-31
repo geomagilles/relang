@@ -1,0 +1,1 @@
+fn collect(a: Awaitable<Int, *Int>, b: Awaitable<String, *String>) { let icon = "😀"; let visible = [a, b]; let hidden: *Int = a; let merged = [hidden, b]; let tasks = [hidden, hidden]; let outcomes = await tasks; outcomes }

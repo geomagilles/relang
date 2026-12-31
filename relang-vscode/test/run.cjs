@@ -183,7 +183,7 @@ exports.run = async () => {
     async function executionHover(offset) {
         const results = await vscode.commands.executeCommand('vscode.executeHoverProvider', doc.uri, doc.positionAt(offset));
         return results.flatMap(hover => hover.contents.map(item =>
-            (typeof item === 'string' ? item : item.value).replaceAll('&nbsp;', ' ').replace(/\\([.*?:<>\[\]])/g, '$1')));
+            (typeof item === 'string' ? item : item.value).replaceAll('&nbsp;', ' ').replace(/\\([().*?:<>\[\]])/g, '$1')));
     }
     const self = doc.getText();
     for (const [field, type] of Object.entries({id: 'String', parentId: 'String?', createdAt: 'Timestamp'})) {
@@ -402,6 +402,28 @@ exports.run = async () => {
         const text = await executionHover(selection.indexOf(name));
         assert.ok(text.some(value => value.includes('let ' + name + ': ' + type)), JSON.stringify(text));
     }
+    const positions = syntaxFixture('list-await.re');
+    const collectAt = positions.indexOf('await tasks');
+    await replace(positions.slice(0, collectAt) + 'await [a,');
+    await expectDiagnostics(/^RL1/);
+    await replace(positions.replace('await tasks', 'wait tasks'));
+    await expectDiagnostics(/^RL2008$/, new vscode.Range(0, collectAt, 0, collectAt + 'wait tasks'.length));
+    await replace(positions.replace('await tasks', 'await tasks catch return'));
+    const catchAt = collectAt + 'await tasks '.length;
+    await expectDiagnostics(/^RL2006$/, new vscode.Range(0, catchAt, 0, catchAt + 'catch'.length));
+    await checkScopes('list-await.re', {'keyword.control': ['await']});
+    const positionTypes = [
+        ['visible', '[Awaitable<Int | String, *Int | *String>]'],
+        ['merged', '[*(Int | String)]'],
+        ['tasks', '[*Int]'],
+        ['outcomes', '[Failure | Int]'],
+    ];
+    for (const [name, type] of positionTypes) {
+        const text = await executionHover(positions.indexOf(name));
+        assert.ok(text.some(value => value.includes('let ' + name + ': ' + type)), JSON.stringify(text));
+    }
+    await expectHints(positions.indexOf('visible'),
+        positionTypes.map(([name, type]) => [positions.indexOf(name) + name.length, ': ' + type]));
     const race = syntaxFixture('race.re');
     await replace(race.slice(0, race.indexOf('or b') + 2));
     await expectDiagnostics(/^RL1/);

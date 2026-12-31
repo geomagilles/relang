@@ -493,6 +493,31 @@ class InstalledRunnerTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await runner.status(), done)
         self.assertEqual(sent, [7])
 
+    async def test_positional_replies(self):
+        await self.check_reply_orders(Path(FIXTURES) / "positional-await", 2, 42)
+
+    async def test_withdraw_before_collection(self):
+        source = ('let a = request("echo", 9, 1, 1h); let b = request("echo", 7, 1, 1h); '
+                  'a.cancel(); let results: [!Int] = await [a, a, b]; '
+                  'match (results[0] & results[1]) { '
+                  '(x: ActionCanceled & y: ActionCanceled) -> '
+                  'if x.meta.id == y.meta.id { results[2] catch 0 } else { 0 }, _ -> 0 }')
+        sent = []
+
+        async def echo(work):
+            sent.append(work.argument)
+            return work.argument
+
+        async with Runner(source, self.path, "v1", actions={"echo": echo}) as runner:
+            start = await runner.start()
+            self.assertEqual([r.argument for r in start.requests], [7])
+        async with Runner(source, self.path, "v1", actions={"echo": echo}) as runner:
+            self.assertEqual(await runner.status(), start)
+            done = await runner.deliver(start, start.requests[0])
+            self.assertEqual(done.result, 7)
+            self.assertEqual(done.requests, ())
+        self.assertEqual(sent, [7])
+
     async def test_losing_reply_still_completes_shared_join(self):
         await self.check_reply_orders(Path(FIXTURES) / "direct-race", 2, 42)
 
@@ -510,6 +535,8 @@ class InstalledRunnerTests(unittest.IsolatedAsyncioTestCase):
 
             async def echo(request):
                 observed.append(request)
+                if event.get("fail"):
+                    raise ActionFailure("offline", evidence="rejected")
                 return request.argument
 
             path = self.path.with_suffix(f".{index}")

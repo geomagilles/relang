@@ -81,6 +81,12 @@ For guest `tasks.cancel()`, set `Control.withdrawable_operation_ids` only for
 unsent pending commands whose dispatch you can exclude under that lock.
 Keep an uncertain send pending until you have evidence of its outcome.
 
+For [list collection](../conformance/events/positional-await/program.re),
+deliver one reply per distinct command. A repeated handle produces a
+result at each position. Failures stay in the list. An active collection
+reserves two additional nesting levels per path, so a flat step join in
+the list allows up to 47 scalar operands.
+
 For a [join](../conformance/events/direct-join/program.re), the response's
 `awaited_handle_id` identifies the group. Complete each command using
 its own `operation_id`. The first success may leave the group waiting.
@@ -180,11 +186,13 @@ field or map entry costs three. Encoding an input beyond its limit raises `Value
 | Input | Message depth | Example maximum around an integer |
 | --- | --- | --- |
 | Direct start argument, immediate or deferred, and direct completion | 94 | 47 lists or 31 linked records |
-| Managed success before accounting for joins | 96 | 48 lists or 32 linked records |
+| Managed success before accounting for joins and positional collection | 96 | 48 lists or 32 linked records |
 
 For managed delivery, each pending join reserves two more messages per pair
 above the reply, even after a successful owner returns. A three-way join
-reserves four levels for the first two children and two for the last. A reply
+reserves four levels for the first two children and two for the last.
+An active list collection reserves two further levels per path. This leaves
+room for 47 nested lists around a scalar, or 46 through one pair. A reply
 that exceeds this remaining budget is refused with code −2. An encoding
 or confirmation error can leave the attempt uncertain. Keep its provider
 receipt and inspect status before resolving it.

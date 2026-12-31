@@ -26,7 +26,9 @@ from the mixed literal itself supplies no such context.
 
 A list of timers retains the [source type](reference-awaitables.md#keeping-the-source-type)
 of its elements. Reading an element by index gives you another reference
-to the same operation.
+to the same operation. For [mixed handle lists](reference-list-await.md#mixing-handle-types),
+the compiler infers a common handle type even without an annotation.
+Use `await tasks` to collect the outcomes in list order.
 
 ### When inference has to wait
 

@@ -5,6 +5,8 @@ import com.google.gson.JsonElement;
 import com.google.gson.Strictness;
 import com.relang.bytecode.StepProgram;
 import com.relang.bytecode.StepWire;
+import com.relang.nodes.ReLangFailure;
+import com.relang.nodes.StateValueCodec;
 import com.relang.proto.ResumableStateProtos.LocalValue;
 import com.relang.proto.StepProtos.Completion;
 import com.relang.proto.StepProtos.Continue;
@@ -26,7 +28,7 @@ import java.util.concurrent.TimeUnit;
 /** An ordered echo fixture shared by the worker, command host and one-event launchers. */
 public record EventScenario(String id, Path directory, List<Long> initial, List<List<Event>> orders) {
     private record Spec(List<Long> initial, List<List<Event>> orders) {}
-    public record Event(long deliver, List<Long> pending, Long result) {}
+    public record Event(long deliver, Boolean fail, List<Long> pending, Long result) {}
     public record Transition(StepRequest request, StepResponse response, List<Dispatch> pending) {}
 
     public static List<EventScenario> discover(Path root) throws IOException {
@@ -185,9 +187,14 @@ public record EventScenario(String id, Path directory, List<Long> initial, List<
                 if (!state.getResult().equals(result)) throw new AssertionError(context + " expected " + result + response);
             } else {
                 if (!state.hasCheckpoint()) throw new AssertionError(context + " expected suspension " + response);
-                var command = pending.remove(events.get(index).deliver());
+                var event = events.get(index);
+                var command = pending.remove(event.deliver());
+                var outcome = Boolean.TRUE.equals(event.fail())
+                        ? StateValueCodec.toProto(ReLangFailure.dispatch(executionId, command.getOperationId(), 0,
+                                command.getAction(), "offline"))
+                        : command.getArgument();
                 request = StepRequest.newBuilder().setState(state).setCompletion(Completion.newBuilder()
-                        .setOperationId(command.getOperationId()).setValue(command.getArgument())).build();
+                        .setOperationId(command.getOperationId()).setValue(outcome)).build();
             }
         }
         return List.copyOf(trace);

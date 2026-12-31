@@ -622,8 +622,8 @@ class StepProgramTest {
     void checksCompilerIdentityBeforeLoadingInstructions() throws IOException {
         var bytes = StepProgram.compile("42");
         try (var header = new java.io.DataInputStream(new java.io.ByteArrayInputStream(bytes))) {
-            assertEquals("ReLang-step/15/truffle-25.6.5.1", header.readUTF());
-            for (var tag : List.of("ReLang-step/14", "ReLang-step/16")) {
+            assertEquals("ReLang-step/16/truffle-25.6.5.1", header.readUTF());
+            for (var tag : List.of("ReLang-step/15", "ReLang-step/17")) {
                 var altered = bytes.clone();
                 var version = tag.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
                 System.arraycopy(version, 0, altered, Short.BYTES, version.length);
@@ -1198,6 +1198,22 @@ class StepProgramTest {
         var decision = new ReLangRecord("Decision", Map.of("approved", false, "waived", true));
         var done = program.step(reply(first.getState(), first.getCommands(0).getOperationId(), StateValueCodec.toProto(decision)));
         assertEquals(number(1), done.getState().getResult());
+    }
+
+    @Test
+    void preflightsListDepthBeforePublishingAnEarlierWait() throws IOException {
+        var prefix = "let a = dispatch(\"echo\", 1)\nlet g = ";
+        var suffix = "\nawait dispatch(\"start\", 0)\nlet r = await [g]\nawait dispatch(\"gate\", 0)\nr";
+        var source = prefix + "a and ".repeat(46) + "a" + suffix;
+        var program = program(source);
+        var first = program.step(START);
+        var collecting = program.step(reply(first.getState(), first.getCommands(1).getOperationId(), number(0)));
+        var gate = program.step(reply(collecting.getState(), first.getCommands(0).getOperationId(), number(1)));
+        program.validate(StepState.parseFrom(gate.getState().toByteArray()));
+        var failure = assertThrows(ReLangTypeCheckException.class,
+                () -> StepProgram.compile(prefix + "a and ".repeat(47) + "a" + suffix)).getErrors().getFirst();
+        assertEquals(4, failure.line());
+        assertTrue(failure.help().contains("47"));
     }
 
     @ParameterizedTest

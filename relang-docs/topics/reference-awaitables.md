@@ -107,10 +107,12 @@ original alarm both use the first event. Neither needs a third firing.
 
 Collection stops at the declared result of the operation. If that
 result contains another handle, `await` leaves it in the returned data.
+When the operand itself is a [list of handles](reference-list-await.md),
+`await` returns one outcome for each input position.
 
 ### Missing handles and absent replies
 
-The operand type must include a handle. A bare `none` or a failure
+For a single operation, the operand type must include a handle. A bare `none` or a failure
 alone gives `RL2008`. To select an operation with an unknown reply type,
 apply `wait` to the original handle before collecting its reply.
 

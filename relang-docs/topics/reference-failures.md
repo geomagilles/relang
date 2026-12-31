@@ -36,6 +36,8 @@ that failure as zero available items.
 
 The program evaluates the left side once. Only a failure at the top level
 runs the right side. A list containing a failure still counts as a success.
+After [collecting a list](reference-list-await.md#handling-failures-by-position),
+apply `catch` to an individual item such as `results[0]`.
 The result type includes the successful alternatives on the left and all
 alternatives on the right. For `!Int` and an integer backup, the result is
 `Int`. If the backup can fail too, the result remains fallible.

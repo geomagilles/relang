@@ -31,6 +31,9 @@ For an empty list, declare the element type, for example
 The handles can have different result types. Every element must be a
 handle, so remove absent values before canceling a list.
 
+If a canceled handle occurs twice in a list, [collecting the list](reference-list-await.md#collecting-a-cancellation)
+returns its recorded failure in both positions.
+
 ## Canceling an optional handle
 
 For an optional handle, `handle?.cancel()` returns `Unit?`. If the

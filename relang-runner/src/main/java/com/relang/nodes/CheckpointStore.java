@@ -642,6 +642,15 @@ public final class CheckpointStore {
     static Map<String, Integer> joinDepths(ResumableState state) {
         if (state.header().hasPanic() || state.header().getLifecycle().equals("CANCELED")) return Map.of();
         var depths = new HashMap<String, Integer>();
+        // A later frame can retain the collected list. Reserve its two protobuf
+        // levels once per handle before propagating through pending joins.
+        for (var frame : state.framesInnermostFirst()) {
+            if (frame.getLocals().get(FrameState.POSITIONS) instanceof ReLangList positions) {
+                for (var item : positions.elements()) {
+                    if (item instanceof AwaitableHandle handle) depths.put(handle.getId(), 2);
+                }
+            }
+        }
         var parents = state.getAwaitableTable().getAll().values().stream()
                 .filter(h -> h.isPending() && !h.operation().children().isEmpty())
                 .sorted(Comparator.comparingLong(AwaitableHandle::sequence).reversed()).toList();
@@ -709,7 +718,7 @@ public final class CheckpointStore {
                 var handle = parsed.getAwaitablesOrThrow(entry.getKey());
                 if (entry.getValue() > VALUE_DEPTH || (handle.getStatus().equals("RESOLVED")
                         && !fitsJoin(handle.getResult(), entry.getValue()))) {
-                    throw new InvalidProtocolBufferException("Pending product exceeds nesting limit");
+                    throw new InvalidProtocolBufferException("Pending product or list exceeds nesting limit");
                 }
             }
         } catch (InvalidProtocolBufferException invalid) {
