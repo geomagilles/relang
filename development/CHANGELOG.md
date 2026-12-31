@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### 2026-12-31 — 032 Primitive selection and collection
+
+- Select a primitive with `wait h`. The selection retains its identity
+  even if the operation returns no data. Collect the result with
+  `await h` or `await (wait h)` and preserve failures across restarts.
+- Keep the source visible when selecting. An explicit `*T` permits
+  collection only.
+- [Standard verification](versions/032-wait-await/verification.md)
+  passed. Native qualification remains pending through 036.
+
 ### 2026-12-31 — 031 Handle sources and identity
 
 - Preserve direct source information in `Awaitable<T, S>`. Use `*T` to

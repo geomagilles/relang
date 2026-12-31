@@ -77,3 +77,24 @@ and advice. Updated the guide and repeated independent review.
 The focused core pass and JVM probes confirmed both fixes.
 `./gradlew --no-daemon --continue verifyFast` passed again in 10m 20s,
 reusing the corrected 2,322 core tests.
+
+## 2026-12-31 UTC — Full standard verification
+
+Claude confirmed both fixes and reported no outstanding findings at
+`936b1a991e5ef3160ad7daae0e6e228f464b6da1`. Both threads were resolved.
+Codex review was clean. On a clean checkout with macOS arm64, GraalVM 25,
+JDK 21 for IntelliJ, Node 24, Python 3.13 and Docker,
+`./gradlew --no-daemon --continue verifyAll` passed in 4m 22s.
+Gradle reused matching results for unchanged inputs including IntelliJ.
+
+- Core 2,322, runner 629, compiler 19, LSP 63, documentation 307 and
+  IntelliJ 35 passed without JUnit failures or skips. All 265 JVM cases,
+  13 adapter checks, 54 Python tests, grammar tests, client checks and
+  packaged VS Code host tests passed.
+- Writerside passed 181 inspections without errors or warnings. Verified
+  the rendered Awaitables and Step API chapters in webHelpRL2-all.zip
+  for saved selections, failure, absence and the dispatch trace.
+- Gradle skipped the conditional Kotlin configuration error check and
+  three searchable-options tasks. All required standard checks passed.
+  Native execution remains [pending](#pending-native-qualification).
+  The completion update changes only development records.

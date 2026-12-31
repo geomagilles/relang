@@ -4,7 +4,7 @@
 - [x] Evaluate a prefix operand once, pass through failed acquisition and none, and restore an intermediate selection. Reject obsolete try prefixes while keeping `try(x)` valid.
 - [x] Rename the old local `wait` in ExecutionSemanticsTest before reserving the word. Check right-nested prefixes, same-line `try wait`, valid `try(x)` and the equivalent return on failed acquisition.
 - [x] Run `./gradlew :relang-core:test --tests '*.StepProgramTest'` and the new focused tests.
-- [ ] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).
+- [x] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).
 
 ## Language Guide coverage
 
