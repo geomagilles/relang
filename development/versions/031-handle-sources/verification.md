@@ -95,3 +95,15 @@ After the focused core pass, stopped an intermediate fast run to include
 the overlapping-union case. Independent recheck cleared the final edit.
 `./gradlew --no-daemon --continue :relang-core:test verifyFast` passed
 in 10m 19s, including the updated guide and checker regressions.
+
+Claude confirmed the earlier fixes at 53f0a1d and identified two loop
+regressions. Reproduced acceptance of an untyped append and nested loop
+and rejection of an empty product reset. The checker now retains the
+untyped receiver diagnostics while tracking literal resets separately
+for each product component. For and while tests assert RL2001 at the
+receiver and accept literal resets. Independent review caught a valid
+destructured assignment and a source leak through a sibling branch.
+Reproduced both, propagated component information and restricted
+contextual inference to proven empty lists. Independent recheck cleared
+the changes. The focused core suite passed. The integrated
+`./gradlew --no-daemon --continue verifyFast` passed in 10m 16s.

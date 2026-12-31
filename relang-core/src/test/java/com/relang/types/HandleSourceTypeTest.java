@@ -163,6 +163,41 @@ class HandleSourceTypeTest {
     }
 
     @Test
+    void repeatedWritesPreserveUntypedReceiverDiagnosticsAndLiteralResets() {
+        for (var loop : List.of("for i in [1, 2]", "while true")) {
+            for (var body : List.of("x = x.append(\"a\")", "for v in x { let w: String = v }; x = [1]")) {
+                var code = "fn g(): [Int] { var x = []; " + loop + " { " + body + " }; x } g()";
+                var error = assertThrows(ReLangTypeCheckException.class, () -> check(code)).getErrors().getFirst();
+                assertEquals("RL2001", error.code());
+                assertEquals("x", error.sourceSnippet());
+            }
+            check("type Clock = Awaitable<Timestamp, *Timestamp> var p = ([] & 1); var x = []; "
+                    + loop + " { let q: [Clock] & Int = p; p = ([] & 2); let y: [Clock] = x; x = [] }");
+        }
+    }
+
+    @Test
+    void repeatedWritesKeepEmptyPartsThroughDestructuringAndBranches() {
+        var prefix = "type Clock = Awaitable<Timestamp, *Timestamp> let h: *Timestamp = timer(1s); ";
+        check(prefix + """
+                var p = (([] & []) & 1)
+                for i in [1, 2] {
+                    let (q & n) = p
+                    let ok: [Clock] & [Int] = q
+                    p = (([] & [1]) & 2)
+                }
+                """);
+        rejects(prefix + """
+                var p = ([] & 1)
+                for i in [1, 2] {
+                    let (xs & n) = p
+                    let restored: [Clock] = if i == 2 { xs } else { [timer(1s)] }
+                    p = ([h] & 2)
+                }
+                """, "RL2001");
+    }
+
+    @Test
     void invalidArityDoesNotCauseAnotherMismatchOnUse() {
         var failure = assertThrows(ReLangTypeCheckException.class, () -> check(
                 "let alarm: Awaitable<Timestamp> = timer(1ms); let hidden: *Timestamp = alarm"));
