@@ -129,7 +129,9 @@ A [union](reference-products.md) can contain a handle, a pair of handles
 or a list of handles. When comparing the choice with a compatible handle,
 only the active handle can match. A pair or list compares unequal even
 if every member is the same handle. An optional handle follows the same
-rule. Absence compares unequal. In this example the worker fires just
+rule. Absence compares unequal. The success types must be compatible.
+A wider success type, a hidden source or an opaque request reply can
+still refer to the same handle. In this example the worker fires just
 one timer.
 
 <code-block lang="text" src="../examples/awaitables/alternatives.re"/>

@@ -75,3 +75,23 @@ core tests. All 625 runner, 63 LSP and 296 documentation tests passed,
 as did 262 JVM cases, 13 adapter checks, 54 Python tests and grammar
 validation. Full standard verification and PR review remain pending at
 publication. Native qualification remains on hold as described above.
+
+## 2026-12-31 UTC — PR 103 review
+
+Both findings reproduced on eb61943. A loop read could use empty-list
+context after a previous iteration populated the list with an erased
+handle. Invalidate that context at repeated writes. HandleSourceTypeTest
+covers both loop forms, product rows and an unchanged list. The original
+example now fails with RL2001.
+
+The optional alias of an element in a mixed handle list incorrectly gave
+RL2006. Compare success type overlap independently of source visibility.
+An opaque request reply can match because identity reads no reply.
+The focused probes now infer Bool. Independent recheck also identified
+two aliases widened to different unions sharing one type. Both operand
+orders now pass while disjoint alternatives remain rejected.
+
+After the focused core pass, stopped an intermediate fast run to include
+the overlapping-union case. Independent recheck cleared the final edit.
+`./gradlew --no-daemon --continue :relang-core:test verifyFast` passed
+in 10m 19s, including the updated guide and checker regressions.

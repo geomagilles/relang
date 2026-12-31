@@ -95,6 +95,17 @@ class HandleSourceTypeTest {
                 type Source = *Int | (*Int & *Int) | [*Int]
                 fn test(h: *Int, source: Source, opt: *Int?, other: *String): Bool =
                     h != other and source == h and h != source and h == opt and opt != h
+                fn widened(a: Awaitable<Int, *Int>, b: Awaitable<String, *String>) {
+                    let tasks = [a, b]
+                    let saved: *Int? = a
+                    saved == tasks[0] and tasks[1] != saved
+                }
+                fn overlapping(h: *Int) {
+                    let a: *(Int | String)? = h
+                    let b: *(Int | Bool) = h
+                    a == b and b == a
+                }
+                fn reply(a: *Int?) = a == request("echo", 1, 1, 1h)
                 fn opaque() { let a = request("echo", 1, 1, 1h); a == a }
                 """);
         for (var type : List.of("*Int & *Int", "[*Int]", "Map<Int, *Int>", "*Int | [*Int]")) {
@@ -133,6 +144,22 @@ class HandleSourceTypeTest {
         check("type Clock = Awaitable<Timestamp, *Timestamp> let pair: [Clock] & Int = ([] & 1); pair");
         rejects(prefix + "let pair: [Clock] & Clock = ([] & h); unit }", "RL2001");
         check("fn choose(a: *Int, b: *String, c: Bool): *Int | *String = if c { a } else { b }");
+    }
+
+    @Test
+    void loopWritesCannotRestoreDirectSources() {
+        var prefix = """
+                type Clock = Awaitable<Timestamp, *Timestamp>
+                let h: *Timestamp = timer(1s)
+                var n = 0
+                """;
+        for (var loop : List.of("for i in [1, 2]", "while n < 2")) {
+            rejects(prefix + "var xs = []; var out: [Clock] = []; " + loop
+                    + " { out = xs; xs = [h]; n += 1 }; out[0] == h", "RL2001");
+            rejects(prefix + "var p = ([] & 1); var out: [Clock] & Int = ([] & 1); " + loop
+                    + " { out = p; p = ([h] & 1); n += 1 }; out", "RL2001");
+        }
+        check(prefix + "let xs = []; for i in [1, 2] { let ok: [Clock] = xs }");
     }
 
     @Test

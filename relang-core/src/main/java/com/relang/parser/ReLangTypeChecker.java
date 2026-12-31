@@ -1946,14 +1946,17 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         addError(ctx, TypeDiagnostics.invalidBinaryOperator(op, left, right, help));
     }
 
-    private static boolean identityComparison(ReLangType source, ReLangType other) {
-        if (awaitableShape(other) == null) return false;
+    private boolean identityComparison(ReLangType source, ReLangType other) {
+        var direct = awaitableShape(other);
+        if (direct == null) return false;
         if (awaitableShape(source) != null) return true;
         // A selection source can also be absent, a group or a list. Only a
         // direct handle alternative can match, without inspecting its payload.
         for (var option : choices(source)) {
-            if (option instanceof ReLangType.AwaitableType
-                    && (option.isAssignableTo(other) || other.isAssignableTo(option))) return true;
+            // The same handle can be widened in two ways. Only the success
+            // types need to overlap, regardless of source visibility.
+            if (option instanceof ReLangType.AwaitableType handle
+                    && intersection(handle.inner(), direct.inner()) != null) return true;
         }
         return false;
     }
@@ -3707,7 +3710,14 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
     // A read before an assignment may observe the value from a previous iteration.
     private void invalidateLoopWrites(ParserRuleContext body) {
-        writes.getOrDefault(body, Set.of()).forEach(currentScope::invalidate);
+        for (var declaration : writes.getOrDefault(body, Set.of())) {
+            currentScope.invalidate(declaration);
+            // The first read may see a populated list on the next iteration.
+            // Treat its contents as dynamic even inside a product projection.
+            if (contextualEmptyBindings.remove(declaration) || mixedBindings.remove(declaration) != null) {
+                legacyDynamicBindings.add(declaration);
+            }
+        }
     }
 
     private ReLangType visitWhile(ParserRuleContext owner, ReLangParser.ExprContext condition,
