@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### 2026-12-31 — 036 Collect a list by input position
+
+- Collect one outcome per input position, including repeated handles,
+  failures and cancellations. Typed empty lists complete immediately.
+- Check the retained positions and cursor on recovery. Reserve nesting
+  space for the result on both hosts. [RFC 019](decisions/019-positional-await.md)
+  covers module tag 16 and the worker continuation.
+- See [the guide](../relang-docs/topics/reference-list-await.md) for examples.
+- [Standard verification](versions/036-positional-await/verification.md)
+  passed. Native qualification remains pending through 036.
+
 ### 2026-12-31 — 035 Stable winners without implicit cancellation
 
 - Select the original winning handle with `wait (a or b)` and collect

@@ -7,7 +7,7 @@
 - [x] Reuse the typed managed and step echo bindings from 011 and the 028 failure migration. Compare equivalent observable traces for both source adapters. Keep list failures in position even when ordinary inline calls would propagate them. The application binding feature in 037 is independent.
 - [x] Run `./gradlew conformanceJvm :relang-runner:test --tests '*.GoldenRecoveryTest'` and the new focused tests.
 - [ ] Run conformanceNative and :relang-native:runnerTest on [merged 036](verification.md#pending-native-qualification). Check both queued and positional-await case IDs in the report.
-- [ ] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).
+- [x] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).
 
 ## Language Guide coverage
 

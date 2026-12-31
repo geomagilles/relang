@@ -64,3 +64,23 @@ suspensions and true under each of JSON and protobuf. They exercise
 absence, a repeated handle and both branches of a scalar or list operand.
 The compiler tests and Java test compilation passed. The standalone
 optional-positions binary remains UNVERIFIED until merged 036.
+
+## 2026-12-31 UTC — Full standard verification
+
+On macOS arm64 with GraalVM 25, after Claude confirmed the new case
+and no remaining findings, `./gradlew --no-daemon --continue verifyAll`
+passed in 12m 47s on `43676a80b036f2dda4ba5289aac098ea37254b4e`.
+
+- 2,384 core, 683 runner, 19 compiler, 63 LSP, 341 docs, 39 IntelliJ,
+  275 JVM conformance, 13 adapter, 57 Python and two tokenizer tests.
+  No JUnit skips or failures. The editor checks include installed VSIX
+  and IntelliJ host tests. Packaging passed.
+- Writerside passed 181 inspections without warnings or errors. Checked
+  the list collection, step limit and saved positions in webHelpRL2-all.zip.
+- Existing prefix syntax, names and tokens need no new grammar rules.
+  The runtime reuses ordinary handle observations. No new worker command,
+  event or wire field applies. No release or migration was requested.
+- Gradle skipped the conditional Kotlin configuration error check and
+  three searchable-options tasks. All required standard checks passed.
+  Native execution remains [pending](#pending-native-qualification).
+  The completion update changes only development records.

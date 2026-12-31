@@ -1,6 +1,6 @@
 # RFC 019 — Restore positional list collection
 
-**2026-12-31 · Proposed for [036](../versions/036-positional-await/README.md)**
+**2026-12-31 · Accepted after independent review, PR 108 review and JVM verification for [036](../versions/036-positional-await/README.md)**
 
 [§6.2 and §9.2 at 2f7998c](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#62-wait-await-and-propagation)
 require a single evaluation, independent outcomes and recovery in input
