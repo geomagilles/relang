@@ -35,6 +35,11 @@ In the [timer example](reference-awaitables.md#selecting-a-handle-or-reading-its
 hover over `selected` to see the handle and `fired` to see the timestamp.
 Using `wait` on a handle whose source is hidden produces `RL2008`.
 
+In the [list cancellation example](reference-cancellation.md#canceling-several-operations),
+hover over `stopped` to see `Unit`. Replacing `tasks.cancel()` with
+`[1, 2].cancel()` marks the entire call with `RL2010`.
+Keep the handles in the list so the runtime can identify each operation.
+
 ### Inlay hints
 
 Enable inlay hints in VS Code to see annotations alongside the source.

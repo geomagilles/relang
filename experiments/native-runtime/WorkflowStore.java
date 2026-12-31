@@ -636,20 +636,23 @@ final class WorkflowStore {
             ledger.add(entry);
         }
 
-        private void history(Set<String> operations) throws IOException {
+        private void history(java.util.Map<String, StepOperation> operations) throws IOException {
             int sequence = 0;
             for (var item : ledger) {
                 var entry = item.getAsJsonObject();
                 var operation = entry.get("operationId").getAsString();
                 var kind = entry.get("kind").getAsString();
                 check(entry.size() == 5 && entry.get("sequence").getAsString().equals(Integer.toString(++sequence))
-                        && operations.contains(operation) && entry.get("attemptId").isJsonNull()
+                        && operations.containsKey(operation) && entry.get("attemptId").isJsonNull()
                         && entries.add(kind + "/" + operation));
                 var body = fetch(Ref.parse(entry.getAsJsonObject("body")));
                 switch (kind) {
                     case "attempt" -> check(AttemptProto.parseFrom(body).getId().equals(operation));
                     case "evidence", "terminal" -> check(Completion.parseFrom(body).getOperationId().equals(operation));
-                    case "cancel" -> check(Arrays.equals(body, "owner".getBytes(UTF_8)));
+                    case "cancel" -> {
+                        var op = operations.get(operation);
+                        check(op.getCancellationRequested() && Arrays.equals(body, op.getCancellationReasonBytes().toByteArray()));
+                    }
                     case "resolution" -> {
                         var input = inputs.get(Integer.parseInt(new String(body, UTF_8))).getAsJsonObject();
                         check(input.get("state").getAsString().equals("consumed")
@@ -667,7 +670,11 @@ final class WorkflowStore {
             var old = index < prior("outbox").size() ? prior("outbox").get(index).getAsJsonObject() : null;
             var command = old == null ? operation.getCommand()
                     : Dispatch.parseFrom(fetch(Ref.parse(old.getAsJsonObject("body"))));
-            check(StepProgram.matchesCommand(operation, command));
+            // Same-step withdrawals never had a publishable command. Retain the
+            // compacted descriptor only for these permanently local decisions.
+            boolean compact = publication == Publication.LOCAL && operation.getFailed()
+                    && operation.getCancellationReason().equals("requested") && !command.hasArgument();
+            check(compact ? operation.getCommand().equals(command) : StepProgram.matchesCommand(operation, command));
             var body = blob(command.toByteArray());
             var item = new JsonObject();
             item.addProperty("ordinal", Integer.toString(index));
@@ -686,13 +693,14 @@ final class WorkflowStore {
             if (publication == Publication.SENDING || publication == Publication.SENT) {
                 ledgerEntry(id, "attempt", AttemptProto.newBuilder().setId(id).setStartedAt(now).build().toByteArray());
             }
-            if (operation.getCancellationRequested()) ledgerEntry(id, "cancel", "owner".getBytes(UTF_8));
+            if (operation.getCancellationRequested()) ledgerEntry(id, "cancel", operation.getCancellationReason().getBytes(UTF_8));
         }
 
         private void deliveries(Journal journal, StepState state) throws IOException {
-            var ids = new java.util.HashSet<String>();
-            for (var op : state.getOperationsList()) check(ids.add(op.getCommand().getOperationId()));
-            history(ids);
+            var operations = new java.util.HashMap<String, StepOperation>();
+            for (var op : state.getOperationsList()) check(operations.put(op.getCommand().getOperationId(), op) == null);
+            history(operations);
+            var ids = operations.keySet();
             for (var op : state.getOperationsList()) {
                 var id = op.getCommand().getOperationId();
                 delivery(op, journal.getPublicationOrDefault(id, Publication.UNSENT));

@@ -34,6 +34,12 @@ continuation. Cleanup may release a losing wait or request cancellation of a
 sibling. A withdrawal of an unsent attempt instead records its removal and
 creates no provider verdict.
 
+When the program [requests cancellation](reference-cancellation.md),
+retain any uncertain attempt under its original operation ID. A deadline
+alone cannot establish that the provider never acted. After restart,
+deliver a queued outcome once. If the owner has closed, update operation
+history without running the program again.
+
 The [raw step interface](reference-cli.md#one-event-per-process) has no managed
 provider ledger. On `PROGRAM_FAILED` the host keeps the prior state and the
 reply itself. The four outcomes above are logical protocol outcomes, not

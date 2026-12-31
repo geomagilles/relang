@@ -28,7 +28,7 @@ import java.util.Map;
 public class ResumableState implements Serializable {
     private static final long serialVersionUID = 4L;
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().serializeNulls().create();
-    static final int SNAPSHOT_VERSION = 5;
+    static final int SNAPSHOT_VERSION = 6;
     private static final String BACKEND = "bytecode";
     private static final String FRAME_LAYOUT = "named-sites-v2";
     public static final String DEFAULT_BINDINGS = "relang-builtins-v1";
@@ -172,6 +172,16 @@ public class ResumableState implements Serializable {
         require(header.getCodeVersion().equals(codeVersion(sourceHash, bindings)), "IncompatibleCode: compiled build changed");
     }
 
+    private void restoreCancellation(AwaitableHandle handle, boolean requested, String reason) {
+        require(requested == !reason.isEmpty(), "Mismatched cancellation request and reason");
+        if (!requested) return;
+        try {
+            handle.requestCancellation(reason);
+        } catch (IllegalArgumentException invalid) {
+            throw new SnapshotException(header, invalid.getMessage());
+        }
+    }
+
     private void require(boolean valid, String reason) {
         if (!valid) throw new SnapshotException(header, reason);
     }
@@ -186,6 +196,10 @@ public class ResumableState implements Serializable {
     }
 
     public void validate() {
+        validate(false);
+    }
+
+    private void validate(boolean checkpointProjection) {
         requireSupportedVersion();
         require(header.getStateVersion() > 0 && !header.getExecutionId().isBlank() && sourceHash != null
                 && header.getCreatedAt() == awaitableTable.createdAt()
@@ -225,6 +239,9 @@ public class ResumableState implements Serializable {
         var failureOrders = new HashSet<Long>();
         for (var handle : awaitableTable.getAll().values()) {
             var op = handle.operation();
+            if (checkpointProjection) {
+                require(!handle.cancellationRequested() && op.attempts().isEmpty(), "Unexpected host evidence in checkpoint");
+            }
             validateValue(handle.getResult(), graph);
             validateValue(op.argument(), graph);
             require(!handle.getId().isBlank() && handle.sequence() > 0 && orders.add(handle.sequence()), "Invalid handle identity");
@@ -234,6 +251,19 @@ public class ResumableState implements Serializable {
             require(handle.isPending() == (handle.getResult() == null)
                     && handle.isFailed() == (handle.getResult() instanceof ReLangFailure), "Invalid resolution");
             var composite = op.kind() == Operation.Kind.AND || op.kind() == Operation.Kind.OR;
+            require(switch (handle.cancellationReason()) {
+                case "" -> true;
+                case "owner" -> closed() && (op.kind() == Operation.Kind.REQUEST
+                        || handle.isPending() && (op.kind() == Operation.Kind.TIMER || op.kind() == Operation.Kind.RECEIVE));
+                case "requested" -> switch (op.kind()) {
+                    case REQUEST -> !handle.isPending() || op.uncertain();
+                    case TIMER, RECEIVE -> handle.isFailed();
+                    default -> false;
+                };
+                case "sibling" -> composite || op.kind() == Operation.Kind.REQUEST
+                        || op.kind() == Operation.Kind.RECEIVE && handle.isFailed();
+                default -> false;
+            }, "Invalid cancellation state");
             require(composite ? op.children().size() >= 2 : op.children().isEmpty(), "Invalid branch count");
             for (var child : op.children()) {
                 var branch = awaitableTable.get(child);
@@ -246,7 +276,7 @@ public class ResumableState implements Serializable {
             }
             if (handle.getResult() instanceof ReLangFailure failure) {
                 try {
-                    handle.checkFailure(failure);
+                    handle.checkFailure(failure, checkpointProjection);
                 } catch (IllegalArgumentException invalid) {
                     throw new SnapshotException(header, invalid.getMessage());
                 }
@@ -277,7 +307,7 @@ public class ResumableState implements Serializable {
         graph.checkOrigins(awaitableTable, null);
     }
 
-    private void decoded(ByteString checksum) {
+    private void decoded(ByteString checksum, boolean checkpointProjection) {
         if (header == null) {
             require(checksum.isEmpty(), "Missing snapshot header");
             return;
@@ -285,7 +315,7 @@ public class ResumableState implements Serializable {
         if (awaitableTable == null) awaitableTable = new AwaitableTable();
         awaitableTable.executionId(header.getExecutionId());
         awaitableTable.createdAt(header.getCreatedAt());
-        validate();
+        validate(checkpointProjection);
         require(!checksum.isEmpty() && checksum.equals(toProto().getChecksum()), "Corrupt checkpoint checksum");
     }
 
@@ -310,6 +340,7 @@ public class ResumableState implements Serializable {
                 obj.addProperty("sequence", handle.sequence());
                 obj.addProperty("observations", handle.observations());
                 obj.addProperty("cancellationRequested", handle.cancellationRequested());
+                obj.addProperty("cancellationReason", handle.cancellationReason());
                 obj.addProperty("status", handle.getStatus().name());
                 obj.add("operation", SnapshotCodec.operation(handle.operation()));
                 if (!handle.isPending()) {
@@ -335,6 +366,10 @@ public class ResumableState implements Serializable {
     }
 
     public static ResumableState fromJson(String json) {
+        return fromJson(json, false);
+    }
+
+    private static ResumableState fromJson(String json, boolean checkpointProjection) {
         var root = JsonParser.parseString(json).getAsJsonObject();
         var state = new ResumableState();
         if (root.has("header")) state.header = SnapshotCodec.header(root.getAsJsonObject("header"));
@@ -356,7 +391,8 @@ public class ResumableState implements Serializable {
                 var obj = entry.getValue().getAsJsonObject();
                 var h = table.get(entry.getKey());
                 if (obj.has("observations")) h.restoreObservations(obj.get("observations").getAsLong());
-                if (obj.has("cancellationRequested") && obj.get("cancellationRequested").getAsBoolean()) h.requestCancellation();
+                state.restoreCancellation(h, obj.has("cancellationRequested") && obj.get("cancellationRequested").getAsBoolean(),
+                        obj.has("cancellationReason") ? obj.get("cancellationReason").getAsString() : "");
                 if (obj.has("operation")) table.attach(h, obj.get("sequence").getAsLong(),
                         SnapshotCodec.operation(obj.getAsJsonObject("operation"), table));
                 if (obj.has("result")) h.restoreResult(StateValueCodec.fromJson(obj.get("result"), table),
@@ -374,7 +410,8 @@ public class ResumableState implements Serializable {
         state.awaitableTable = table;
         for (var elem : root.getAsJsonArray("frames")) state.pushFrame(FrameState.fromJsonObject(elem.getAsJsonObject(), table));
         if (root.has("terminalResult")) state.terminalResult = StateValueCodec.fromJson(root.get("terminalResult"), table);
-        state.decoded(root.has("checksum") ? ByteString.copyFrom(HexFormat.of().parseHex(root.get("checksum").getAsString())) : ByteString.EMPTY);
+        state.decoded(root.has("checksum") ? ByteString.copyFrom(HexFormat.of().parseHex(root.get("checksum").getAsString()))
+                : ByteString.EMPTY, checkpointProjection);
         if (state.header != null) state.require(json.equals(state.toJson()), "Noncanonical JSON checkpoint");
         return state;
     }
@@ -384,12 +421,19 @@ public class ResumableState implements Serializable {
         var original = toProto();
         var copy = original.toBuilder().clearSignals().clearChecksum();
         for (var entry : original.getAwaitablesMap().entrySet()) {
-            var handle = entry.getValue().toBuilder().clearCancellationRequested();
+            var handle = entry.getValue().toBuilder().clearCancellationRequested().clearCancellationReason();
             handle.getOperationBuilder().clearAttempts();
             copy.putAwaitables(entry.getKey(), handle.build());
         }
         copy.setChecksum(SnapshotCodec.checksum(copy.build()));
-        return fromProto(copy.build());
+        return fromProto(copy.build(), true);
+    }
+
+    /** Decode only the worker's charged mirror. Recovery always uses the authoritative journal state. */
+    static ResumableState readCheckpointView(byte[] bytes, boolean protobuf) throws InvalidProtocolBufferException {
+        var image = protobuf ? fromProtoBytes(bytes, true) : fromJson(new String(bytes, StandardCharsets.UTF_8), true);
+        image.requireSupportedVersion();
+        return image;
     }
 
     public ResumableStateProto toProto() {
@@ -404,6 +448,7 @@ public class ResumableState implements Serializable {
                 var entry = AwaitableHandleProto.newBuilder().setId(h.getId()).setCreatedAt(h.getCreatedAt())
                         .setStatus(h.getStatus().name()).setSequence(h.sequence()).setObservations(h.observations())
                         .setResolutionOrder(h.resolutionOrder()).setCancellationRequested(h.cancellationRequested())
+                        .setCancellationReason(h.cancellationReason())
                         .setOperation(SnapshotCodec.proto(h.operation()));
                 if (!h.isPending()) entry.setResult(StateValueCodec.toProto(h.getResult())).setResolvedAt(h.resolvedAt());
                 builder.putAwaitables(h.getId(), entry.build());
@@ -418,6 +463,10 @@ public class ResumableState implements Serializable {
     }
 
     public static ResumableState fromProto(ResumableStateProto proto) {
+        return fromProto(proto, false);
+    }
+
+    private static ResumableState fromProto(ResumableStateProto proto, boolean checkpointProjection) {
         var state = new ResumableState();
         if (proto.hasHeader()) {
             state.header = proto.getHeader();
@@ -434,7 +483,7 @@ public class ResumableState implements Serializable {
         for (var h : ordered) {
             var handle = table.get(h.getId());
             handle.restoreObservations(h.getObservations());
-            if (h.getCancellationRequested()) handle.requestCancellation();
+            state.restoreCancellation(handle, h.getCancellationRequested(), h.getCancellationReason());
             if (h.hasOperation()) table.attach(handle, h.getSequence(), SnapshotCodec.operation(h.getOperation(), table));
             if (h.hasResult()) handle.restoreResult(StateValueCodec.fromProto(h.getResult(), table), h.getResolvedAt(), h.getResolutionOrder());
         }
@@ -445,12 +494,16 @@ public class ResumableState implements Serializable {
         if (proto.hasTerminalResult()) state.terminalResult = StateValueCodec.fromProto(proto.getTerminalResult(), table);
         if (proto.hasHeader()) state.require(proto.getChecksum().equals(SnapshotCodec.checksum(proto.toBuilder().clearChecksum().build())),
                 "Corrupt checkpoint checksum");
-        state.decoded(proto.getChecksum());
+        state.decoded(proto.getChecksum(), checkpointProjection);
         return state;
     }
 
     public static ResumableState fromProtoBytes(byte[] bytes) throws InvalidProtocolBufferException {
-        var state = fromProto(ResumableStateProto.parseFrom(bytes));
+        return fromProtoBytes(bytes, false);
+    }
+
+    private static ResumableState fromProtoBytes(byte[] bytes, boolean checkpointProjection) throws InvalidProtocolBufferException {
+        var state = fromProto(ResumableStateProto.parseFrom(bytes), checkpointProjection);
         if (state.header != null) state.require(Arrays.equals(bytes, state.toProtoBytes()), "Noncanonical protobuf checkpoint");
         return state;
     }

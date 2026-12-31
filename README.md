@@ -134,6 +134,7 @@ Process 2      Result: 42 ← 37 + 5 ← return 5 ← restore and resume
 | Goal | Start here |
 | --- | --- |
 | Learn the language | [First program](relang-docs/topics/tutorial-getting-started.md), [syntax](relang-docs/topics/reference-language-syntax.md), [scripts and modules](SCRIPTING.md) |
+| Cancel work | [Withdraw a timer or request cancellation](relang-docs/topics/reference-cancellation.md) |
 | Coordinate work | [Awaitables](relang-docs/topics/tutorial-awaitables.md), [coordination](relang-docs/topics/tutorial-coordination.md), [failures](relang-docs/topics/tutorial-failures.md) |
 | Run a program | [CLI](relang-docs/topics/reference-cli.md), [native builds](CONTRIBUTING.md#building-native-executables) |
 | Embed ReLang | [Python SDK](relang-python/README.md), [C library](relang-native/README.md#managed-runner), [JVM](relang-core/README.md#event-driven-execution) |

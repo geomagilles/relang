@@ -49,6 +49,7 @@ message StepOperation {
   // Empty while pending. On resolution replaces command.argument with its canonical SHA-256.
   bytes argument_digest = 7;
   bool cancellation_requested = 8; // remains true even after a late resolution
+  string cancellation_reason = 9; // first request, empty iff no cancellation was requested
 }
 
 message Completion {
@@ -107,7 +108,7 @@ message Dispatch {
 
 message StepResponse {
   StepState state = 1;
-  // Only newly created actions, in evaluation order. Commit with state.
+  // Only newly created actions that were not locally withdrawn, in evaluation order. Commit with state.
   repeated Dispatch commands = 2;
   ResourceDiagnostic resource_limit = 3;
   PolicyError invalid_policy = 4;
@@ -125,6 +126,8 @@ message Control {
   string lifecycle = 4;
   repeated string canceled_operation_ids = 5;
   optional string fault_code = 6;
+  // Sorted unique pending IDs proven unsent with no queued outcome at this revision.
+  repeated string withdrawable_operation_ids = 7;
 }
 
 message ResourceDiagnostic {

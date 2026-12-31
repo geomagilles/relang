@@ -58,6 +58,10 @@ hover over `selected` to see `*Timestamp` and `fired` to see `Timestamp`.
 Replacing `wait alarm` with `wait hidden` produces `RL2008` because
 `hidden` exposes only the result type.
 
+In the [cancellation example](https://github.com/geomagilles/relang/blob/main/relang-textmate/test/cancel.re),
+hover over `stopped` to see `Unit`. Replacing `tasks.cancel()` with
+`[1, 2].cancel()` produces `RL2010` on the entire call.
+
 In the [unwrap example](https://github.com/geomagilles/relang/blob/main/relang-textmate/test/unwrap.re),
 `item!.count!` unwraps two optional values. Hover over `outcome` to see
 `Failure | Int`. Removing `?` from `!Int?` marks the final `!` with

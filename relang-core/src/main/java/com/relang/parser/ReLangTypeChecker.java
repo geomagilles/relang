@@ -2714,10 +2714,16 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         return safe ? optional(input) : input;
     }
 
+    private static boolean cancellationTarget(ReLangType type) {
+        return choices(type).stream().allMatch(row -> row instanceof ReLangType.AwaitableType
+                || row instanceof ReLangType.ListType list && awaitableShape(list.element()) != null);
+    }
+
     // The grammar separates zero, one and two arguments. Resolve the name
     // against the receiver before diagnosing a call parsed in another form.
     private static int methodArity(ReLangType receiver, String name) {
         return switch (name) {
+            case "cancel" -> cancellationTarget(receiver) ? 0 : -1;
             case "put" -> receiver instanceof ReLangType.MapType ? 2 : -1;
             case "append" -> choices(receiver).stream().allMatch(ReLangType.ListType.class::isInstance) ? 1 : -1;
             case "isResolved", "hasSucceeded", "hasFailed", "resolvedAt", "value", "failure", "awaitables" ->
@@ -2946,6 +2952,16 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         var arity = methodArity(presentType(type), name);
         if (arity > 0) {
             addNameError(ctx, ctx.ID().getSymbol(), TypeDiagnostics.methodArity(name, arity, 0));
+            return ReLangType.UnknownType.INSTANCE;
+        }
+        if (name.equals("cancel")) {
+            if (cancellationTarget(type)) return navigationResult(ctx.op, ReLangType.UnitType.INSTANCE);
+            if (type instanceof ReLangType.ListType list && list.element() instanceof ReLangType.UnknownType
+                    && contextualEmptyValues.contains(ctx.expr())) {
+                addError(ctx.expr(), TypeDiagnostics.untypedList("*Int"));
+            } else {
+                memberError(ctx, ctx.op, ctx.ID().getSymbol(), TypeDiagnostics.invalidCancellation(type));
+            }
             return ReLangType.UnknownType.INSTANCE;
         }
         var handle = awaitableShape(type);

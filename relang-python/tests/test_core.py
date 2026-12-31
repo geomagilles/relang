@@ -361,6 +361,16 @@ class ModuleTest(unittest.TestCase):
         with self.assertRaises(core.LibraryError):
             core._response(core._frame(step.StepResponse(resource_limit=resource)), core.IntegerProfile(), "job")
 
+    def test_withdrawal_requires_explicit_sorted_control_ids(self):
+        profile = core.IntegerProfile()
+        saved = step.StepState(integer_profile=profile._proto()).SerializeToString()
+        self.assertFalse(core._event(saved, 0, profile, None).control.withdrawable_operation_ids)
+        control = core.Control(withdrawable_operation_ids=("a", "b"))
+        self.assertEqual(list(core._event(saved, 0, profile, control).control.withdrawable_operation_ids), ["a", "b"])
+        for ids in (("x", "x"), ("b", "a")):
+            with self.assertRaises(ValueError):
+                core.Control(withdrawable_operation_ids=ids)._proto()
+
     def test_panic_replay_projects_canceled_ids_in_wire_order(self):
         profile = core.IntegerProfile()
         saved = step.StepState(integer_profile=profile._proto())

@@ -13,6 +13,8 @@ import com.relang.nodes.ReLangDuration;
 import com.relang.parser.ReLangTypeCheckException;
 import com.relang.proto.ResumableStateProtos.LocalValue;
 import com.relang.proto.StepProtos.Completion;
+import com.relang.proto.StepProtos.ActionTimeout;
+import com.relang.proto.RunnerProtos.Publication;
 import com.relang.conformance.EventScenario;
 import com.relang.proto.StepProtos.StepResponse;
 
@@ -301,6 +303,124 @@ public record CheckReference(Path store, String library) {
         return Completion.newBuilder().setOperationId(action.getOperationId()).setValue(action.getArgument()).build();
     }
 
+    private void explicitCancellation() throws Throwable {
+        var source = """
+                let gate = dispatch("echo", 1)
+                let work = dispatch("echo", 2)
+                await gate
+                work.cancel()
+                await work
+                """;
+        var first = start("withdraw", source);
+        var withdrawn = cli("withdraw", "next", first.getCommands(0).getOperationId());
+        check(withdrawn.getCommandsCount() == 0
+                && withdrawn.getState().getResult().getFailure().getTypeName().equals("ActionCanceled"), withdrawn);
+        check(next("withdraw").equals(withdrawn), "Withdrawn work escaped after restart");
+        try (var host = new WorkflowRunner(store)) {
+            var decision = host.describe("withdraw").decisions().getLast();
+            check(decision.id().equals(first.getCommands(1).getOperationId())
+                    && decision.publication() == Publication.LOCAL && decision.cancellationReason().equals("requested"), decision);
+            check(!host.publish("withdraw", decision.id(), c -> { throw new AssertionError(c); }), decision);
+        }
+        // A send racing a prepared withdrawal invalidates that proof. A queued
+        // reply by itself must also prevent the runner from claiming no effect.
+        for (var sent : List.of(true, false)) {
+            var id = sent ? "send-wins" : "reply-wins";
+            var start = start(id, source);
+            var gate = start.getCommands(0);
+            var work = start.getCommands(1);
+            try (var host = new WorkflowRunner(store)) {
+                host.enqueue(id, echo(gate), 11);
+                var prepared = host.prepareNext(id);
+                if (sent) check(host.publish(id, work.getOperationId(), c -> check(c.equals(work), c)), work);
+                host.enqueue(id, echo(work), 12);
+                try {
+                    prepared.commit();
+                    throw new AssertionError("Stale withdrawal committed");
+                } catch (IllegalStateException expected) {
+                    check(expected.getMessage().contains("Stale workflow revision"), expected);
+                }
+                var wait = host.processNext(id).response().getState();
+                check(wait.getCheckpoint().getAwaitedHandleId().equals(work.getOperationId())
+                        && wait.getOperations(1).getCancellationReason().equals("requested"), wait);
+            }
+            var done = cli(id, "next");
+            check(done.getState().getResult().equals(work.getArgument())
+                    && done.getState().getResolutionCount() == 2, done);
+            check(next(id).equals(done), "Duplicate queued outcome");
+        }
+        // Publication alone fences withdrawal, even before a work receipt exists.
+        for (var publication : List.of(Publication.SENT, Publication.SENDING)) {
+            var id = "cancel-after-" + publication;
+            var start = start(id, source);
+            var work = start.getCommands(1);
+            var key = work.getOperationId();
+            try (var host = new WorkflowRunner(store)) {
+                var interruption = new IllegalStateException("interrupted send");
+                try {
+                    check(host.publish(id, key, command -> {
+                        check(command.equals(work), command);
+                        if (publication == Publication.SENDING) throw interruption;
+                    }), work);
+                    check(publication == Publication.SENT, publication);
+                } catch (IllegalStateException failure) {
+                    if (failure != interruption) throw failure;
+                }
+                host.enqueue(id, echo(start.getCommands(0)), 11);
+                var wait = host.processNext(id).response().getState();
+                check(!host.hasQueuedReply(id) && wait.getCheckpoint().getAwaitedHandleId().equals(key)
+                        && wait.getOperations(1).getReplyDigest().isEmpty()
+                        && wait.getOperations(1).getCancellationReason().equals("requested"), wait);
+                check(host.deliveries(id).getLast().publication() == publication, wait);
+            }
+            try (var host = new WorkflowRunner(store)) {
+                var pending = host.describe(id).outstanding().getFirst();
+                check(pending.id().equals(key) && pending.publication() == publication
+                        && pending.cancellationReason().equals("requested") && !pending.eligible(), pending);
+                check(!host.publish(id, key, c -> { throw new AssertionError(c); }), pending);
+                var done = host.complete(id, echo(work), 12).response().getState();
+                check(done.getResult().equals(work.getArgument()) && done.getResolutionCount() == 2
+                        && done.getOperations(1).getCancellationReason().equals("requested"), done);
+            }
+        }
+        var completed = start("survive", """
+                let stopped = dispatch("echo", 1)
+                stopped.cancel()
+                dispatch("notify", 2)
+                42
+                """);
+        check(completed.getCommandsCount() == 1 && completed.getState().getResult().getLongValue() == 42, completed);
+        var survivor = completed.getCommands(0);
+        try (var host = new WorkflowRunner(store)) {
+            try {
+                host.publish("survive", survivor.getOperationId(), c -> {
+                    check(c.equals(survivor), c);
+                    throw new IllegalStateException("interrupted");
+                });
+                throw new AssertionError("Surviving work was not sent");
+            } catch (IllegalStateException expected) {
+                check(expected.getMessage().equals("interrupted"), expected);
+            }
+        }
+        try (var host = new WorkflowRunner(store)) {
+            var delivery = host.deliveries("survive").getLast();
+            check(delivery.command().equals(survivor) && delivery.publication() == Publication.SENDING, delivery);
+            check(!host.publish("survive", survivor.getOperationId(), c -> { throw new AssertionError(c); }), delivery);
+            var done = host.complete("survive", echo(survivor), 14).response().getState();
+            check(done.getResult().equals(completed.getState().getResult()) && done.getNextOperation() == 2, done);
+        }
+        var module = Files.write(store.resolve("expired.rbc"), StepProgram.compile("dispatch(\"notify\", 2); 42"));
+        try (var host = new WorkflowRunner(store)) {
+            host.setDefaultRuntime(Path.of(library));
+            host.setDeadlines(List.of(ActionTimeout.newBuilder().setActionName("notify").setTimeoutMillis(1).build()));
+            host.start("expired", module, 10);
+        }
+        var expired = next("expired");
+        check(expired.getState().getResult().getLongValue() == 42 && expired.getState().getOperations(0).getFailed()
+                && expired.getState().getResolutionCount() == 1, expired);
+        check(next("expired").equals(expired), "Repeated expired work");
+    }
+
     private void lateBeforeAck() throws Throwable {
         var id = "late-before-ack";
         var started = start(id, "let a = dispatch(\"echo\", 1); let b = dispatch(\"echo\", 2); await a;");
@@ -481,6 +601,7 @@ public record CheckReference(Path store, String library) {
         host.namedEntry();
         host.lifecycle();
         host.lateBeforeAck();
+        host.explicitCancellation();
         new CheckIdentity(host.store().resolve("identity"), host.library()).verify(args[1]);
         host.fixture("types/optional-navigation", LocalValue.ValueCase.STRING_VALUE);
         host.fixture("durability/optional-navigation", LocalValue.ValueCase.STRING_VALUE);

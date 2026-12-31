@@ -400,6 +400,160 @@ class DurableWorkerTest {
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void cancelsCommittedAndNewReceivesBeforeTheNextBufferedMatch(String format) throws Exception {
+        var code = """
+                signal Go { n: Int }
+                let committed = receive<Go>()
+                await timer(1ms)
+                let fresh = receive<Go>();
+                [committed, fresh, committed].cancel()
+                fresh.cancel()
+                await receive<Go>()
+                """;
+        var host = worker(code, format);
+        host.run(null);
+        var go = new ReLangRecord("Go", Map.of("n", 42L));
+        host.signal("A", "Go", go);
+        time.set(1001);
+        host.fireTimers();
+        var restarted = worker(code, format);
+        var waiting = restarted.load();
+        var table = waiting.state().getAwaitableTable();
+        var receivers = table.getAll().values().stream().filter(h -> h.operation().kind() == Operation.Kind.RECEIVE).toList();
+        assertEquals(3, receivers.size());
+        for (var canceled : receivers.subList(0, 2)) {
+            assertEquals("requested", canceled.cancellationReason());
+            assertEquals(canceled.canceledFailure(1001), canceled.getResult());
+        }
+        assertEquals("", table.signals().getFirst().consumedBy());
+        var done = restarted.run(waiting).state();
+        assertEquals(go, done.terminalResult());
+        assertEquals(receivers.getLast().getId(), done.getAwaitableTable().signals().getFirst().consumedBy());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void explicitWithdrawalReplacesOnlyAPendingSiblingRequest(String format) throws Exception {
+        var code = """
+                let x = request("x", 1, 2, 1h)
+                let y = request("y", 1, 2, 1h)
+                let g = x and y
+                x.cancel()
+                y.cancel()
+                match y.failure() { f: ActionCanceled -> f.reason.code, _ -> "none" }
+                """;
+        worker(code, format).run(null);
+        var saved = worker(code, format).load().state();
+        assertEquals("requested", saved.terminalResult());
+        for (var h : saved.getAwaitableTable().getAll().values()) {
+            if (h.operation().kind() == Operation.Kind.REQUEST) {
+                assertEquals("requested", h.cancellationReason());
+                assertEquals(h.canceledFailure(1000), h.getResult());
+            }
+        }
+    }
+
+    @ParameterizedTest @CsvSource({"json,true", "protobuf,true", "json,false", "protobuf,false"})
+    void explicitWithdrawalPreservesPriorSiblingEvidence(String format, boolean published) throws Exception {
+        var code = """
+                let x = request("x", 1, 2, 1h)
+                let y = request("y", 1, 2, 1h)
+                let g = x and y
+                %s
+                x.cancel()
+                await timer(1ms)
+                y.cancel()
+                await y
+                """.formatted(published ? "await timer(1ms)" : "");
+        var store = new CheckpointStore(dir.resolve("state"), format);
+        worker(code, format).run(null);
+        if (published) {
+            time.incrementAndGet();
+            worker(code, format).fireTimers();
+        }
+        var prior = store.manifest().getAsJsonArray("ledger");
+        var before = worker(code, format).load().state();
+        var y = List.copyOf(before.getAwaitableTable().getAll().values()).get(1);
+        assertEquals("sibling", y.cancellationReason());
+        assertTrue(y.isPending());
+        time.incrementAndGet();
+        worker(code, format).fireTimers();
+        var done = worker(code, format).load();
+        var withdrawn = done.state().getAwaitableTable().get(y.getId());
+        assertEquals("requested", withdrawn.cancellationReason());
+        assertEquals(withdrawn.canceledFailure(time.get()), done.state().terminalResult());
+        var ledger = store.manifest().getAsJsonArray("ledger");
+        for (int i = 0; i < prior.size(); i++) assertEquals(prior.get(i), ledger.get(i));
+        assertEquals(2, ledger.asList().stream().map(item -> item.getAsJsonObject())
+                .filter(item -> item.get("kind").getAsString().equals("cancel")
+                        && item.get("operationId").getAsString().equals(y.getId())).count());
+        var copy = new CheckpointStore(dir.resolve("copy"), format);
+        store.copyTo(done.revision(), copy);
+        assertEquals(ledger, copy.manifest().getAsJsonArray("ledger"));
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void withdrawsUnsentRequestsAndSuppressesNewDispatchOnFailure(String format) throws Exception {
+        var code = """
+                let withdrawn = request("withdrawn", 1, 2, 1h)
+                let other = request("other", 2, 2, 1h)
+                await timer(1ms)
+                request("fresh", 3, 1, 1h).cancel()
+                withdrawn.cancel()
+                withdrawn.cancel()
+                await withdrawn
+                """;
+        var host = worker(code, format);
+        var root = host.run(null);
+        var target = root.state().getAwaitableTable().getAll().keySet().iterator().next();
+        time.set(1001);
+        // Compete with a sender that has read the prior revision but has not committed its intent.
+        fault = event -> {
+            if (event == BEFORE_INTENT) assertDoesNotThrow(() -> worker(code, format).fireTimers());
+        };
+        assertThrows(SnapshotException.class, () -> host.dispatch(target, request -> fail("sent")));
+        fault = ignored -> {};
+        var restarted = worker(code, format);
+        var saved = restarted.load().state();
+        var handles = List.copyOf(saved.getAwaitableTable().getAll().values());
+        var withdrawn = handles.getFirst();
+        assertEquals("FAILED", saved.header().getLifecycle());
+        assertEquals("requested", withdrawn.cancellationReason());
+        assertEquals(withdrawn.canceledFailure(1001), saved.terminalResult());
+        assertEquals("owner", handles.get(1).cancellationReason());
+        var description = restarted.describe(saved.header().getExecutionId());
+        assertEquals("requested", handles.getLast().cancellationReason());
+        for (var handle : List.of(withdrawn, handles.get(1), handles.getLast())) {
+            assertEquals("ActionCanceled", description.sourceOperation(handle.getId()).orElseThrow().outcome());
+            assertEquals(List.of(), handle.operation().attempts());
+            assertThrows(IllegalStateException.class, () -> restarted.dispatch(handle.getId(), request -> fail("sent")));
+        }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void acceptsOneLateSuccessAfterCancellationWithoutRestartingTheOwner(String format) throws Exception {
+        var host = worker(REQUEST, format);
+        var start = host.run(null);
+        var id = start.state().getAwaitedHandleId();
+        var intent = host.beginPoll(start, id);
+        var attempt = intent.state().getAwaitableTable().get(id).operation().attempts().getFirst().id();
+        host.cancel();
+        var restarted = worker(REQUEST, format);
+        var pending = restarted.load().state().getAwaitableTable().get(id);
+        assertEquals("owner", pending.cancellationReason());
+        assertTrue(pending.isPending());
+        assertTrue(pending.operation().uncertain());
+        var closed = restarted.confirm(id, attempt, 42L, "queued-success");
+        var done = restarted.confirm(id, attempt, 42L, "queued-success");
+        assertEquals(closed.revision(), done.revision());
+        assertEquals("CANCELED", done.state().header().getLifecycle());
+        var handle = done.state().getAwaitableTable().get(id);
+        assertEquals(42L, handle.getResult());
+        assertEquals("owner", handle.cancellationReason());
+        assertEquals(0, handle.observations());
+        assertEquals(1, handle.operation().attempts().size());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void refusesDispatchOfNestedRaceLosers(String format) throws Exception {
         var code = """
                 let a = request("a", 1, 1, 10s);
@@ -1085,7 +1239,8 @@ class DurableWorkerTest {
         assertArrayEquals(bytes, Files.readAllBytes(path));
         var state = initial.state();
         var header = state.header();
-        for (var incompatible : List.of(header.toBuilder().setSnapshotVersion(header.getSnapshotVersion() + 1).build(),
+        for (var incompatible : List.of(header.toBuilder().setSnapshotVersion(header.getSnapshotVersion() - 1).build(),
+                header.toBuilder().setSnapshotVersion(header.getSnapshotVersion() + 1).build(),
                 header.toBuilder().setCodeVersion("other").build(),
                 header.toBuilder().setFrameLayout("other").build(),
                 header.toBuilder().setBackend("ast").build(),

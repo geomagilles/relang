@@ -41,7 +41,7 @@ public final class TransitionEngine {
     }
 
     /** Check provenance at the action boundary. Nested failures are portable return data. */
-    public static void checkAction(Object value, String execution, String operation, String family, String name) {
+    public static void checkAction(Object value, String execution, String operation, String family, Object name) {
         if (value instanceof ReLangFailure failure) {
             failure.requireOrigin(execution, operation);
             if (!failure.getMessage().startsWith("Action") || !family.equals(failure.member("actionType"))

@@ -387,6 +387,12 @@ final class TypeDiagnostics {
         );
     }
 
+    static Spec invalidCancellation(ReLangType receiver) {
+        return new Spec(DiagnosticCodes.TYPE_UNKNOWN_FIELD,
+                "Cannot cancel " + receiver.displayName(),
+                "Call `cancel()` on a handle or a list of handles.");
+    }
+
     static Spec unknownFieldOnType(String fieldName, ReLangType receiverType) {
         return new Spec(
                 DiagnosticCodes.TYPE_UNKNOWN_FIELD,
@@ -520,9 +526,13 @@ final class TypeDiagnostics {
     }
 
     static Spec untypedList() {
+        return untypedList("Int");
+    }
+
+    static Spec untypedList(String example) {
         return new Spec(DiagnosticCodes.TYPE_MISMATCH,
                 "Cannot infer the element type of an empty list",
-                "Provide the element type, for example `let xs: [Int] = []`.");
+                "Provide the element type, for example `let xs: [" + example + "] = []`.");
     }
 
     static Spec invalidLoopList(ReLangType type) {

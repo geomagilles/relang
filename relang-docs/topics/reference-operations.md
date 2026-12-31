@@ -71,6 +71,7 @@ Declare the payload with `signal Approval { id: Int }`. In a JVM
 record. The worker matches signals in arrival order. [Reconciliation can delay matching](reference-recovery.md#signals-during-reconciliation). A receive does
 not send a request. The [native managed API](reference-native-builds.md#managed-runner)
 rejects scripts with a receive when opening a session.
+[Cancel a receive](reference-cancellation.md#keeping-the-next-signal) to leave the next signal for another wait.
 
 The worker in this example delivers `Approval(42)` after the program
 suspends. The function propagates a [failure](reference-failures.md)

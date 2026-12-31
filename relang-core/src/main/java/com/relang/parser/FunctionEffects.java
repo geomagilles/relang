@@ -25,7 +25,7 @@ public final class FunctionEffects {
     public record Summary(boolean maySuspend, boolean pure, boolean readsSnapshot,
                           boolean conditionalSnapshotRead, boolean proven) {}
 
-    private enum Effect { SUSPEND, WORK, CLOCK, UNKNOWN, DYNAMIC_LOGICAL, READ, CONDITIONAL_READ }
+    private enum Effect { SUSPEND, WORK, CANCEL, CLOCK, UNKNOWN, DYNAMIC_LOGICAL, READ, CONDITIONAL_READ }
 
     // Keep one finite witness per fact. Prepending a call shares the rest of the path.
     private record Path(Token site, Path next) {}
@@ -58,7 +58,8 @@ public final class FunctionEffects {
             boolean unknown = facts.containsKey(Effect.UNKNOWN);
             boolean proven = !unknown && !facts.containsKey(Effect.DYNAMIC_LOGICAL);
             boolean suspend = facts.containsKey(Effect.SUSPEND);
-            boolean pure = proven && !suspend && !facts.containsKey(Effect.WORK) && !facts.containsKey(Effect.CLOCK);
+            boolean pure = proven && !suspend && !facts.containsKey(Effect.WORK)
+                    && !facts.containsKey(Effect.CANCEL) && !facts.containsKey(Effect.CLOCK);
             boolean conditional = facts.containsKey(Effect.CONDITIONAL_READ);
             boolean definite = facts.containsKey(Effect.READ);
             return new Summary(suspend || unknown, pure, conditional || definite, conditional && !definite, proven);
@@ -176,7 +177,7 @@ public final class FunctionEffects {
         }
         var result = new Node();
         scan(expression, result, false, false);
-        for (var effect : List.of(Effect.UNKNOWN, Effect.DYNAMIC_LOGICAL, Effect.SUSPEND, Effect.WORK, Effect.CLOCK)) {
+        for (var effect : List.of(Effect.UNKNOWN, Effect.DYNAMIC_LOGICAL, Effect.SUSPEND, Effect.WORK, Effect.CANCEL, Effect.CLOCK)) {
             var path = result.facts.get(effect);
             if (path == null) continue;
             var reason = switch (effect) {
@@ -184,6 +185,7 @@ public final class FunctionEffects {
                 case DYNAMIC_LOGICAL -> "this operator may create a composite handle";
                 case SUSPEND -> "evaluation may suspend";
                 case WORK -> "evaluation can create work";
+                case CANCEL -> "evaluation can cancel work";
                 case CLOCK -> "evaluation reads the clock";
                 default -> throw new AssertionError(effect);
             };
@@ -241,6 +243,8 @@ public final class FunctionEffects {
                     default -> { }
                 }
             }
+            case ExprHandleMethodContext method when method.ID().getText().equals("cancel") ->
+                    node.add(Effect.CANCEL, method.ID().getSymbol());
             case ExprHandleMethodContext method ->
                     node.add(conditional || exits || method.op.getText().equals("?.") ? Effect.CONDITIONAL_READ : Effect.READ,
                             method.ID().getSymbol());

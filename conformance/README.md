@@ -59,6 +59,9 @@ suspending backup and keeps `default` available as an identifier. Reject
 checks that `await a or b` observes the combined handles. The [module case](modules/lazy-catch)
 recovers from a timeout in an imported function.
 
+[Explicit cancellation](durability/explicit-cancel) checks repeated withdrawals
+through aliases and a graph across suspension. Reject [lists of ordinary values](diagnostics/invalid-cancel).
+
 [Compound assignment](variables/compound-assignment) checks all five operators.
 [Division by zero](diagnostics/compound-zero) points to the full operator.
 The [timer case](durability/compound-assignment) compares completion with early

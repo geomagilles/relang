@@ -85,7 +85,9 @@ library and compiled module together.
 | Tick | Supply the event time to settle due deadlines. |
 
 Set `defer_start` to persist a checked start before executing it. The host commits
-cancellation and blockers separately. Direct step requests carrying either are rejected.
+owner cancellation and blockers separately. Direct step requests carrying either are rejected.
+For an individual action, the control projection can include
+[proof that the command is still unsent](reference-step.md#withdrawing-a-command).
 
 A single response can contain multiple commands. Persist them with the new state before
 running effects. Use operation IDs as idempotency keys and serialize updates to each

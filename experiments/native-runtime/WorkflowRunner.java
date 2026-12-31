@@ -351,7 +351,9 @@ public final class WorkflowRunner implements AutoCloseable {
         journal.getInboxList().stream().filter(QueuedReply::hasCompletion)
                 .map(item -> item.getCompletion().getOperationId()).forEach(excluded::add);
         journal.getPublicationMap().forEach((key, status) -> {
-            if (status == Publication.SENDING || status == Publication.SENT) excluded.add(key);
+            if (status == Publication.SENDING || status == Publication.SENT || status == Publication.ACKNOWLEDGED) {
+                excluded.add(key);
+            }
         });
         tick.addAllExcludedOperationIds(excluded);
         int ordinal = journal.getConsumedCount() + journal.getInboxCount();
@@ -378,13 +380,35 @@ public final class WorkflowRunner implements AutoCloseable {
         return control.build();
     }
 
+    // Only the journal writer can attest that a committed command has not left the
+    // outbox. The eventual commit rechecks the revision, including intervening sends.
+    private static Control stepControl(StepState state, Journal journal, long revision, Tick tick) {
+        var control = projection(state, journal.getGeneration(), revision);
+        if (!state.hasCheckpoint()) return control;
+        var queued = new java.util.HashSet<String>();
+        for (var item : journal.getInboxList()) {
+            if (item.hasCompletion()) queued.add(item.getCompletion().getOperationId());
+        }
+        var builder = control.toBuilder();
+        state.getOperationsList().stream()
+                .filter(op -> op.getReplyDigest().isEmpty() && !op.getCancellationRequested())
+                .map(StepOperation::getCommand)
+                // The current tick settles due actions before guest code can cancel them.
+                .filter(cmd -> tick == null || !cmd.hasDeadlineMillis() || cmd.getDeadlineMillis() > tick.getFiredAt())
+                .map(Dispatch::getOperationId)
+                .filter(id -> journal.getPublicationOrDefault(id, Publication.UNSENT) == Publication.UNSENT
+                        && !queued.contains(id))
+                .sorted().forEach(builder::addWithdrawableOperationIds);
+        return builder.build();
+    }
+
     private void validateInput(Admission admitted, Completion completion, long nowMillis) throws IOException {
         var state = admitted.response().getState();
         var journal = admitted.saved().journal();
         // The inbox commit advances the revision before delivery. Reserve its full varint width.
         var request = StepRequest.newBuilder().setState(state).setCompletion(completion)
                 .setIntegerProfile(state.getIntegerProfile()).setNowMillis(nowMillis)
-                .setControl(projection(state, journal.getGeneration(), Long.MAX_VALUE));
+                .setControl(stepControl(state, journal, Long.MAX_VALUE, null));
         if (state.hasStart() || state.hasCheckpoint()) request.addAllActionTimeouts(deadlines);
         long size = request.build().getSerializedSize() + 8L;
         if (state.hasCanceled() || state.hasPanic() || state.hasResult()) {
@@ -489,7 +513,8 @@ public final class WorkflowRunner implements AutoCloseable {
                 && admitted.saved().journal().getInboxCount() == 0;
     }
 
-    public record Delivery(Dispatch command, Publication publication, boolean eligible, boolean resolved) {}
+    public record Delivery(Dispatch command, Publication publication, boolean eligible, boolean resolved,
+                           boolean cancellationRequested) {}
 
     /** A recorded send stays pending until acknowledged. A crash during send requires idempotent retry. */
     public List<Delivery> deliveries(String id) throws Throwable {
@@ -515,7 +540,7 @@ public final class WorkflowRunner implements AutoCloseable {
                 ? admitted.response().getCommandsList().stream()
                         .filter(c -> c.getOperationId().equals(key)).findFirst().orElseThrow()
                 : op.getCommand();
-        return new Delivery(command, status, eligible, resolved);
+        return new Delivery(command, status, eligible, resolved, op.getCancellationRequested());
     }
 
     /** An interrupted attempt requires reconciliation before any further action. */
@@ -647,7 +672,7 @@ public final class WorkflowRunner implements AutoCloseable {
     }
 
     public record Operation(String id, long ordinal, Publication publication, boolean eligible,
-                            boolean cancellationRequested, long resolutionOrder, String outcome) {}
+                            boolean cancellationRequested, String cancellationReason, long resolutionOrder, String outcome) {}
 
     public record Limit(String kind, long bound, String disposition, String location) {
         static Limit from(ResourceDiagnostic value) {
@@ -688,7 +713,7 @@ public final class WorkflowRunner implements AutoCloseable {
         var operations = state.getOperationsList().stream().map(op -> {
             var delivery = delivery(admitted, op);
             return new Operation(op.getCommand().getOperationId(), op.getOrdinal(), delivery.publication(),
-                    delivery.eligible(), op.getCancellationRequested(), op.getResolutionOrder(),
+                    delivery.eligible(), op.getCancellationRequested(), op.getCancellationReason(), op.getResolutionOrder(),
                     !delivery.resolved() ? "Pending" : op.getFailed() ? "Failed" : "Succeeded");
         }).toList();
         var journal = admitted.saved().journal();
@@ -828,7 +853,9 @@ public final class WorkflowRunner implements AutoCloseable {
                     }
                 }
                 for (var operation : control.getOperationsBuilderList()) {
-                    if (operation.getReplyDigest().isEmpty()) operation.setCancellationRequested(true);
+                    if (operation.getReplyDigest().isEmpty() && !operation.getCancellationRequested()) {
+                        operation.setCancellationRequested(true).setCancellationReason("owner");
+                    }
                 }
             } else {
                 var reasons = event.getSetBlockers().getBlockersList();
@@ -851,7 +878,8 @@ public final class WorkflowRunner implements AutoCloseable {
                     || closed && !event.hasCompletion() && !event.hasTick()) {
                 return () -> new Execution(saved.startedWith(), saved.runtime(), previous);
             }
-            var control = projection(state, journal.getGeneration(), journal.getRevision());
+            var control = stepControl(state, saved.journal(), journal.getRevision(),
+                    event.hasTick() ? event.getTick() : null);
             var request = journal.getStartPending()
                     ? StepRequest.parseFrom(journal.getStartFrame().substring(8)).toBuilder()
                     : event.setState(state);
@@ -927,9 +955,22 @@ public final class WorkflowRunner implements AutoCloseable {
         }
         if (!queued && next.getState().equals(state)) return () -> new Execution(saved.startedWith(), saved.runtime(), previous);
         if (local) journal.putPublication(event.getCompletion().getOperationId(), Publication.LOCAL);
-        var outstanding = local ? previous.getCommandsList().stream()
-                .filter(c -> !c.getOperationId().equals(event.getCompletion().getOperationId())).toList()
-                : previous.getCommandsList();
+        // A newly requested and resolved operation was withdrawn inside this step.
+        // Late receipts for previously requested work must retain their publication evidence.
+        for (int i = 0; i < next.getState().getOperationsCount(); i++) {
+            var op = next.getState().getOperations(i);
+            if (op.getCancellationReason().equals("requested") && !op.getReplyDigest().isEmpty()
+                    && (i >= state.getOperationsCount() || !state.getOperations(i).getCancellationRequested())) {
+                var key = op.getCommand().getOperationId();
+                if (journal.getPublicationOrDefault(key, Publication.UNSENT) != Publication.UNSENT || !op.getFailed()) {
+                    throw new IOException("Invalid withdrawal");
+                }
+                journal.putPublication(key, Publication.LOCAL);
+            }
+        }
+        var outstanding = previous.getCommandsList().stream()
+                .filter(c -> journal.getPublicationOrDefault(c.getOperationId(), Publication.UNSENT) != Publication.LOCAL)
+                .toList();
         if (next.getState().hasPanic()) {
             var terminal = next;
             outstanding = outstanding.stream().filter(command ->

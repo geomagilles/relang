@@ -12,6 +12,7 @@ import com.relang.proto.ResumableStateProtos.ListValue;
 import com.relang.proto.ResumableStateProtos.LocalValue;
 import com.relang.proto.StepProtos.Completion;
 import com.relang.proto.StepProtos.Continue;
+import com.relang.proto.StepProtos.Control;
 import com.relang.proto.StepProtos.SetBlockers;
 import com.relang.proto.StepProtos.StepRequest;
 import com.relang.proto.StepProtos.StepResponse;
@@ -621,11 +622,14 @@ class StepProgramTest {
     void checksCompilerIdentityBeforeLoadingInstructions() throws IOException {
         var bytes = StepProgram.compile("42");
         try (var header = new java.io.DataInputStream(new java.io.ByteArrayInputStream(bytes))) {
-            assertEquals("ReLang-step/12/truffle-25.6.5.1", header.readUTF());
-            var old = bytes.clone();
-            var previous = "ReLang-step/11".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
-            System.arraycopy(previous, 0, old, Short.BYTES, previous.length);
-            assertEquals("Incompatible module format", assertThrows(IOException.class, () -> StepProgram.load(old)).getMessage());
+            assertEquals("ReLang-step/13/truffle-25.6.5.1", header.readUTF());
+            for (var tag : List.of("ReLang-step/12", "ReLang-step/14")) {
+                var altered = bytes.clone();
+                var version = tag.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+                System.arraycopy(version, 0, altered, Short.BYTES, version.length);
+                assertEquals("Incompatible module format",
+                        assertThrows(IOException.class, () -> StepProgram.load(altered)).getMessage());
+            }
             var offset = bytes.length - header.available() + Short.BYTES;
             assertEquals(com.relang.RuntimeIdentity.VERSION, header.readUTF());
             assertEquals(42, StepProgram.load(bytes).step(START).getState().getResult().getLongValue());
@@ -811,6 +815,88 @@ class StepProgramTest {
     }
 
     @Test
+    void withdrawsNewDispatchesInCancellationOrderBeforeAnyCommandEscapes() throws IOException {
+        var program = program("""
+                let a = dispatch("first", 1)
+                let b = dispatch("second", 2)
+                let targets = [b, a, b]
+                targets.cancel()
+                a.cancel()
+                await a
+                """);
+        var done = program.step(START);
+        assertEquals(0, done.getCommandsCount());
+        var state = done.getState();
+        assertEquals(2, state.getResolutionCount());
+        assertEquals(2, state.getOperations(0).getResolutionOrder());
+        assertEquals(1, state.getOperations(1).getResolutionOrder());
+        for (var op : state.getOperationsList()) {
+            assertTrue(op.getFailed() && op.getCancellationRequested());
+            assertEquals("requested", op.getCancellationReason());
+            assertFalse(op.getCommand().hasArgument());
+        }
+        var failure = (ReLangFailure) StateValueCodec.fromProto(state.getResult(), null);
+        assertEquals("ActionCanceled", failure.getMessage());
+        assertEquals(state.getOperations(0).getCommand().getOperationId(), failure.sourceId());
+        assertEquals("requested", ((ReLangRecord) failure.member("reason")).getField("code"));
+        program.validate(state.toByteArray());
+    }
+
+    @Test
+    void withdrawsOnlyProvenUnsentWorkAndKeepsDispatchedIdentityAcrossRestart() throws IOException {
+        var bytes = StepProgram.compile("""
+                let a = dispatch("gate", 1)
+                let b = dispatch("work", 2)
+                await a
+                b.cancel()
+                b.cancel()
+                await b
+                """);
+        var program = StepProgram.load(bytes);
+        var started = program.step(START);
+        var a = started.getCommands(0).getOperationId();
+        var b = started.getCommands(1).getOperationId();
+        var release = reply(started.getState(), a, number(1));
+        var control = Control.newBuilder().setGeneration(1).setRevision(2).setLifecycle("Running");
+        for (var ids : List.of(List.of(a), List.of("unknown"), List.of(b, b))) {
+            var bad = release.toBuilder().setControl(control.clone().addAllWithdrawableOperationIds(ids)).build();
+            assertThrows(StepException.class, () -> program.step(StepWire.request(bad)));
+        }
+        var unsent = release.toBuilder().setControl(control.addWithdrawableOperationIds(b)).build();
+        var withdrawn = StepWire.response(program.step(StepWire.request(unsent)));
+        assertEquals(0, withdrawn.getCommandsCount());
+        assertEquals("ActionCanceled", withdrawn.getState().getResult().getFailure().getTypeName());
+        assertEquals(2, withdrawn.getState().getOperations(1).getResolutionOrder());
+        StepProgram.load(bytes).validate(withdrawn.getState());
+        assertRejected(REJECTED_COMPLETION, program, reply(withdrawn.getState(), b, number(2)));
+
+        var waiting = StepWire.response(program.step(StepWire.request(release))).getState();
+        assertEquals(b, waiting.getCheckpoint().getAwaitedHandleId());
+        assertEquals(started.getCommands(1), waiting.getOperations(1).getCommand());
+        assertEquals("requested", waiting.getOperations(1).getCancellationReason());
+        assertEquals("requested", waiting.getCheckpoint().getAwaitablesOrThrow(b).getCancellationReason());
+        for (var reason : List.of("", "owner", "sibling", "other")) {
+            var corrupt = waiting.toBuilder();
+            corrupt.getOperationsBuilder(1).setCancellationReason(reason);
+            assertRejected(INVALID_REQUEST, program, resume(corrupt.build()));
+        }
+        var inconsistent = waiting.toBuilder();
+        inconsistent.getOperationsBuilder(1).clearCancellationRequested().clearCancellationReason();
+        assertRejected(INVALID_REQUEST, program, resume(inconsistent.build()));
+        var restarted = StepProgram.load(bytes);
+        var saved = StepState.parseFrom(waiting.toByteArray());
+        var done = restarted.step(reply(saved, b, number(2))).getState();
+        assertEquals(number(2), done.getResult());
+        assertEquals("requested", done.getOperations(1).getCancellationReason());
+        assertEquals(done, restarted.step(reply(done, b, number(2))).getState());
+        var closed = restarted.step(cancel(saved)).getState();
+        var late = restarted.step(reply(closed, b, number(2))).getState();
+        assertTrue(late.hasCanceled());
+        assertEquals("requested", late.getOperations(1).getCancellationReason());
+        assertEquals(2, late.getOperations(1).getResolutionOrder());
+    }
+
+    @Test
     void rootFailureCancelsOnlyPendingWorkAndKeepsEvidenceOfLateSuccess() throws IOException {
         var program = program("let a = dispatch(\"load\", 1); dispatch(\"notify\", 1); await a;");
         var waiting = program.step(START);
@@ -820,6 +906,7 @@ class StepProgramTest {
         assertEquals(failure, state.getResult());
         assertFalse(state.getOperations(0).getCancellationRequested());
         assertTrue(state.getOperations(1).getCancellationRequested());
+        assertEquals("owner", state.getOperations(1).getCancellationReason());
         var substituted = state.toBuilder().setResult(failure(waiting, 1)).build();
         assertEquals(INVALID_REQUEST, assertThrows(StepException.class, () -> program.validate(substituted)).kind());
         assertEquals(failed.toBuilder().clearSettledActions().build(), program.step(cancel(state)));

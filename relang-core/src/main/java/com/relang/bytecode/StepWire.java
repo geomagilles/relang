@@ -97,6 +97,7 @@ public final class StepWire {
                 || !suspended && !control.getLifecycle().equals("Running")
                 || !verifyReply && control.getBlockerIdsCount() != 0
                 || admission != (control.getGeneration() == 0) || admission != (control.getRevision() == 0)
+                || request.getValidateOnly() && control.getWithdrawableOperationIdsCount() != 0
                 || request.getValidateOnly() && !admission && !verifyReply) {
             throw new StepException(INVALID_REQUEST, "Guest entry requires a live control projection");
         }

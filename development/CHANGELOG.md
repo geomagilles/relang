@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### 2026-12-31 — 033 Explicit cancellation and owner closure
+
+- Call `h.cancel()` or `tasks.cancel()` to withdraw local waits and
+  proven unsent work. Keep pending sends and late outcomes across restart.
+- [RFC 016](decisions/016-explicit-cancellation.md) introduces worker
+  snapshot 6 and module tag 13. Keep outstanding stores paired with
+  their original runtime.
+- [Standard verification](versions/033-explicit-cancel/verification.md)
+  passed. Native qualification remains pending through 036.
+
 ### 2026-12-31 — 032 Primitive selection and collection
 
 - Select a primitive with `wait h`. The selection retains its identity

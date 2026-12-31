@@ -79,6 +79,14 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
     }
 
     @Operation
+    public static final class CancelWork {
+        @Specialization static Object run(BytecodeProgram program, Object targets) {
+            program.handles().cancel(targets);
+            return ReLangUnit.SINGLETON;
+        }
+    }
+
+    @Operation
     public static final class Receive {
         @Specialization static Object run(BytecodeProgram program, String type) {
             return program.handles().receive(type);

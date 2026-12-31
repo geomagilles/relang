@@ -273,6 +273,7 @@ worker delivers the timer event.
 
 Use [coordination](reference-coordination.md) to inspect a group or
 [handle a failure](reference-failures.md) to choose an early return.
+To stop pending work, [call `cancel()`](reference-cancellation.md) on the handle.
 
 ## Inspecting a failed operation
 

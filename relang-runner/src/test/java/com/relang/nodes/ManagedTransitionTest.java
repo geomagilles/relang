@@ -112,6 +112,35 @@ class ManagedTransitionTest {
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void retiringAStaleIntentCommitsExplicitCancellationBeforeAnySend(String format) throws Exception {
+        var source = Source.create("relang", """
+                let b = request("echo", 9, 2, 1h)
+                await timer(1ms)
+                b.cancel()
+                b.hasFailed()
+                """);
+        var store = new CheckpointStore(temp.resolve("state"), format);
+        var clock = new AtomicLong(100);
+        var host = new DurableWorker(store, source, "v1", clock::get, ignored -> {});
+        var waiting = host.run(null);
+        var id = waiting.state().getAwaitableTable().getAll().keySet().iterator().next();
+        var sender = new DurableWorker(store, source, "v1", clock::get, boundary -> {
+            if (boundary == DurableWorker.Boundary.BEFORE_DISPATCH) {
+                clock.incrementAndGet();
+                var blocked = assertDoesNotThrow(() -> host.fireTimers());
+                assertTrue(blocked.state().getAwaitableTable().get(id).operation().uncertain());
+            }
+        });
+        assertThrows(SnapshotException.class, () -> sender.dispatch(id, req -> fail("sent")));
+        var restored = new DurableWorker(store, source, "v1", clock::get, ignored -> {}).load().state();
+        assertEquals(true, restored.terminalResult());
+        var canceled = restored.getAwaitableTable().get(id);
+        assertEquals(List.of(), canceled.operation().attempts());
+        assertEquals("requested", canceled.cancellationReason());
+        assertEquals(canceled.canceledFailure(101), canceled.getResult());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void withdrawingAnUnsentAttemptReplaysOnlyVerifiedCleanup(String format) throws Exception {
         var source = Source.create("relang", """
                 request("notify", 7, 1, 10s);

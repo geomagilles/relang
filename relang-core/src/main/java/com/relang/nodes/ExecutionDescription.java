@@ -73,8 +73,8 @@ public record ExecutionDescription(String executionId, String parentId, long cre
             var op = handle.operation();
             var released = saved.closed() && handle.isPending()
                     && (op.kind() == Operation.Kind.TIMER || op.kind() == Operation.Kind.RECEIVE);
-            var canceled = saved.closed() && handle.isPending() && handle.cancellationRequested()
-                    && op.kind() == Operation.Kind.REQUEST;
+            var canceled = handle.getResult() instanceof ReLangFailure failure && failure.getMessage().equals("ActionCanceled")
+                    || saved.closed() && handle.isPending() && handle.cancellationRequested() && op.kind() == Operation.Kind.REQUEST;
             var verified = retained.contains(handle.getId());
             var outcome = released ? "Released" : verified ? "Retained" : op.uncertain() ? "OutcomeUnknown"
                     : canceled ? "ActionCanceled" : handle.getStatus().name();

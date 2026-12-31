@@ -39,6 +39,30 @@ The trace uses zero-based positions for readability. A real host sends
 the operation ID from each command. Deliver replies against the most
 recent state. Reusing the state from the start would lose the early reply.
 
+## Withdrawing a command
+
+A [cancellation request](reference-cancellation.md#checking-an-external-action)
+can prevent dispatch. The program below creates and cancels a handle
+in one transition. The result arrives with an empty command batch.
+
+<code-block lang="text" src="../examples/cancellation/dispatch.re"/>
+
+For a command from a prior transition, the host must establish that
+withdrawal is still possible. While holding the journal lock, supply
+`Control.withdrawable_operation_ids` (field 7) in sorted order without
+duplicates. Include only pending, unsent operations with no competing
+attempt or queued outcome. Exclude operations already marked for
+cancellation and those settled by this event, including a due tick.
+For an earlier cancellation request, confirm non-invocation with a
+fenced `NoEffect` verdict. Omit the list if you lack evidence.
+The list applies only to this revision. It lets the program withdraw
+work if it calls `cancel()`. Listing an ID alone leaves the work pending.
+
+Commit the withdrawal with the new state and prevent any later send.
+If a request leaves a command pending, retain its operation ID and
+deliver any verified outcome, including a success queued before restart.
+See [state formats](reference-state-format.md) for the recorded reason.
+
 ## Deciding what to return
 
 The final result and each command argument must be transferable.

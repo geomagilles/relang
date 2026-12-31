@@ -77,6 +77,7 @@ the earlier result and each unfinished addition.
 
 Creating work and waiting for it are separate effects. A helper that
 starts a timer is impure even if it immediately returns the handle.
+A helper that [cancels work](reference-cancellation.md) is also impure.
 A helper that only inspects the recorded state of an existing handle
 can be pure for the current snapshot.
 

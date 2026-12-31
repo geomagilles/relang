@@ -138,6 +138,12 @@ try (var runner = new WorkflowRunner(store)) {
   interrupted send, so acknowledge it without repeating the effect.
   Pass the original commands to `acknowledge` after
   durable delivery. Local echo evaluation never records an external send.
+- Guest `task.cancel()` records the first request reason. The runner supplies
+  `Control.withdrawable_operation_ids` for unsent commands without queued replies
+  under the same journal revision. A local withdrawal records `ActionCanceled`
+  and removes the command before publication. A send or queued receipt keeps
+  its original operation ID for reconciliation. The reference host can expire
+  surviving unsent commands on `next` after successful closure.
 - Call `enqueue(id, completion, nowMillis)` to persist a reply without advancing.
   Use `enqueueTick(id, firedAt, emittedAt)` to record a clock observation.
   `processNext(id)` consumes the oldest queued event and commits the resulting
@@ -172,7 +178,7 @@ separate from [worker snapshots](../../relang-core/README.md#durable-execution).
 - A strict JSON record mismatch exposes `INVALID_RECORD_CAST` with
   `recordError` in the manifest. Reopening preserves the bounded field
   path, expected type and observed kind.
-- `ReLang-step/12` modules record the compiler's language identity. Loading fails
+- `ReLang-step/13` modules record the compiler's language identity. Loading fails
   before the first start if it differs from the runtime identity. Modules bind the entire imported source closure, selected module, function, argument and result contracts and linked declarations to the artifact digest. They include source references and structured loops for the instrumented bytecode. The loader
   rejects earlier module formats before reading the instructions. Recompile source for new runs.
 - [StepState](../../relang-core/src/main/proto/step.proto) binds the execution ID, operation counter

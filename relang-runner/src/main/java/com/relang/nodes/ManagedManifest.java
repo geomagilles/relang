@@ -241,12 +241,20 @@ final class ManagedManifest {
     private final class History {
         private final java.util.Map<String, Integer> ordinals = new java.util.HashMap<>();
         private final java.util.Map<String, Integer> through = new java.util.HashMap<>();
-        private final java.util.Map<String, String> reasons = new java.util.HashMap<>();
         private final JsonArray prefix;
+        private final java.util.Set<String> siblingMarks = new java.util.HashSet<>();
 
         History(JsonObject prior) throws IOException {
             prefix = prior == null ? new JsonArray() : prior.getAsJsonArray("ledger");
             if (prior == null) return;
+            var sibling = hash("sibling".getBytes(UTF_8));
+            for (var element : prefix) {
+                var item = element.getAsJsonObject();
+                if (item.get("kind").getAsString().equals("cancel")
+                        && item.getAsJsonObject("body").get("sha256").getAsString().equals(sibling)) {
+                    siblingMarks.add(item.get("operationId").getAsString());
+                }
+            }
             for (var element : prior.getAsJsonArray("inputs")) {
                 var event = element.getAsJsonObject();
                 var id = event.get("eventId").getAsString();
@@ -256,16 +264,14 @@ final class ManagedManifest {
                 ordinals.put(id, ordinals.size());
                 through.put(id, position);
             }
-            for (var element : prefix) {
-                var record = element.getAsJsonObject();
-                if (record.get("kind").getAsString().equals("cancel")) {
-                    var ref = record.getAsJsonObject("body");
-                    var digest = ref.get("sha256").getAsString();
-                    var reason = hash("owner".getBytes(UTF_8)).equals(digest) ? "owner" : "sibling";
-                    require(hash(reason.getBytes(UTF_8)).equals(digest));
-                    reasons.put(record.get("operationId").getAsString(), reason);
-                }
+        }
+
+        void cancellation(JsonArray ledger, String id, String reason) throws IOException {
+            // Keep a provisional mark committed in an earlier transition, including on store import.
+            if (reason.equals("requested") && siblingMarks.contains(id)) {
+                evidence(ledger, id, null, "cancel", ref("sibling".getBytes(UTF_8)));
             }
+            evidence(ledger, id, null, "cancel", ref(reason.getBytes(UTF_8)));
         }
 
         int ordinal(Envelope event) {
@@ -274,10 +280,6 @@ final class ManagedManifest {
 
         int through(Envelope event) {
             return through.getOrDefault(event.eventId(), prefix.size());
-        }
-
-        String reason(String id, boolean owner) {
-            return reasons.computeIfAbsent(id, ignored -> owner ? "owner" : "sibling");
         }
 
         JsonArray append(JsonArray candidates) throws IOException {
@@ -380,9 +382,8 @@ final class ManagedManifest {
                     }
                 } else if (issued.command() instanceof RequestCancellation) {
                     cancellations.put(opId, event);
-                    var reason = history.reason(opId, event.event() instanceof Cancel || state.header().hasPanic()
-                            || state.terminalResult() instanceof ReLangFailure);
-                    evidence(ledger, opId, null, "cancel", ref(reason.getBytes(UTF_8)));
+                    var reason = state.getAwaitableTable().get(opId).cancellationReason();
+                    history.cancellation(ledger, opId, reason);
                 }
             }
         }
@@ -398,18 +399,19 @@ final class ManagedManifest {
             var event = JournalCodec.envelope(input.getEnvelope());
             events.add(input(input, history.ordinal(event), history.through(event), "pending"));
         }
-        if (state != null && state.closed()) {
+        if (state != null) {
             for (var handle : state.getAwaitableTable().getAll().values()) {
                 var op = handle.operation();
-                if (op.kind() != Operation.Kind.REQUEST || op.uncertain()) continue;
+                if (op.kind() != Operation.Kind.REQUEST) continue;
                 var cancellation = cancellations.get(handle.getId());
+                // Work created and withdrawn together never publishes a dispatch or a cancellation command.
+                if (cancellation == null && handle.cancellationRequested()) {
+                    history.cancellation(ledger, handle.getId(), handle.cancellationReason());
+                }
+                if (!state.closed() || op.uncertain()) continue;
                 var value = handle.getResult();
                 if (value == null && handle.cancellationRequested()) {
-                    var time = cancellation == null ? handle.getCreatedAt() : cancellation.timestamp();
-                    if (cancellation == null) evidence(ledger, handle.getId(), null, "cancel", ref("owner".getBytes(UTF_8)));
-                    value = ReLangFailure.create("ActionCanceled", inbox.getExecutionId(), handle.getId(), time, java.util.Map.of(
-                            "actionType", "host", "actionName", op.name(), "canceledAt", new ReLangTimestamp(time),
-                            "reason", new ReLangRecord("CancellationReason", java.util.Map.of("code", history.reason(handle.getId(), true)))));
+                    value = handle.canceledFailure(cancellation == null ? handle.getCreatedAt() : cancellation.timestamp());
                 }
                 if (value == null) continue;
                 var completion = com.relang.proto.StepProtos.Completion.newBuilder().setOperationId(handle.getId())

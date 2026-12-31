@@ -37,6 +37,8 @@ The [RFC 013 declaration amendment](013-transfer-contract.md#declaration-metadat
 
 - [RFC 015 — Successful opaque replies](015-catch-success.md) (accepted 2026-12-30 after [027 verification](../versions/027-fallible-defaults/verification.md))
 
+- [RFC 016 — Explicit cancellation across recovery](016-explicit-cancellation.md) (accepted 2026-12-31 after [033 recovery verification](../versions/033-explicit-cancel/verification.md))
+
 Draft new RFCs and proposed amendments to contracts 08 and 10 here as numbered decisions.
 Link the affected contract and revision, the implementation increment and the
 [snapshot policy](../../specs/v0.1/contracts/05-snapshot-rfc-policy.md). Describe the exact

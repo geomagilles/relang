@@ -205,6 +205,27 @@ class StepProtocolTest {
     }
 
     @Test
+    void projectsOneExplicitRequestAndSuppressesUnpublishedWithdrawals() throws IOException {
+        var program = StepProgram.load(StepProgram.compile("""
+                let gate = dispatch("gate", 1)
+                let work = dispatch("work", 2)
+                await gate
+                let other = dispatch("other", 3)
+                other.cancel()
+                work.cancel()
+                work.cancel()
+                await work
+                """));
+        var start = apply(program, null, START, 0);
+        var work = echo(start.commands().get(1));
+        var canceling = apply(program, start.state(), echo(start.commands().getFirst()), 1);
+        assertEquals(List.of(new RequestCancellation(work.operationId())), canceling.commands());
+        var done = apply(program, canceling.state(), work, 2);
+        assertTrue(done.commands().isEmpty());
+        assertEquals(number(2), done.state().getResult());
+    }
+
+    @Test
     void cancellationIsProjectedOnceAndLateEvidenceLeavesTheOwnerClosed() throws IOException {
         var program = StepProgram.load(StepProgram.compile(Files.readString(QUEUED)));
         var start = apply(program, null, START, 0);

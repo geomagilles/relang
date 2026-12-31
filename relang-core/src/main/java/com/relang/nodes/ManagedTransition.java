@@ -278,9 +278,7 @@ public final class ManagedTransition {
         op.reconcile(proof.attemptId(), INVALIDATED, proof.evidence());
         var time = table.now();
         if (h.cancellationRequested()) {
-            TransitionEngine.resolve(h, ReLangFailure.create("ActionCanceled", table.executionId(), id, time, Map.of(
-                    "actionType", "host", "actionName", op.name(), "canceledAt", new ReLangTimestamp(time),
-                    "reason", new ReLangRecord("CancellationReason", Map.of("code", state.closed() ? "owner" : "sibling")))));
+            TransitionEngine.resolve(h, h.canceledFailure(time));
         } else if (time >= op.deadline()) {
             table.fireDue(h, time);
         } else if (op.attempts().size() >= op.maxAttempts()) {
