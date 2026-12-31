@@ -317,6 +317,14 @@ public class ResumableState implements Serializable {
             }
             if (op.kind() != Operation.Kind.REQUEST) require(op.timeoutMillis() == null, "Unexpected request timeout");
             if (op.kind() == Operation.Kind.REQUEST) {
+                if (PaymentBinding.supports(op.name())) {
+                    try {
+                        PaymentBinding.checkArgument(op.name(), op.argument());
+                        if (!handle.isPending()) PaymentBinding.checkReply(op.name(), op.argument(), handle.getResult());
+                    } catch (IllegalArgumentException invalid) {
+                        throw new SnapshotException(header, invalid.getMessage());
+                    }
+                }
                 var timeout = op.timeoutMillis();
                 require(timeout != null && timeout > 0 && handle.getCreatedAt() <= Long.MAX_VALUE - timeout
                         && op.deadline() == handle.getCreatedAt() + timeout, "Invalid request deadline");

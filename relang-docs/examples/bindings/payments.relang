@@ -1,0 +1,17 @@
+// File: payments.relang
+type ChargeResult = Receipt | Declined
+type Receipt { id: String }
+type Declined { reason: String }
+type Order { id: String, total: Int }
+
+fn charge(order: Order): *ChargeResult = boundAction("payments.charge", order)
+
+fn chargeWithin(order: Order, deadline: Duration): *ChargeResult =
+    boundAction("payments.charge", order, deadline)
+
+type AccountId { id: String }
+type PaymentId { id: String }
+type Transfer { sender: AccountId, amount: Int, recipient: AccountId }
+
+fn transfer(sender: AccountId, amount: Int, recipient: AccountId): *ChargeResult =
+    boundAction("payments.transfer", Transfer(sender, amount, recipient))

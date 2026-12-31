@@ -70,6 +70,22 @@ class ReLangEditorTest : BasePlatformTestCase() {
         assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
     }
 
+    fun testPaymentBindingScopes() {
+        val grammar = Path.of(System.getProperty("relang.grammar"))
+        val source = grammar.resolve("test/payment-errors.re").readText().trim()
+        myFixture.configureByText("payment-errors.re", source)
+        for (name in listOf("ProviderUnavailable", "InvalidRequest")) {
+            assertScope(source.indexOf(name), name, "support.type")
+        }
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+        val caller = grammar.parent.resolve("relang-lsp/src/test/resources/transfer.relang").readText().trim()
+        myFixture.configureByText("transfer.relang", caller.dropLast(1) + "<caret>")
+        assertScope(caller.indexOf("transfer"), "transfer", "entity.name.function.call")
+        assertEquals("Missing closing delimiter ')'", myFixture.doHighlighting(HighlightSeverity.ERROR).single().description)
+        myFixture.type(")")
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+    }
+
     fun testMapAccessScopes() {
         val source = Path.of(System.getProperty("relang.grammar"), "test/map-access.re").readText().trim()
             .replace("😀", "ok")

@@ -52,11 +52,18 @@ for limits and recovery.
 
 ## Reporting an action failure
 
-For a direct compiled step, create the reply with
+For a generic `dispatch` in a compiled step, create the reply with
 `values.Failure.dispatch(execution_id, command.operation_id, failed_at, command.action, reason)`.
 Use the observation time in milliseconds. Retain the same reply for replay.
 In Python, `failure.message` is a structured record with the variant and
 metadata. A string alone cannot identify the failed operation.
+
+For a compiled [linked payment](reference-step.md#payment-commands),
+read `binding_version`, `max_attempts`, `delay_millis`, `timeout_millis`
+and `deadline_millis` on the command. Report an outage with
+`values.Failure.payment(execution_id, command.operation_id, failed_at, command.action, reason)`.
+Return a decline as data, for example
+`values.Record("payments.Declined", {"reason": "refused"})`.
 
 For a managed action, return ordinary data for a successful business reply.
 Report a definitive service failure with `ActionFailure` or `runner.failure`

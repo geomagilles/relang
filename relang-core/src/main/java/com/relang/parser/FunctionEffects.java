@@ -209,7 +209,7 @@ public final class FunctionEffects {
 
     private static void runtime(Node node, Token token, String name) {
         switch (name) {
-            case "timer", "request" -> node.add(Effect.WORK, token);
+            case "timer", "request", "boundAction" -> node.add(Effect.WORK, token);
             case "now" -> node.add(Effect.CLOCK, token);
             case "json" -> { }
             default -> node.add(Effect.UNKNOWN, token);

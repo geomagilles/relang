@@ -3,6 +3,7 @@ package com.relang;
 import com.google.gson.JsonParser;
 import com.relang.conformance.CliEvents;
 import com.relang.conformance.EventScenario;
+import com.relang.conformance.PaymentScenario;
 import com.relang.execution.ExecutionProtocol.Envelope;
 import com.relang.execution.ExecutionProtocol.Start;
 import com.relang.execution.ExecutionProtocol.TimerFired;
@@ -51,6 +52,12 @@ public class NativeInterpreterTest {
 
         samplesDir = Path.of("src/test/resources/samples");
         assertTrue(Files.isDirectory(samplesDir), "Samples directory not found: " + samplesDir);
+    }
+
+    @Test
+    void linkedPaymentRestarts(@TempDir Path work) throws Exception {
+        PaymentScenario.check(List.of(nativeBinary.toString(), PaymentScenario.SOURCE,
+                "--entry", PaymentScenario.ENTRY), work);
     }
 
     @Test

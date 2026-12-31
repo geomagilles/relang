@@ -297,7 +297,7 @@ public final class CheckpointStore {
             var head = ticket(inbox, ledger.getPending());
             if (!obsoleteSchedule(head, state) || head.blockedBy(resources)) break;
             var updated = ledger.toBuilder().addConsumed(Entry.newBuilder().setInput(ledger.getPending()).setSuperseded(true))
-                    .clearPending();
+                    .clearPending().clearInvalidPolicyAction();
             if (ledger.getRetainedCount() > 0) updated.setPending(ledger.getRetained(0)).removeRetained(0);
             ledger = updated.build();
         }
@@ -348,7 +348,12 @@ public final class CheckpointStore {
 
     record View(Loaded loaded, Ticket pending, Map<String, String> dispatchKeys,
                 JsonArray blockers, JsonArray archived, boolean limited, boolean replayBlocked,
-                java.util.Set<String> queuedTimers, java.util.Set<String> verified) implements Observation {}
+                java.util.Set<String> queuedTimers, java.util.Set<String> verified) implements Observation {
+        boolean policyRetry() {
+            return blockers.asList().stream().map(item -> item.getAsJsonObject()).anyMatch(block ->
+                    block.get("reason").getAsString().equals("InvalidPolicy") && !block.get("deliveryId").isJsonNull());
+        }
+    }
 
     private static java.util.Set<String> queuedTimers(Inbox inbox) {
         if (inbox == null || !inbox.getPrevious().hasPending()) return java.util.Set.of();
@@ -494,7 +499,7 @@ public final class CheckpointStore {
 
     private void setPending(Current current, Inbox inbox, Ticket next, String phase) throws IOException {
         var result = inbox.toBuilder();
-        result.getPreviousBuilder().setPending(input(next));
+        result.getPreviousBuilder().setPending(input(next)).clearInvalidPolicyAction();
         persist(current, result.build(), phase, current.resources());
     }
 
@@ -652,6 +657,21 @@ public final class CheckpointStore {
         }
     }
 
+    /** A deployment error keeps the original event, not speculative activity from the failed evaluation. */
+    Commit retainPolicy(Revision expected, Ticket ticket, PaymentBinding.InvalidPolicy failure) throws IOException {
+        return locked(current -> {
+            current.fence(expected);
+            if (!ticket.equals(current.pending()) || current.replayBlocked()) {
+                throw new SnapshotException(null, "Stale policy decision");
+            }
+            var next = current.inbox().toBuilder();
+            next.getPreviousBuilder().setInvalidPolicyAction(failure.action());
+            var inbox = next.build();
+            var manifest = persist(current, inbox, "policy", current.resources());
+            return new Commit(expected, manifest, inbox.getPrevious());
+        });
+    }
+
     /** Retain the original admission and emission clock, without committing speculative work. */
     Commit retainLimit(Revision expected, Ticket ticket, IntegerLimits.Breach breach) throws IOException {
         return locked(current -> {
@@ -670,6 +690,11 @@ public final class CheckpointStore {
                 inbox = queued.build();
                 verifyCommands(inbox.getPrevious(), current.saved().state());
             } else if (current.replayBlocked()) return null;
+            else if (inbox.getPrevious().hasInvalidPolicyAction()) {
+                var next = inbox.toBuilder();
+                next.getPreviousBuilder().clearInvalidPolicyAction();
+                inbox = next.build();
+            }
             var blocker = ManagedManifest.blocker("ResourceLimit", ManagedManifest.target(ticket.input().event()),
                     ticket.deliveryId(), breach.diagnostic());
             if (head) resources.asList().add(0, blocker);

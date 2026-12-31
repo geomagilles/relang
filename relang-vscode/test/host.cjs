@@ -56,6 +56,8 @@ async function main() {
             fs.copyFileSync('../conformance/diagnostics/type/program.re', path.join(workspace, 'program.re'));
             fs.copyFileSync('../conformance/modules/named/orders.relang', path.join(workspace, 'orders.relang'));
             fs.cpSync('../relang-textmate/test/modules', workspace, {recursive: true});
+            fs.copyFileSync('../examples/bindings/payments.relang', path.join(workspace, 'payments.relang'));
+            fs.copyFileSync('../relang-lsp/src/test/resources/transfer.relang', path.join(workspace, 'transfer.relang'));
             const extensions = path.join(dir, mode + '-extensions');
             const args = ['--user-data-dir=' + path.join(dir, mode + '-profile'), '--extensions-dir=' + extensions];
             let extensionDevelopmentPath = extension;

@@ -37,6 +37,9 @@ public final class ReLangFailure implements TruffleObject, Serializable {
                 require(fields.size() == 4 && fields.get("actionError") instanceof ReLangRecord);
                 var error = (ReLangRecord) fields.get("actionError");
                 require(validMember(error) && switch ((String) fields.get("actionType")) {
+                    case "payments" -> fields.get("actionName") instanceof String name
+                            && PaymentBinding.supports(name)
+                            && Set.of("InvalidRequest", "ProviderUnavailable").contains(error.getTypeName());
                     case "host" -> error.getTypeName().equals("HostError");
                     case "dispatch" -> error.getTypeName().equals("DispatchError");
                     default -> false;
@@ -106,7 +109,7 @@ public final class ReLangFailure implements TruffleObject, Serializable {
                     && optionalText(fields.get("functionName")) && optionalText(fields.get("parentExecutionId"));
             case "CancellationReason" -> fields.size() == 1 && fields.get("code") instanceof String code
                     && Set.of("requested", "parent", "owner", "compensation").contains(code);
-            case "HostError", "DispatchError" -> fields.size() == 1 && fields.get("reason") instanceof String;
+            case "HostError", "DispatchError", "InvalidRequest", "ProviderUnavailable" -> fields.size() == 1 && fields.get("reason") instanceof String;
             case "CompensationError" -> fields.size() == 2 && text(fields.get("operationId"))
                     && fields.get("cause") instanceof ReLangFailure;
             default -> false;

@@ -85,9 +85,21 @@ class DocumentationTest {
             assertTrue(unused.isEmpty(), "Unpublished ReLang examples: " + unused);
         }
         try (var files = Files.walk(Path.of("../examples"))) {
-            for (var file : files.filter(p -> p.toString().matches(".*[.]re(lang)?")).sorted().toList()) {
-                addExample(file.toString(), Files.readString(file), null, tests);
+            var sources = files.filter(p -> p.toString().matches(".*[.]re(lang)?")).sorted().toList();
+            var covered = new HashSet<Path>();
+            for (var file : sources) {
+                var source = Files.readString(file);
+                ModuleBundle bundle = null;
+                if (file.toString().endsWith(".relang")) {
+                    var header = source.lines().findFirst().orElseThrow();
+                    if (header.startsWith("// File: ")) continue;
+                    bundle = loadModule(file, header, covered);
+                } else {
+                    covered.add(file);
+                }
+                addExample(file.toString(), source, bundle, tests);
             }
+            assertEquals(new HashSet<>(sources), covered, "Every example dependency needs an entry");
         }
         assertTrue(traces.contains("topics/reference-state-format.md orders.notify"), "Missing lifecycle module example");
         assertTrue(traces.contains("../examples/guides/dispatch.re script"), "Missing two-command example");

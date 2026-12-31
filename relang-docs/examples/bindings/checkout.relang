@@ -1,0 +1,18 @@
+// Step module: checkout.process [{"$type":"payments.Order","id":"o1","total":5}]
+import * as payments from payments
+import Order, ChargeResult, Receipt, Declined from payments
+
+fn charge(order: Order): *ChargeResult {
+    payments.charge(order)
+}
+
+fn process(order: Order): ChargeResult | Failure {
+    let payment = await charge(order)
+    match payment {
+        r: Receipt -> r
+        d: Declined -> d
+        f: Failure -> f
+    }
+}
+// Event: 100 start payments.charge(payments.Order { id: o1, total: 5 }) wait=0
+// Event: 200 0={"$type":"payments.Declined","reason":"refused"} result=payments.Declined { reason: refused }

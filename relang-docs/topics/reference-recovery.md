@@ -86,6 +86,31 @@ producer delivery ID, the receipt time and an envelope with the original event
 ID and emission time. Reuse those identities on redelivery. Two independent
 deliveries can have identical payloads. Conflicting reuse of an identity fails.
 
+## Recovering a payment
+
+A JVM worker can set the policy for a [typed payment action](reference-operations.md#typed-payment-actions)
+with `PaymentBinding.withPolicies`. Pass a map of names to
+`PaymentBinding.Policy(maxAttempts, timeoutMillis)` and the operation
+to run on the current thread. An entry for `payments.charge` or
+`payments.transfer` takes precedence over `payments`. The default allows
+one attempt with a 60-second timeout. A larger budget still requires
+[proof before another send](reference-recovery.md#retrying-a-command-safely).
+
+If the worker raises `PaymentBinding.InvalidPolicy`, keep the journal.
+The invalid deployment settings prevented a commit. Even if the first
+start failed before the checkpoint existed, the worker retained the
+input and its timestamp. Reopen with the same code and bindings, correct
+the settings and call `worker.resume(executionId)` under the repaired
+policy. The new policy applies only to newly created actions.
+
+If an admitted receipt exceeds the snapshot budget, the worker keeps
+the input under `ResourceLimit` and withholds acknowledgement. Increase
+the profile with `CheckpointStore.migrateProfile`, reopen and process
+the retained reply. Do not send the payment again. Keep the original
+operation ID, attempt ID, value and receipt for duplicate delivery.
+A verified late result can update the evidence after closure without
+restarting the owner.
+
 ## Tracing provider attempts
 
 Use the JVM worker returned by `worker.withTrace(System.err::println)`
@@ -124,6 +149,12 @@ retains receipts for the redelivery period.
 | The provider recorded success or definitive failure | Confirm that outcome with the original receipt. |
 | The provider proves there was no effect and delayed sends have been fenced off | Invalidate the uncertain attempt. Let policy decide whether another attempt is eligible. |
 | The connection broke and the provider outcome is unknown | Keep the attempt outstanding. Obtain evidence before attempting another send. |
+
+For a payment with no attempts left, a fence alone cannot explain the
+failure. If cancellation and deadline enforcement do not apply, the worker
+rejects an invalidation and keeps the attempt outstanding. Confirm the
+verified family error with its receipt. A [step host](reference-step.md#payment-commands)
+includes the typed error in its fenced verdict.
 
 An identical confirmation of the same attempt, receipt and value leaves the
 checkpoint unchanged even after restart. A conflicting confirmation cannot

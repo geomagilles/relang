@@ -5,6 +5,8 @@ import com.google.gson.Strictness;
 import com.google.protobuf.TextFormat;
 import com.relang.bytecode.StepProgram;
 import com.relang.bytecode.StepException;
+import com.relang.module.ModuleBundle;
+import com.relang.nodes.PaymentBinding;
 import com.relang.nodes.ReLangList;
 import com.relang.nodes.ReLangRecord;
 import com.relang.nodes.StateValueCodec;
@@ -22,6 +24,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 /** Run the public CLI in a new JVM after each commit and compare its state to the JVM step API. */
@@ -732,6 +735,70 @@ public record CheckReference(Path store, String library) {
         check(cli("decimal", "next").getState().getResult().getDoubleValue() == 42.0, echo);
     }
 
+    private void linkedActions() throws Throwable {
+        var id = "linked-payments";
+        var payments = Files.readString(Path.of("../../examples/bindings/payments.relang"));
+        var checkout = """
+                import * as payments from payments
+                import Order, ChargeResult from payments
+                fn run(): ChargeResult | Failure {
+                    let a = payments.charge(Order("private-a", 1))
+                    let b = payments.charge(Order("private-b", 2))
+                    await a
+                    await b
+                }
+                fn invalid(): ChargeResult | Failure {
+                    await payments.chargeWithin(Order("private-c", 3), 0ms)
+                }
+                """;
+        var bundle = new ModuleBundle("shop", Map.of("shop", checkout, "payments", payments));
+        var module = Files.write(store.resolve("payments.rbc"), StepProgram.compileModule(bundle, "shop.run"));
+        var invalid = Files.write(store.resolve("invalid.rbc"), StepProgram.compileModule(bundle, "shop.invalid"));
+        var effects = new ArrayList<String>();
+        var declined = StateValueCodec.toProto(new ReLangRecord("payments.Declined", Map.of("reason", "refused")));
+        var receipt = StateValueCodec.toProto(new ReLangRecord("payments.Receipt", Map.of("id", "r1")));
+        try (var host = new WorkflowRunner(store)) {
+            host.setDefaultRuntime(Path.of(library));
+            var local = host.start("bad-deadline", invalid, 0).response();
+            check(local.getCommandsCount() == 0 && local.getState().getResult().hasFailure(), local);
+            host.setDeadlines(List.of(ActionTimeout.newBuilder().setActionName("payments")
+                    .setTimeoutMillis(0).build()));
+            var blocked = host.start(id, module, 0).response();
+            check(blocked.getState().hasStart() && blocked.getCommandsCount() == 0, blocked);
+            check(host.describe(id).policy().family().equals("payments"), id);
+        }
+        try (var host = new WorkflowRunner(store)) {
+            check(host.deliveries("bad-deadline").getFirst().publication() == Publication.LOCAL, "local");
+            host.revalidatePolicy(id, List.of(ActionTimeout.newBuilder().setActionName("payments")
+                    .setTimeoutMillis(Long.MAX_VALUE).setMaxAttempts(2).setDelayMillis(9).build()));
+            var waiting = host.resume(id, 1).response();
+            check(waiting.getCommandsCount() == 2, waiting);
+            for (int i = 0; i < 2; i++) {
+                var command = waiting.getCommands(i);
+                var key = command.getOperationId();
+                check(host.publish(id, key, sent -> effects.add(sent.getOperationId())), key);
+                var reply = Completion.newBuilder().setOperationId(key).setValue(i == 0 ? receipt : declined).build();
+                host.enqueue(id, reply, 10 + i);
+                host.enqueue(id, reply, 10 + i);
+                host.acknowledge(id, List.of(command));
+            }
+        }
+        // Consume one already durable receipt per fresh process. Neither process can call the provider.
+        var afterA = cli(id, "next");
+        check(afterA.getState().hasCheckpoint() && afterA.getState().getResolutionCount() == 1, afterA);
+        var description = output(id, "describe");
+        var info = JSON.fromJson(description, WorkflowRunner.Description.class);
+        var policy = info.outstanding().getFirst().policy();
+        check(!description.contains("private-") && policy.binding().equals(PaymentBinding.VERSION)
+                && policy.maxAttempts() == 2 && policy.delayMillis() == 9
+                && policy.deadline() == Long.MAX_VALUE, description);
+        var afterB = cli(id, "next");
+        check(afterB.getState().getResult().equals(declined) && afterB.getCommandsCount() == 0, afterB);
+        check(effects.equals(afterB.getState().getOperationsList().stream()
+                .map(op -> op.getCommand().getOperationId()).toList()), effects);
+        check(afterB.equals(cli(id, "next")), "unexpected redelivery");
+    }
+
     public static void main(String[] args) throws Throwable {
         var host = new CheckReference(Files.createTempDirectory(Path.of("build"), "reference-"),
                 Path.of(args[0], System.mapLibraryName("relang")).toString());
@@ -745,6 +812,7 @@ public record CheckReference(Path store, String library) {
         host.locatedDiagnostics();
         host.boundaries();
         host.namedEntry();
+        host.linkedActions();
         host.lifecycle();
         host.lateBeforeAck();
         host.explicitCancellation();

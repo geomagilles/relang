@@ -16,6 +16,7 @@ import com.relang.nodes.FrameState;
 import com.relang.nodes.GuestPanic;
 import com.relang.nodes.IntegerLimits;
 import com.relang.nodes.NumericRequirements;
+import com.relang.nodes.PaymentBinding;
 import com.relang.nodes.ReLangBytes;
 import com.relang.nodes.ReLangDuration;
 import com.relang.nodes.ReLangJson;
@@ -121,6 +122,9 @@ public final class BytecodeProgram {
                 } catch (IntegerLimits.Breach breach) {
                     context.breach(breach);
                     throw new ReLangDiagnosticTruffleException(breach.getMessage(), null);
+                } catch (PaymentBinding.InvalidPolicy policy) {
+                    context.invalidPolicy(policy);
+                    throw new ReLangDiagnosticTruffleException(policy.getMessage(), null);
                 } catch (GuestPanic panic) {
                     context.panic(BytecodePlan.ENTRY.equals(entry) ? panic.forScript() : panic);
                     throw panic;
@@ -141,6 +145,14 @@ public final class BytecodeProgram {
 
     @TruffleBoundary
     Object invoke(String name, SourceSection location, Object[] args) {
+        if (name.equals("boundAction")) {
+            var action = (String) args[2];
+            var argument = args[3];
+            var deadline = args.length == 5 ? (ReLangDuration) args[4] : null;
+            if (actions != null) return actions.boundAction(action, argument, deadline);
+            checkWorkerDepth(argument, 4);
+            return PaymentBinding.create(handles, action, argument, deadline);
+        }
         if (actions != null) {
             if (name.equals("dispatch")) return actions.dispatch((String) args[2], args[3]);
             if (name.equals("bodySize")) return com.relang.nodes.IntegerLimits.check((long) ((ReLangBytes) args[2]).length(), location);

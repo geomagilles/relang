@@ -45,6 +45,7 @@ tasks.withType(Test).configureEach {
 
 test {
     dependsOn installDist
+    inputs.dir(rootProject.file('examples/bindings'))
     inputs.dir(installDist.destinationDir)
     systemProperty 'relang.install', installDist.destinationDir
 }

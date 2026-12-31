@@ -41,6 +41,7 @@ tasks.withType(Test).configureEach {
     inputs.files(rootProject.fileTree('specs/v0.1') { include '*.md' })
     inputs.dir(rootProject.file('conformance/durability'))
     inputs.dir(rootProject.file('conformance/events'))
+    inputs.dir(rootProject.file('examples/bindings'))
 }
 
 // Both Native Image and the JVM embed the same identity for this compiler and runtime.

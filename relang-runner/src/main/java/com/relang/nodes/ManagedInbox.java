@@ -153,7 +153,7 @@ final class ManagedInbox {
                     require(input(CheckpointStore.correction(original, JournalCodec.envelope(consumed.getEnvelope()).event()))
                             .equals(consumed));
                 } else require(pending.equals(consumed));
-                result.clearPending();
+                result.clearPending().clearInvalidPolicyAction();
                 if (previous.getRetainedCount() > 0) result.setPending(previous.getRetained(0)).removeRetained(0);
             }
             case SUPERSEDE -> {
@@ -162,7 +162,7 @@ final class ManagedInbox {
                 for (var retained : previous.getRetainedList()) {
                     result.addConsumed(Entry.newBuilder().setInput(retained).setSuperseded(true));
                 }
-                result.clearPending().clearRetained();
+                result.clearPending().clearRetained().clearInvalidPolicyAction();
             }
             case REBIND -> { /* The pending envelope follows the new position. */ }
             case RETAIN -> {
@@ -291,6 +291,10 @@ final class ManagedInbox {
     }
 
     private static void validateLedger(Inbox inbox, Ledger ledger) {
+        if (ledger.hasInvalidPolicyAction()) {
+            require(ledger.hasPending() && !ledger.getPending().getParked()
+                    && PaymentBinding.supports(ledger.getInvalidPolicyAction()));
+        }
         if (ledger.hasPosition()) {
             require(ledger.getPosition().getRevision() > 0 && ledger.getPosition().getCheckpointChecksum().size() == 32);
         } else require(ledger.getConsumedCount() == 0);

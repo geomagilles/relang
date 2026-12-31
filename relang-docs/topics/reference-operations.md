@@ -37,6 +37,74 @@ each branch so each call has one argument type.
 
 <code-block lang="text" src="../examples/operations/delay-reply.re"/>
 
+## Typed payment actions
+
+A charge can succeed with a receipt or a decline. The checkout below
+accepts both as business outcomes. Only a failure reaches the third arm.
+
+Start with these two files in one source root. The entry is
+`checkout.process` in `checkout.relang`. Pass the order in the first
+comment. The [step host](reference-step.md#payment-commands) supplies
+the two events at the end of the file.
+
+<code-block lang="text" src="../examples/bindings/checkout.relang"/>
+
+At 100 ms the host receives one charge command. Calling `charge` creates
+work and returns a handle of type `*ChargeResult`. The `await` in
+`process` suspends while that handle is pending. At 200 ms the host
+delivers a `payments.Declined` record. The `d` arm returns that record,
+including its reason. A [failure fallback](reference-failures.md) would
+leave this value unchanged.
+
+The second file, `payments.relang`, defines the adapter. The example uses
+a deterministic host. It does not contact a payment processor.
+
+<code-block lang="text" src="../examples/bindings/payments.relang"/>
+
+The compiler checks the imported signatures and record fields before
+execution. Call `payments.charge(order)`, `payments.chargeWithin(order, deadline)`
+or `payments.transfer(sender, amount, recipient)` from your module.
+Each returns a handle whose successful value is `Receipt | Declined`.
+
+Only the `payments` module can call `boundAction`. Pass the literal
+`"payments.charge"` followed by an `Order` and an optional `Duration`,
+or the literal `"payments.transfer"` followed by a `Transfer` record.
+The names `payments.charge` and `payments.transfer` are reserved.
+Passing either name to `request` or `dispatch` fails before a send.
+
+### Choosing transfer arguments
+
+Arguments evaluate in source order. The wrapper captures one transfer
+with its sender, integer amount and recipient. Passing a `Float` amount
+is a type error, even for `2.0`. Use an integer such as `2`.
+
+In `payments.transfer(a, 2, b)`, both accounts have type `AccountId`.
+The checker issues one [positional warning](reference-functions.md#matching-positional-names)
+even though the amount separates the two accounts. Naming the last
+argument `recipient: b` removes the ambiguity. The bare names `sender`
+and `recipient` in their matching positions also avoid the warning.
+Neither spelling changes the order of the arguments.
+
+### Deadlines and outcomes
+
+A charge has a 60-second default timeout. A valid duration passed to
+`chargeWithin` can shorten the deployment timeout. The earlier deadline
+applies. Consider the following cases for an order already validated by
+the compiler.
+
+| Event or condition | What the caller observes |
+| --- | --- |
+| The host approves the charge | `Receipt` with a string `id` |
+| The host reports a business refusal | `Declined` with a string `reason` |
+| The provider reports a definitive outage | `ActionFailed` with `ProviderUnavailable` |
+| The caller supplies zero, a negative duration or a deadline beyond the timestamp range | Local `ActionFailed` with `InvalidRequest`. No provider attempt takes place. |
+| The deployment sets an invalid deadline | `InvalidPolicy` blocks execution before a handle or command is committed. The host must repair the policy. |
+
+The host commits evaluated arguments, binding identity and effective
+policy together. A [restart](reference-recovery.md#recovering-a-payment)
+keeps the original deadline and attempt budget. A lost reply leaves the
+outcome uncertain. The host needs evidence before it can repeat the work.
+
 ## Requests
 
 In `request("quote", 21, 1, 5s)`, the arguments give the provider name,

@@ -48,6 +48,8 @@ message Ledger {
   repeated Entry consumed = 3;
   // Additional verified replies waiting behind a blocked head, in admission order.
   repeated Input retained = 4;
+  // The pending input must be retried after repairing this deployment policy.
+  optional string invalid_policy_action = 5;
 }
 
 message Prepared {

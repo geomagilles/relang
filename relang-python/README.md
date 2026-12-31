@@ -77,6 +77,16 @@ requires a separate `resume`. For execution calls, pass `control=` with a
 defaults use generation and revision 1. Cancellation, blocker changes and
 dispatch belong to the host. A blocked or closed owner cannot enter guest code.
 
+For the [linked payments example](../examples/bindings/checkout.relang),
+save each command's `binding_version`, `max_attempts`, `delay_millis`,
+`timeout_millis` and `deadline_millis` with its operation ID and argument.
+The default allows one attempt. Repeating an attempt requires evidence
+that the earlier attempt had no effect and cannot take effect later.
+Return a `payments.Receipt` or `payments.Declined` record as data.
+For a confirmed provider outage, pass
+`values.Failure.payment(execution_id, command.operation_id, failed_at, command.action, reason)`
+to `complete`. Use the same observation time and reply on redelivery.
+
 For guest `tasks.cancel()`, set `Control.withdrawable_operation_ids` only for
 unsent pending commands whose dispatch you can exclude under that lock.
 Keep an uncertain send pending until you have evidence of its outcome.
@@ -142,7 +152,7 @@ Use `cancel(state)` to cancel the execution. Inspect `state.blockers` and
 for an earlier attempt. Never invoke a handler again for those requests.
 
 - Return a value for success. Raise `ActionFailure` only for a definitive
-  failure. For a direct step reply, use
+  failure. For a generic `dispatch` step reply, use
   `values.Failure.dispatch(execution_id, command.operation_id, failed_at, command.action, reason)`.
   Pass the observation time in milliseconds and retain the same reply for replay.
   Decoded failures expose their variant and metadata through `failure.message` as a

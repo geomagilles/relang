@@ -118,7 +118,7 @@ final class StepValidator {
             }
             case BytecodePlan.Invoke call -> switch (call.function().name()) {
                 case "timer", "request" -> true;
-                case "dispatch" -> {
+                case "dispatch", "boundAction" -> {
                     if (!TransferRules.transferablePayload(call.arguments().get(1).type(), declarations)) {
                         throw error(call.site().location(), "An action argument cannot contain an awaitable.",
                                 "Await it before dispatching the action.");

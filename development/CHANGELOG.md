@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### 2026-12-31 — Typed actions and captured delivery policy
+
+[037](versions/037-action-bindings/verification.md) links payment calls to typed orders, receipts and declines.
+A provider outage returns a family failure. Each action keeps its captured
+budget and deadline after restart. Invalid deployment settings keep the
+event available for repair. Invalid caller deadlines fail locally.
+
 ### 2026-12-31 — Supply each managed CLI event explicitly
 
 [075](versions/075-explicit-cli-events/verification.md) requires `--input` for Start and

@@ -29,6 +29,26 @@ record ExecutionTrace(Consumer<String> sink) {
         return UUID.matcher(id).matches() ? id : "sha256:" + ResumableState.computeSourceHash(id);
     }
 
+    // Only linked action names are public. Dynamic request names can contain arbitrary guest data.
+    static void paymentPolicy(JsonObject item, String action, int maxAttempts) {
+        if (!PaymentBinding.supports(action)) return;
+        item.addProperty("family", "payments");
+        item.addProperty("action", action);
+        item.addProperty("binding", PaymentBinding.VERSION);
+        item.addProperty("maxAttempts", maxAttempts);
+        item.addProperty("delayMillis", 0);
+        item.addProperty("repeat", maxAttempts > 1 ? "fencedNoEffect" : "never");
+    }
+
+    static void policyError(JsonObject line, JsonArray blockers) {
+        for (var item : blockers) {
+            var block = item.getAsJsonObject();
+            if (block.get("reason").getAsString().equals("InvalidPolicy") && !block.get("deliveryId").isJsonNull()) {
+                line.add("policyError", block.get("policy"));
+            }
+        }
+    }
+
     private static JsonObject line(String phase, String id, long revision) {
         var line = new JsonObject();
         line.addProperty("phase", phase);
@@ -68,6 +88,7 @@ record ExecutionTrace(Consumer<String> sink) {
                     item.addProperty("deadline", timer.deadline());
                 } else if (issued.command() instanceof Dispatch dispatch && dispatch.policy() instanceof Managed policy) {
                     item.addProperty("deadline", policy.deadline());
+                    paymentPolicy(item, dispatch.action(), policy.maxAttempts());
                 }
                 batch.add(item);
             }
@@ -86,6 +107,7 @@ record ExecutionTrace(Consumer<String> sink) {
                 view.waitIds().forEach(waits::add);
             }
             line.add("blockers", blockers);
+            policyError(line, observation.blockers());
             line.add("waitIds", waits);
             sink.accept(line.toString());
         } catch (RuntimeException ignored) {

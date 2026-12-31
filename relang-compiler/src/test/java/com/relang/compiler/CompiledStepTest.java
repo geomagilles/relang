@@ -1,6 +1,7 @@
 package com.relang.compiler;
 
 import com.relang.conformance.EventScenario;
+import com.relang.conformance.PaymentScenario;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -12,6 +13,21 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CompiledStepTest {
+    @Test
+    void linkedPaymentRestarts(@TempDir Path work) throws Exception {
+        var binary = work.resolve("checkout");
+        var log = work.resolve("build.log");
+        var compiler = new ProcessBuilder(System.getProperty("relang.compiler.launcher"), "--step",
+                "--entry", PaymentScenario.ENTRY, PaymentScenario.SOURCE, "-o", binary.toString())
+                .redirectErrorStream(true).redirectOutput(log.toFile()).start();
+        if (!compiler.waitFor(300, TimeUnit.SECONDS)) {
+            compiler.destroyForcibly();
+            fail("Compilation timed out for checkout");
+        }
+        assertEquals(0, compiler.exitValue(), Files.readString(log));
+        PaymentScenario.check(List.of(binary.toString()), work);
+    }
+
     @Test
     void replaysEventsAcrossStandaloneRestarts(@TempDir Path work) throws Exception {
         for (var scenario : EventScenario.discover(Path.of("../conformance/events"))) {

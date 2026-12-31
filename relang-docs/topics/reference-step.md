@@ -20,6 +20,42 @@ reply to command 0. Reading the selected handle with `await` returns
 
 <code-block lang="text" src="../examples/awaitables/step-selection.re"/>
 
+## Payment commands
+
+A [linked payment action](reference-operations.md#typed-payment-actions)
+gives the compiler the argument and result types. Pass the evaluated
+record to the provider after committing the dispatch. For the checkout
+example, complete the same operation with `payments.Receipt` or
+`payments.Declined`. A missing field, a wrong field type or an unrelated
+record invalidates the reply. For a provider failure, a JVM host can
+use `PaymentBinding.failure` with the execution ID, operation ID,
+observation time, full action name and reason.
+
+In `StepRequest.action_timeouts`, key an `ActionTimeout` by `payments`
+for the family or by the full action name for one operation. An operation
+entry takes precedence as a whole. Omitted settings use these defaults.
+
+| Setting | Default | Accepted values |
+| --- | --- | --- |
+| `timeout_millis` | 60000 | Positive duration that gives a representable deadline |
+| `max_attempts` | 1 | Positive 32-bit total including the first attempt |
+| `delay_millis` | 0 | Nonnegative delay between attempts. A positive delay requires 2 through 1024 total attempts. |
+
+The command carries `binding_version` (`payments-v1`), the effective
+settings and `deadline_millis`. The external host enforces the delay
+and [delivery conditions](reference-recovery.md#retrying-a-command-safely).
+A larger budget alone never authorizes a second send.
+When the budget runs out before cancellation or timeout, include the
+verified payment `ActionFailed` in `NoEffect.failure` with the original
+operation ID, decision time and complete family error. Keep the attempt
+outstanding if that evidence is missing.
+
+If the response contains `invalid_policy`, inspect its family, operation
+and setting. Preserve the previous state and original input. Correct
+the deployment settings and submit the same event at the original time.
+An invalid caller duration instead settles locally with a failure,
+without emitting a command.
+
 ## Multiple outstanding commands
 
 `dispatch` takes a `String` named `action` and a transferable value
@@ -151,7 +187,9 @@ separate problem. The typed destination rejects it before code can
 send a dependent command.
 
 A step host encodes an `ActionFailed` reply in the `failure` field of
-`LocalValue`. Use `ReLangFailure.dispatch` on the JVM with the execution ID,
+`LocalValue`. For [payments](reference-step.md#payment-commands), use
+`PaymentBinding.failure`. Only the runtime can enforce a payment timeout.
+For generic `dispatch`, use `ReLangFailure.dispatch` on the JVM with the execution ID,
 command operation ID, observation time in milliseconds, action name and reason.
 This produces the `dispatch` family with a `DispatchError`. Keep the same
 reply for replay. A message alone cannot establish the origin.
@@ -174,7 +212,7 @@ values after the reply.
 
 ## Choosing a host
 
-The step interface supports joins and races of dispatches.
-For timers, provider requests and signals, use a [worker](reference-operations.md). To try individual replies locally, use the [reference runner](reference-runner.md).
+The step interface supports linked payments and joins and races of dispatches.
+For timers, generic `request` calls and signals, use a [worker](reference-operations.md). To try individual replies locally, use the [reference runner](reference-runner.md).
 To supply events yourself, see [the CLI protocol](reference-cli.md#one-event-per-process),
 [native embedding](reference-native-builds.md) or [Python](reference-python.md).

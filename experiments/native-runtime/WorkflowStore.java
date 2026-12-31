@@ -8,6 +8,7 @@ import com.relang.nodes.PanicRecords;
 import com.relang.proto.ResumableStateProtos.AttemptProto;
 import com.relang.proto.ResumableStateProtos.IntegerProfile;
 import com.relang.proto.RunnerProtos.Publication;
+import com.relang.nodes.PaymentBinding;
 import com.relang.proto.RunnerProtos.QueuedReply;
 import com.relang.proto.StepProtos.Completion;
 import com.relang.proto.StepProtos.Dispatch;
@@ -603,22 +604,31 @@ final class WorkflowStore {
             if (command.hasTimeoutMillis()) {
                 check(command.getTimeoutMillis() > 0 && Math.addExact(created, command.getTimeoutMillis()) == command.getDeadlineMillis());
             }
+            var bound = PaymentBinding.supports(command.getAction());
+            int attempts = bound ? command.getMaxAttempts() : 1;
+            var delay = command.getDelayMillis();
+            check(attempts > 0 && StepProgram.validDelay(attempts, delay));
+            var delays = new JsonArray();
+            if (delay > 0) {
+                for (int i = 1; i < attempts; i++) delays.add(Long.toString(delay));
+            }
             var policy = new JsonObject();
-            policy.addProperty("attemptLimit", "1");
-            policy.add("delays", new JsonArray());
+            policy.addProperty("attemptLimit", Integer.toString(attempts));
+            policy.add("delays", delays);
             policy.addProperty("repeat", "proof");
             policy.add("guarantee", null);
             var entry = new JsonObject();
             entry.addProperty("operationId", command.getOperationId());
-            entry.addProperty("actionType", "dispatch");
+            entry.addProperty("actionType", bound ? "payments" : "dispatch");
             entry.addProperty("actionName", command.getAction());
             entry.addProperty("timeout", command.hasTimeoutMillis() ? Long.toString(command.getTimeoutMillis()) : null);
             entry.addProperty("createdAt", Long.toString(created));
             entry.addProperty("deadline", command.hasDeadlineMillis() ? Long.toString(command.getDeadlineMillis()) : null);
             entry.add("policy", policy);
             entry.add("intent", intent);
-            entry.add("resultContract", blob("ReLang-dispatch-result/1".getBytes(UTF_8)));
-            entry.addProperty("bindingId", "dispatch/" + command.getAction());
+            var version = bound ? command.getBindingVersion() : "dispatch";
+            entry.add("resultContract", blob((bound ? version + "/ChargeResult" : "ReLang-dispatch-result/1").getBytes(UTF_8)));
+            entry.addProperty("bindingId", version + "/" + command.getAction());
             return entry;
         }
 
@@ -670,10 +680,10 @@ final class WorkflowStore {
             var old = index < prior("outbox").size() ? prior("outbox").get(index).getAsJsonObject() : null;
             var command = old == null ? operation.getCommand()
                     : Dispatch.parseFrom(fetch(Ref.parse(old.getAsJsonObject("body"))));
-            // Same-step withdrawals never had a publishable command. Retain the
-            // compacted descriptor only for these permanently local decisions.
+            // Same-step withdrawals and invalid caller deadlines never had a publishable command.
             boolean compact = publication == Publication.LOCAL && operation.getFailed()
-                    && operation.getCancellationReason().equals("requested") && !command.hasArgument();
+                    && (operation.getCancellationReason().equals("requested") || PaymentBinding.supports(command.getAction()))
+                    && !command.hasArgument();
             check(compact ? operation.getCommand().equals(command) : StepProgram.matchesCommand(operation, command));
             var body = blob(command.toByteArray());
             var item = new JsonObject();

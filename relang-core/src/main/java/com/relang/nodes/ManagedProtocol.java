@@ -196,7 +196,7 @@ public final class ManagedProtocol {
         return next.getStatus().equals("FAILED") && next.getResolvedAt() == time
                 && next.getCancellationRequested() && next.getCancellationReason().equals("requested")
                 && next.getResult().equals(StateValueCodec.toProto(AwaitableHandle.canceledFailure(
-                        after.getHeader().getExecutionId(), event.operationId(), time, "host", operation.getName(), "requested")));
+                        after.getHeader().getExecutionId(), event.operationId(), time, PaymentBinding.family(operation.getName(), "host"), operation.getName(), "requested")));
     }
 
     private static long failureTime(AwaitableHandleProto handle) {

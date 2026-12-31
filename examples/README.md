@@ -23,6 +23,12 @@ From the repository root, [build the launcher](../README.md#quick-start) and set
 "$bin" --entry orders.total --args '[4]' examples/orders.relang
 ```
 
+For a typed provider example, keep [checkout.relang](bindings/checkout.relang)
+and [payments.relang](bindings/payments.relang) together. The
+[checkout walkthrough](../relang-docs/topics/reference-operations.md#typed-payment-actions)
+uses a step host. Start `checkout.process` with the order in its header,
+then supply the decline shown in its event trace. No live processor is required.
+
 For either timer example, use the [Start and TimerFired commands](../README.md#checkpoint-and-resume)
 with the same script both times. Choose a fresh state directory and a
 unique execution ID for each run. Keep that ID in both events.

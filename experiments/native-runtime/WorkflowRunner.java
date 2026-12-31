@@ -1,6 +1,7 @@
 import com.relang.RuntimeIdentity;
 import com.google.protobuf.ByteString;
 import com.relang.nodes.IntegerLimits;
+import com.relang.nodes.PaymentBinding;
 import com.relang.proto.ResumableStateProtos.IntegerProfile;
 import com.relang.proto.StepProtos.Control;
 import com.relang.proto.StepProtos.Tick;
@@ -42,7 +43,8 @@ import java.util.function.Consumer;
  */
 public final class WorkflowRunner implements AutoCloseable {
     static final int SNAPSHOT_FORMAT = 6;
-    private static final String DEFAULT_BINDINGS = "echo(T):T@1;fail(String):Failure@1;external(String,T):T@1";
+    private static final String DEFAULT_BINDINGS = "echo(T):T@1;fail(String):Failure@1;external(String,T):T@1;"
+            + PaymentBinding.VERSION;
 
     /** The caller supplies the complete canonical signature and version manifest for its handlers. */
     public record Identity(int snapshotFormat, String semantics, String bindings, String codeVersion) {
@@ -266,6 +268,13 @@ public final class WorkflowRunner implements AutoCloseable {
             if (entry.getActionName().isBlank() || !names.add(entry.getActionName()) || entry.hasTimeoutMillis()
                     && (entry.getTimeoutMillis() <= 0 || time > Long.MAX_VALUE - entry.getTimeoutMillis())) {
                 throw new IllegalArgumentException("Invalid action deadline");
+            }
+            int attempts = entry.hasMaxAttempts() ? entry.getMaxAttempts() : 1;
+            if (!entry.getUnknownFields().asMap().isEmpty() || attempts < 1
+                    || !StepProgram.validDelay(attempts, entry.getDelayMillis())
+                    || (entry.hasMaxAttempts() || entry.hasDelayMillis())
+                    && !PaymentBinding.supports(entry.getActionName()) && !entry.getActionName().equals("payments")) {
+                throw new IllegalArgumentException("Invalid delivery policy");
             }
         }
         setDeadlines(replacements);
@@ -677,8 +686,18 @@ public final class WorkflowRunner implements AutoCloseable {
         }
     }
 
+    public record CapturedPolicy(String family, String action, String binding, int maxAttempts, long delayMillis,
+                                 long deadline, String repeat) {
+        static CapturedPolicy from(Dispatch command) {
+            if (!PaymentBinding.supports(command.getAction())) return null;
+            return new CapturedPolicy("payments", command.getAction(), command.getBindingVersion(),
+                    command.getMaxAttempts(), command.getDelayMillis(), command.getDeadlineMillis(), "proof");
+        }
+    }
+
     public record Operation(String id, long ordinal, Publication publication, boolean eligible,
-                            boolean cancellationRequested, String cancellationReason, long resolutionOrder, String outcome) {}
+                            boolean cancellationRequested, String cancellationReason, long resolutionOrder, String outcome,
+                            CapturedPolicy policy) {}
 
     public record Limit(String kind, long bound, String disposition, String location) {
         static Limit from(ResourceDiagnostic value) {
@@ -720,7 +739,8 @@ public final class WorkflowRunner implements AutoCloseable {
             var delivery = delivery(admitted, op);
             return new Operation(op.getCommand().getOperationId(), op.getOrdinal(), delivery.publication(),
                     delivery.eligible(), op.getCancellationRequested(), op.getCancellationReason(), op.getResolutionOrder(),
-                    !delivery.resolved() ? "Pending" : op.getFailed() ? "Failed" : "Succeeded");
+                    !delivery.resolved() ? "Pending" : op.getFailed() ? "Failed" : "Succeeded",
+                    CapturedPolicy.from(op.getCommand()));
         }).toList();
         var journal = admitted.saved().journal();
         return new Description(id, admitted.saved().identity().codeVersion(), state.getCreatedAt(), status,
@@ -961,12 +981,15 @@ public final class WorkflowRunner implements AutoCloseable {
         }
         if (!queued && next.getState().equals(state)) return () -> new Execution(saved.startedWith(), saved.runtime(), previous);
         if (local) journal.putPublication(event.getCompletion().getOperationId(), Publication.LOCAL);
-        // A newly requested and resolved operation was withdrawn inside this step.
+        // A same-step withdrawal or a local request error never reached the provider.
         // Late receipts for previously requested work must retain their publication evidence.
         for (int i = 0; i < next.getState().getOperationsCount(); i++) {
             var op = next.getState().getOperations(i);
-            if (op.getCancellationReason().equals("requested") && !op.getReplyDigest().isEmpty()
-                    && (i >= state.getOperationsCount() || !state.getOperations(i).getCancellationRequested())) {
+            boolean localError = i >= state.getOperationsCount() && op.getFailed()
+                    && PaymentBinding.supports(op.getCommand().getAction());
+            boolean withdrawn = op.getCancellationReason().equals("requested")
+                    && (i >= state.getOperationsCount() || !state.getOperations(i).getCancellationRequested());
+            if ((localError || withdrawn) && !op.getReplyDigest().isEmpty()) {
                 var key = op.getCommand().getOperationId();
                 if (journal.getPublicationOrDefault(key, Publication.UNSENT) != Publication.UNSENT || !op.getFailed()) {
                     throw new IOException("Invalid withdrawal");

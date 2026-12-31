@@ -20,10 +20,13 @@ public final class FailureTypes {
             "CancellationReason", Map.of("code", TEXT),
             "CompensationError", Map.of("operationId", TEXT, "cause", FAILURE),
             "HostError", Map.of("reason", TEXT),
+            "ProviderUnavailable", Map.of("reason", TEXT),
+            "InvalidRequest", Map.of("reason", TEXT),
             "DispatchError", Map.of("reason", TEXT));
     private static final Map<String, Map<String, ReLangType>> VARIANTS = Map.of(
             "ActionFailed", Map.of("meta", META, "actionType", TEXT, "actionName", OPTIONAL_TEXT,
-                    "actionError", ReLangType.union(List.of(new UserType("HostError"), new UserType("DispatchError")))),
+                    "actionError", ReLangType.union(List.of(new UserType("HostError"), new UserType("DispatchError"),
+                            new UserType("ProviderUnavailable"), new UserType("InvalidRequest")))),
             "ActionTimedOut", Map.of("meta", META, "actionType", TEXT, "actionName", OPTIONAL_TEXT,
                     "timeout", DurationType.INSTANCE),
             "ActionCanceled", Map.of("meta", META, "actionType", TEXT, "actionName", OPTIONAL_TEXT,

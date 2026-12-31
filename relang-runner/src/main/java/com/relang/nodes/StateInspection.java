@@ -55,11 +55,12 @@ public final class StateInspection {
         var blockers = new JsonArray();
         view.blockers().forEach(blockers::add);
         result.add("blockers", blockers);
+        ExecutionTrace.policyError(result, snapshot.blockers());
         var waits = new JsonArray();
         view.waitIds().forEach(waits::add);
         result.add("waitIds", waits);
-        result.add("outstanding", work(view.outstanding()));
-        result.add("history", work(view.history()));
+        result.add("outstanding", work(view.outstanding(), state.getAwaitableTable()));
+        result.add("history", work(view.history(), state.getAwaitableTable()));
         if (state.terminalResult() instanceof ReLangFailure root) {
             var failure = new JsonObject();
             failure.addProperty("category", root.detail().getTypeName());
@@ -69,7 +70,7 @@ public final class StateInspection {
         return result.toString();
     }
 
-    private static JsonArray work(List<ExecutionDescription.Work> operations) {
+    private static JsonArray work(List<ExecutionDescription.Work> operations, AwaitableTable table) {
         var items = new JsonArray();
         for (var operation : operations) {
             var item = new JsonObject();
@@ -79,12 +80,17 @@ public final class StateInspection {
             if (operation.kind().equals("TIMER") || operation.kind().equals("REQUEST")) {
                 item.addProperty("deadline", operation.deadline());
             }
+            if (operation.kind().equals("REQUEST")) {
+                var action = table.get(operation.id()).operation().name();
+                ExecutionTrace.paymentPolicy(item, action, operation.maxAttempts());
+            }
             item.addProperty("cancellationRequested", operation.cancellationRequested());
             var attempts = new JsonArray();
             for (var attempt : operation.attempts()) {
                 var delivery = new JsonObject();
                 delivery.addProperty("attemptId", attempt.id());
                 delivery.addProperty("outcome", attempt.outcome());
+                if (item.has("family")) delivery.addProperty("startedAt", attempt.startedAt());
                 attempts.add(delivery);
             }
             item.add("attempts", attempts);

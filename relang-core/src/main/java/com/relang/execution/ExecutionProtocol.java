@@ -103,7 +103,13 @@ public final class ExecutionProtocol {
 
     public sealed interface Policy {}
     /** The external host owns the binding and delivery policy for a compiled dispatch. */
-    public record External() implements Policy {}
+    public record External(String binding, int maxAttempts, long delayMillis, Long deadline) implements Policy {
+        public External() { this("", 1, 0, null); }
+        public External {
+            requireNonNull(binding);
+            if (maxAttempts < 1 || delayMillis < 0) throw new IllegalArgumentException("Invalid action policy");
+        }
+    }
     public record Managed(String binding, int maxAttempts, long deadline) implements Policy {
         public Managed { requireNonNull(binding); }
     }

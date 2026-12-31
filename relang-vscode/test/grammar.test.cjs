@@ -38,6 +38,18 @@ test('TextMate assigns scopes for ReLang tokens in context', async () => {
     expect('"import a from b"', 'import a from b', 'string.quoted.double');
     expect(constant, 'const', 'keyword.declaration');
     expect(entry, 'total', 'entity.name.function');
+    const paymentCall = fs.readFileSync(path.join(shared, '../relang-lsp/src/test/resources/transfer.relang'),
+        'utf8').trim().split(/\r?\n/).at(-1);
+    expect(paymentCall, 'transfer', 'entity.name.function.call');
+    const charge = fs.readFileSync(path.join(shared, '../examples/bindings/payments.relang'),
+        'utf8').split(/\r?\n/).find(line => line.startsWith('fn charge('));
+    expect(charge, 'boundAction', 'entity.name.function.call');
+    expect(charge, 'payments.charge', 'string.quoted.double');
+    const errors = fs.readFileSync(path.join(shared, 'test/payment-errors.re'), 'utf8').trim();
+    for (const type of ['ProviderUnavailable', 'InvalidRequest']) {
+        expect(errors, type, 'support.type');
+        expect(type + 'Record', type + 'Record', 'variable.other');
+    }
     expect('private const N = 1', 'private', 'keyword.declaration');
     expect('let constant = 1', 'constant', 'variable.other');
     const positions = fs.readFileSync(path.join(shared, 'test/list-await.re'), 'utf8').trim();

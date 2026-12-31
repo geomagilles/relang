@@ -84,6 +84,16 @@ settle a previously sent operation. If the runner reports an unknown execution,
 check the store path and ID before creating anything. A new execution would
 have a different history.
 
+## Linked payment commands
+
+For the [checkout module](reference-operations.md#typed-payment-actions),
+the Java host supplies the provider. The built-in echo and failure
+handlers cannot process a charge. Read the captured
+[payment policy](reference-step.md#payment-commands) for each operation.
+Record the send and retain each verified reply under its own operation
+ID. If two replies are queued, deliver one per transition. After a
+restart, deliver the remaining reply without sending the charge again.
+
 ## Restoring a compatible build
 
 The runner checks the archived module digest, runtime identity, action signatures
