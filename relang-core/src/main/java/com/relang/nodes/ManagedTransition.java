@@ -161,8 +161,8 @@ public final class ManagedTransition {
                 if (!h.isPending() && ManagedProtocol.project(before, input, before) instanceof Applied<?>) yield null;
                 var value = payloads.external(decode(reply.value()));
                 var operation = h.operation();
+                TransitionEngine.checkProviderVerdict(value);
                 if (PaymentBinding.supports(operation.name())) {
-                    PaymentBinding.checkProviderVerdict(value);
                     PaymentBinding.checkReply(operation.name(), operation.argument(), value);
                 }
                 operation.reconcile(reply.attemptId(), CONFIRMED, reply.receipt());

@@ -206,6 +206,324 @@ public record CheckReference(Path store, String library) {
         check(saved.get("recordError").getAsString().equals(detail), saved);
     }
 
+    private static void loseReply(WorkflowRunner host, String id, String key) throws Throwable {
+        var lost = new IllegalStateException("Lost provider reply");
+        try {
+            host.publish(id, key, command -> { throw lost; });
+            throw new AssertionError("Expected an interrupted send");
+        } catch (IllegalStateException expected) {
+            if (expected != lost) throw expected;
+        }
+    }
+
+    private static String attempt(WorkflowRunner host, String id, String key) throws Throwable {
+        var info = host.describe(id);
+        return java.util.stream.Stream.concat(info.decisions().stream(), info.outstanding().stream())
+                .filter(operation -> operation.id().equals(key)).findFirst().orElseThrow().attempts().getLast().id();
+    }
+
+    private static StepResponse reconcile(WorkflowRunner host, String id, Completion reply, long time) throws Throwable {
+        host.confirm(id, attempt(host, id, reply.getOperationId()), reply, "verified", time);
+        return host.processNext(id).response();
+    }
+
+    private void reconciliation() throws Throwable {
+        var id = "lost-pair";
+        var first = start(id, """
+                let a = dispatch("echo", 1)
+                dispatch("echo", 2)
+                let due = timer(1ms)
+                await (a or due)
+                now()
+                """);
+        var a = first.getCommands(0);
+        var b = first.getCommands(1);
+        var timer = first.getTimers(0).getOperationId();
+        try (var host = new WorkflowRunner(store)) {
+            for (var direct : List.of(false, true)) {
+                try {
+                    if (direct) host.publish(id, a.getOperationId(), null);
+                    else host.publishAttempt(id, a.getOperationId(), null);
+                    throw new AssertionError("Missing sender accepted");
+                } catch (NullPointerException expected) {
+                    check(host.describe(id).outstanding().getFirst().attempts().isEmpty(), id);
+                }
+            }
+            loseReply(host, id, a.getOperationId());
+            loseReply(host, id, b.getOperationId());
+            host.enqueueTimer(id, timer, 20, 21);
+        }
+        var decided = cli(id, "next").getState();
+        check(decided.hasCheckpoint() && decided.getJoins(0).getWinner().equals(timer), decided);
+        try (var host = new WorkflowRunner(store)) {
+            check(host.describe(id).reasons().getFirst().equals("OutcomeUnknown"), host.describe(id));
+            check(reconcile(host, id, echo(a), 23).getState().hasCheckpoint(), "premature resume");
+        }
+        try (var host = new WorkflowRunner(store)) {
+            var done = reconcile(host, id, echo(b), 24).getState();
+            check(done.getResult().getTimestampMillis() == 24 && done.getJoins(0).getWinner().equals(timer), done);
+            check(reconcile(host, id, echo(a), 25).getState().equals(done), "duplicate changed result");
+        }
+    }
+
+    private void fencedVerdicts() throws Throwable {
+        for (var mode : List.of("cancel", "expiry", "exhausted", "both", "reserved", "verified")) {
+            var id = "fence-" + mode;
+            var module = Files.write(store.resolve(id + ".rbc"), StepProgram.compile("await dispatch(\"echo\", 7)"));
+            String key;
+            WorkflowRunner.Fence proof;
+            try (var host = new WorkflowRunner(store)) {
+                host.setDefaultRuntime(Path.of(library));
+                var limits = com.relang.nodes.IntegerLimits.defaults();
+                host.setDefaultProfile(limits.toBuilder().setSnapshotBytes(limits.getSnapshotBytes() - 1).build());
+                if (!mode.equals("exhausted")) host.setDeadlines(List.of(ActionTimeout.newBuilder()
+                        .setActionName("echo").setTimeoutMillis(Long.MAX_VALUE).build()));
+                var command = host.start(id, module, 0).response().getCommands(0);
+                key = command.getOperationId();
+                loseReply(host, id, key);
+                var attempt = attempt(host, id, key);
+                proof = new WorkflowRunner.Fence(attempt, true, true, "absent and fenced");
+                for (var weak : List.of(new WorkflowRunner.Fence(attempt, false, true, "fence only"),
+                        new WorkflowRunner.Fence(attempt, true, false, "absent only"))) {
+                    try {
+                        host.invalidate(id, key, weak, 1, null);
+                        throw new AssertionError("Incomplete proof accepted");
+                    } catch (IllegalArgumentException expected) {
+                        check(!host.publish(id, key, ignored -> { throw new AssertionError(id); }), id);
+                    }
+                }
+                if (mode.equals("cancel") || mode.equals("both")) host.cancel(id, 1);
+                if (mode.equals("verified")) {
+                    host.setBlockers(id, List.of("ResourceLimit"));
+                    host.enqueueTick(id, Long.MAX_VALUE, Long.MAX_VALUE);
+                    try {
+                        host.confirm(id, attempt, echo(command).toBuilder().clearValue().build(), "invalid", 3);
+                        throw new AssertionError("Invalid receipt accepted");
+                    } catch (StepException expected) {
+                        check(host.describe(id).reasons().contains("OutcomeUnknown"), id);
+                    }
+                    host.confirm(id, attempt, echo(command), "receipt", 4);
+                    var profile = host.read(id).response().getState().getIntegerProfile();
+                    host.migrate(id, profile.toBuilder().setSnapshotBytes(profile.getSnapshotBytes() + 1).build());
+                    check(host.processNext(id).response().getState().getResolutionCount() == 0, "retroactive timeout");
+                    continue;
+                }
+                long time = mode.equals("cancel") ? 2 : Long.MAX_VALUE;
+                var supplied = mode.equals("exhausted") ? com.relang.nodes.ReLangFailure.dispatch(
+                        id, key, time, "echo", "ignored provider text") : null;
+                host.invalidate(id, key, proof, time, supplied);
+                host.invalidate(id, key, proof, time, supplied);
+                if (mode.equals("reserved")) host.cancel(id, 3);
+            }
+            try (var host = new WorkflowRunner(store)) {
+                var done = host.processNext(id).response().getState();
+                check(!host.hasQueuedReply(id) && done.getResolutionCount() == 1
+                        && host.describe(id).outstanding().isEmpty(), done);
+                var outcome = new WorkflowStore(store).read(id).journal().getConsumedList().getLast();
+                var expected = switch (mode) {
+                    case "cancel", "both" -> "ActionCanceled";
+                    case "exhausted" -> "ActionFailed";
+                    default -> "ActionTimedOut";
+                };
+                check(outcome.getNoEffect() && outcome.getCompletion().getValue().getFailure().getTypeName().equals(expected), outcome);
+                check(!host.publish(id, key, command -> { throw new AssertionError(command); }), done);
+            }
+        }
+        check(cli("fence-verified", "next").getState().getResult().getLongValue() == 7, "lost reserved receipt");
+    }
+
+    private void unsuccessfulRetryClosure() throws Throwable {
+        var payments = Files.readString(Path.of("../../examples/bindings/payments.relang"));
+        for (boolean panic : List.of(false, true)) {
+            var id = panic ? "retry-panic" : "retry-failure";
+            var source = """
+                    import * as payments from payments
+                    import Order, ChargeResult from payments
+                    fn run(): %s {
+                        let a = payments.charge(Order("first", 1))
+                        payments.charge(Order("second", 2))
+                        await a
+                        %s
+                    }
+                    """.formatted(panic ? "Int" : "ChargeResult | Failure", panic ? "let zero = 0; 1 / zero" : "");
+            var bundle = new ModuleBundle("shop", Map.of("shop", source, "payments", payments));
+            var module = Files.write(store.resolve(id + ".rbc"), StepProgram.compileModule(bundle, "shop.run"));
+            String retry;
+            try (var host = new WorkflowRunner(store)) {
+                host.setDefaultRuntime(Path.of(library));
+                host.setDeadlines(List.of(ActionTimeout.newBuilder().setActionName("payments")
+                        .setTimeoutMillis(Long.MAX_VALUE).setMaxAttempts(2).build()));
+                var first = host.start(id, module, 0).response();
+                var primary = first.getCommands(0).getOperationId();
+                retry = first.getCommands(1).getOperationId();
+                loseReply(host, id, retry);
+                var proof = new WorkflowRunner.Fence(attempt(host, id, retry), true, true, "fenced");
+                host.invalidate(id, retry, proof, 1, null);
+                check(host.deliveries(id).getLast().eligible(), retry);
+                host.enqueue(id, Completion.newBuilder().setOperationId(primary).setValue(StateValueCodec.toProto(
+                        PaymentBinding.failure(id, primary, 2, "payments.charge", "offline"))).build(), 2);
+                host.enqueueTick(id, 3, 3);
+                var closed = host.processNext(id).response().getState();
+                check(panic ? closed.hasPanic() : closed.getResult().hasFailure(), closed);
+            }
+            try (var host = new WorkflowRunner(store)) {
+                var info = host.describe(id);
+                check(info.outstanding().isEmpty() && info.decisions().size() == 2, info);
+                var journal = new WorkflowStore(store).read(id).journal();
+                var canceled = journal.getConsumedList().getLast().getCompletion();
+                check(canceled.getOperationId().equals(retry) && canceled.getValue().getFailure()
+                        .getTypeName().equals("ActionCanceled") && journal.getInbox(0).hasTick(), journal);
+                check(info.decisions().getLast().cancellationReason().equals("owner"), info);
+                check(!host.publish(id, retry, command -> { throw new AssertionError(command); }), retry);
+                host.processNext(id);
+                check(!host.hasQueuedReply(id) && host.describe(id).decisions().equals(info.decisions()), info);
+            }
+        }
+    }
+
+    private void displacedExhaustion() throws Throwable {
+        var id = "displaced-failure";
+        var payments = Files.readString(Path.of("../../examples/bindings/payments.relang"));
+        var module = Files.write(store.resolve(id + ".rbc"),
+                StepProgram.compileModule(new ModuleBundle("shop", Map.of("payments", payments, "shop", """
+                        import * as payments from payments
+                        import Order, ChargeResult from payments
+                        fn run(): ChargeResult | Failure { await payments.charge(Order("order", 1)) }
+                        """)), "shop.run"));
+        try (var host = new WorkflowRunner(store)) {
+            host.setDefaultRuntime(Path.of(library));
+            host.setDeadlines(List.of(ActionTimeout.newBuilder().setActionName("payments")
+                    .setTimeoutMillis(Long.MAX_VALUE).build()));
+            var key = host.start(id, module, 0).response().getCommands(0).getOperationId();
+            loseReply(host, id, key);
+            var proof = new WorkflowRunner.Fence(attempt(host, id, key), true, true, "fenced");
+            var failure = PaymentBinding.failure(id, key, Long.MAX_VALUE, "payments.charge", "offline");
+            host.invalidate(id, key, proof, Long.MAX_VALUE, failure);
+            host.invalidate(id, key, proof, Long.MAX_VALUE, failure);
+            var result = host.processNext(id).response().getState();
+            check(result.getResult().getFailure().getTypeName().equals("ActionTimedOut"), result);
+            host.invalidate(id, key, proof, Long.MAX_VALUE, failure);
+            check(!host.hasQueuedReply(id) && host.read(id).response().getState().equals(result), id);
+
+            var charge = "exhausted-payment";
+            var operation = host.start(charge, module, 0).response().getCommands(0).getOperationId();
+            loseReply(host, charge, operation);
+            var fence = new WorkflowRunner.Fence(attempt(host, charge, operation), true, true, "fenced");
+            var original = PaymentBinding.failure(charge, operation, 10, "payments.charge", "offline");
+            host.invalidate(charge, operation, fence, 10, original);
+            host.invalidate(charge, operation, fence, 11, original);
+            for (var replacement : java.util.Arrays.asList(null,
+                    PaymentBinding.failure(charge, operation, 10, "payments.charge", "different"))) {
+                try {
+                    host.invalidate(charge, operation, fence, 12, replacement);
+                    throw new AssertionError("Conflicting payment proof accepted");
+                } catch (IllegalArgumentException expected) {
+                    check(expected.getMessage().equals("Conflicting verdict"), expected);
+                }
+            }
+            check(host.processNext(charge).response().getState().getResult()
+                    .equals(StateValueCodec.toProto(original)) && !host.hasQueuedReply(charge), charge);
+        }
+    }
+
+    private void retryAfterFence() throws Throwable {
+        var payments = Files.readString(Path.of("../../examples/bindings/payments.relang"));
+        var source = """
+                import * as payments from payments
+                import Order from payments
+                fn run(): Int {
+                    payments.charge(Order("order", 1))
+                    42
+                }
+                """;
+        var bundle = new ModuleBundle("shop", Map.of("shop", source, "payments", payments));
+        var module = Files.write(store.resolve("notify-payment.rbc"), StepProgram.compileModule(bundle, "shop.run"));
+        var live = Files.write(store.resolve("live-payment.rbc"),
+                StepProgram.compileModule(new ModuleBundle("shop", Map.of("payments", payments, "shop", """
+                        import * as payments from payments
+                        import Order, ChargeResult from payments
+                        fn run(): ChargeResult | Failure { await payments.charge(Order("order", 1)) }
+                        """)), "shop.run"));
+        try (var host = new WorkflowRunner(store)) {
+            host.setDefaultRuntime(Path.of(library));
+            host.setDeadlines(List.of(ActionTimeout.newBuilder().setActionName("payments")
+                    .setTimeoutMillis(Long.MAX_VALUE).setMaxAttempts(2).build()));
+            var command = host.start("abort-retry", live, 0).response().getCommands(0);
+            var operation = command.getOperationId();
+            loseReply(host, "abort-retry", operation);
+            var proof = new WorkflowRunner.Fence(attempt(host, "abort-retry", operation), true, true, "fenced");
+            host.invalidate("abort-retry", operation, proof, 1, null);
+        }
+        try (var host = new WorkflowRunner(store)) {
+            host.enqueueTick("abort-retry", 1, 1);
+            host.cancel("abort-retry", 2);
+            var aborted = host.describe("abort-retry");
+            check(aborted.outstanding().isEmpty() && aborted.decisions().getFirst().outcome().equals("Failed"), aborted);
+        }
+        try (var host = new WorkflowRunner(store)) {
+            var journal = new WorkflowStore(store).read("abort-retry").journal();
+            check(journal.getInbox(0).getOrdinal() == 0 && journal.getConsumed(0).getOrdinal() == 1, journal);
+            check(host.processNext("abort-retry").response().getState().hasCanceled(), journal);
+            check(!host.hasQueuedReply("abort-retry") && host.describe("abort-retry").decisions().size() == 1, journal);
+        }
+        try (var host = new WorkflowRunner(store)) {
+            var forged = "late-attempt";
+            host.setDefaultRuntime(Path.of(library));
+            var command = host.start(forged, live, 0).response().getCommands(0);
+            var disk = new WorkflowStore(store);
+            var before = disk.read(forged);
+            var journal = before.journal().toBuilder().setRevision(before.journal().getRevision() + 1)
+                    .putPublication(command.getOperationId(), Publication.SENDING);
+            journal.addAttemptsBuilder().setAttemptId("too-late").setOperationId(command.getOperationId())
+                    .setStartedAt(command.getDeadlineMillis());
+            disk.save(forged, new WorkflowStore.Saved(before.startedWith(), before.runtime(), before.moduleId(),
+                    before.identity(), journal.build()));
+            try {
+                host.describe(forged);
+                throw new AssertionError("Accepted attempt at deadline");
+            } catch (java.io.IOException expected) {
+                check(expected.getMessage().contains("Invalid attempt history"), expected);
+            }
+        }
+        var id = "closed-retry";
+        String key;
+        String old;
+        try (var host = new WorkflowRunner(store)) {
+            host.setDefaultRuntime(Path.of(library));
+            host.setDeadlines(List.of(ActionTimeout.newBuilder().setActionName("payments")
+                    .setTimeoutMillis(Long.MAX_VALUE).setMaxAttempts(2).build()));
+            var result = host.start(id, module, 0).response();
+            key = result.getCommands(0).getOperationId();
+            loseReply(host, id, key);
+            old = attempt(host, id, key);
+            host.invalidate(id, key, new WorkflowRunner.Fence(old, true, true, "lost before send"), 1, null);
+        }
+        try (var host = new WorkflowRunner(store)) {
+            var effects = new ArrayList<String>();
+            check(host.publishAttempt(id, key, (attempt, command) -> effects.add(attempt)), id);
+            var active = effects.getFirst();
+            check(!active.equals(old), active);
+            var reply = Completion.newBuilder().setOperationId(key).setValue(StateValueCodec.toProto(
+                    new ReLangRecord("payments.Receipt", Map.of("id", "r1")))).build();
+            try {
+                host.confirm(id, old, reply, "stale", 2);
+                throw new AssertionError("Stale receipt settled newer attempt");
+            } catch (IllegalArgumentException expected) {
+                check(host.describe(id).outstanding().size() == 1, id);
+            }
+            host.confirm(id, active, reply, "receipt", 3);
+            host.confirm(id, active, reply, "receipt", 4);
+            try {
+                host.confirm(id, active, reply, "re-signed", 5);
+                throw new AssertionError("Re-signed receipt accepted");
+            } catch (IllegalArgumentException expected) {
+                var info = host.describe(id);
+                check(info.outstanding().isEmpty() && info.decisions().getFirst().attempts().size() == 2, info);
+                check(host.read(id).response().getState().getResult().getLongValue() == 42, info);
+            }
+        }
+    }
+
     private void timers() throws Throwable {
         var before = start("minute-timer", "let t = timer(1m); ((await t) & now())");
         var command = before.getTimers(0);
@@ -583,19 +901,24 @@ public record CheckReference(Path store, String library) {
                 }
                 host.enqueue(id, echo(start.getCommands(0)), 11);
                 var wait = host.processNext(id).response().getState();
-                check(!host.hasQueuedReply(id) && wait.getCheckpoint().getAwaitedHandleId().equals(key)
-                        && wait.getOperations(1).getReplyDigest().isEmpty()
-                        && wait.getOperations(1).getCancellationReason().equals("requested"), wait);
+                check(!host.hasQueuedReply(id) && wait.getOperations(1).getReplyDigest().isEmpty(), wait);
+                if (publication == Publication.SENDING) {
+                    check(wait.getReconciliationReady() && !wait.getOperations(1).getCancellationRequested(), wait);
+                } else {
+                    check(wait.getCheckpoint().getAwaitedHandleId().equals(key)
+                            && wait.getOperations(1).getCancellationReason().equals("requested"), wait);
+                }
                 check(host.deliveries(id).getLast().publication() == publication, wait);
             }
             try (var host = new WorkflowRunner(store)) {
                 var pending = host.describe(id).outstanding().getFirst();
+                var reason = publication == Publication.SENDING ? "" : "requested";
                 check(pending.id().equals(key) && pending.publication() == publication
-                        && pending.cancellationReason().equals("requested") && !pending.eligible(), pending);
+                        && pending.cancellationReason().equals(reason) && !pending.eligible(), pending);
                 check(!host.publish(id, key, c -> { throw new AssertionError(c); }), pending);
-                var done = host.complete(id, echo(work), 12).response().getState();
+                var done = reconcile(host, id, echo(work), 12).getState();
                 check(done.getResult().equals(work.getArgument()) && done.getResolutionCount() == 2
-                        && done.getOperations(1).getCancellationReason().equals("requested"), done);
+                        && done.getOperations(1).getCancellationReason().equals(reason), done);
             }
         }
         var completed = start("survive", """
@@ -621,7 +944,7 @@ public record CheckReference(Path store, String library) {
             var delivery = host.deliveries("survive").getLast();
             check(delivery.command().equals(survivor) && delivery.publication() == Publication.SENDING, delivery);
             check(!host.publish("survive", survivor.getOperationId(), c -> { throw new AssertionError(c); }), delivery);
-            var done = host.complete("survive", echo(survivor), 14).response().getState();
+            var done = reconcile(host, "survive", echo(survivor), 14).getState();
             check(done.getResult().equals(completed.getState().getResult()) && done.getNextOperation() == 2, done);
         }
         var module = Files.write(store.resolve("expired.rbc"), StepProgram.compile("dispatch(\"notify\", 2); 42"));
@@ -883,6 +1206,11 @@ public record CheckReference(Path store, String library) {
         host.boundaries();
         host.namedEntry();
         host.linkedActions();
+        host.reconciliation();
+        host.fencedVerdicts();
+        host.retryAfterFence();
+        host.unsuccessfulRetryClosure();
+        host.displacedExhaustion();
         host.lifecycle();
         host.lateBeforeAck();
         host.explicitCancellation();

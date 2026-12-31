@@ -212,9 +212,32 @@ When replaying settlements against a prior operation graph, preserve
 `StepResponse.join_resolution_time` (field 10) with the panic.
 The host can then recover the decisions without running guest code.
 
-The reference runner persists queued replies in arrival order. After a crash
-it processes the oldest uncommitted reply before later inputs. Check delivery
-eligibility for each command and deduplicate sends by operation ID.
+### Reconciliation state
+
+A raw step host reads its attempt journal under the store lock. Supply
+the pending operation IDs with unknown outcomes in
+`Control.uncertain_operation_ids` (field 8) at the current generation
+and revision. Sort them in UTF-16 order, remove duplicates and exclude
+them from `withdrawable_operation_ids`. An operation with unknown delivery
+cannot be treated as unsent.
+
+Use the set from **before** the event, even when confirming one of those
+operations. For two [lost replies](reference-step.md#reconciling-lost-replies),
+the first confirmation includes both IDs. After committing that step,
+the second confirmation includes only the remaining ID.
+
+`StepState.reconciliation_ready` (field 16) records that the saved wait
+has resolved while guest code is blocked. Preserve the checkpoint,
+decisions and attempt journal together. The flag clears on guest entry
+or closure. A `Tick` skips uncertain operations. A terminal
+`NoEffect` verdict uses `reserved_before_closure` only when the journal
+proves the verdict was reserved before owner cancellation.
+
+The reference runner persists inputs in arrival order. While the owner
+is live it processes the oldest uncommitted reply first. At closure it
+records all verified reservations, even behind an earlier queued clock
+event. It preserves the input ordinals and archives any resource-limit
+diagnostics. The closed owner never runs again.
 
 A worker snapshot cannot be passed to the step API. Retain the original execution host
 when recovering work. See [runtime versioning](explanation-runtime-versioning.md).

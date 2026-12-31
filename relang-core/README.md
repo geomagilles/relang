@@ -337,9 +337,13 @@ recover an omitted event timestamp or verify every guest clock read.
 Core detects intermediate resource and deadline errors. The encoder detects
 size exhaustion. The runner must record ResourceLimit for exhaustion and
 InvalidPolicy for invalid deployment settings, and revalidate each independently.
-Unknown provider outcomes require runner reconciliation. Core preserves winners
-while guest execution is blocked. Budget and deployment enforcement beyond
-current support are modeled in fixtures.
+Unknown provider outcomes require [runner reconciliation](../relang-docs/topics/reference-step.md#reconciling-lost-replies).
+Project every uncertain pending operation ID into `Control.uncertain_operation_ids`
+from the locked revision before each step, including the ID of an incoming
+verdict. A tick skips these operations. The core retains a race winner and
+marks a resolved wait with `StepState.reconciliation_ready` until the caller
+runs or closes. Keep the attempt journal and step state together.
+Budget and deployment enforcement beyond current support are modeled in fixtures.
 
 The [queued examples](../conformance/events/queued/scenario.json) issue 7 and 5.
 Only the reply to 7 issues 700. Both reply orders finish with 705. See

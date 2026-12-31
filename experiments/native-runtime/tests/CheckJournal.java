@@ -135,13 +135,19 @@ final class CheckJournal {
                 throw new AssertionError("Replayed an uncertain send");
             }), retry);
             check(effects.size() == 1, effects);
-            host.acknowledge("select", List.of(retry.command()));
+            try {
+                host.acknowledge("select", List.of(retry.command()));
+                throw new AssertionError("Acknowledgement cleared an unknown attempt");
+            } catch (IllegalStateException expected) {
+                check(expected.getMessage().contains("uncertain"), expected);
+            }
             check(!host.publish("select", key, c -> { throw new AssertionError("Sent twice"); }), key);
             var acknowledged = host.deliveries("select").getFirst();
-            check(acknowledged.publication() == Publication.ACKNOWLEDGED && !acknowledged.resolved(), acknowledged);
+            check(acknowledged.publication() == Publication.SENDING && !acknowledged.resolved(), acknowledged);
             var missing = echo(retry.command()).toBuilder().clearValue().build();
             try {
-                host.enqueue("select", missing, 3);
+                var attempts = host.describe("select").outstanding().getFirst().attempts();
+                host.confirm("select", attempts.getFirst().id(), missing, "verified", 3);
                 throw new AssertionError("Queued malformed completion");
             } catch (com.relang.bytecode.StepException expected) {
                 check(!host.hasQueuedReply("select"), "Malformed reply blocked the inbox");
@@ -163,7 +169,9 @@ final class CheckJournal {
             } catch (IllegalStateException failure) {
                 check(interrupted && failure.getMessage().equals("Disconnected"), failure);
             }
-            host.complete(ID, echo(b), 1);
+            var attempt = host.describe(ID).outstanding().getLast().attempts().getFirst();
+            host.confirm(ID, attempt.id(), echo(b), "verified", 1);
+            host.processNext(ID);
             // Simulate process replacement after durable delivery but before acknowledgement.
         }
         try (var host = new WorkflowRunner(root)) {
@@ -179,7 +187,9 @@ final class CheckJournal {
                 throw new AssertionError("Resent resolved command");
             }), b);
             var prior = host.read(ID);
-            check(host.complete(ID, echo(b), 2).equals(prior), "Duplicate changed compacted state");
+            var attempt = host.describe(ID).decisions().getFirst().attempts().getFirst();
+            host.confirm(ID, attempt.id(), echo(b), "verified", 2);
+            check(host.read(ID).equals(prior), "Duplicate changed compacted state");
         }
     }
 

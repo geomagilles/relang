@@ -447,6 +447,17 @@ class ModuleTest(unittest.TestCase):
         with self.assertRaises(core.LibraryError):
             core._response(core._frame(step.StepResponse(resource_limit=resource)), core.IntegerProfile(), "job")
 
+    def test_parked_winner_requires_current_control(self):
+        profile = core.IntegerProfile()
+        saved = step.StepState(integer_profile=profile._proto(), reconciliation_ready=True).SerializeToString()
+        with self.assertRaises(ValueError):
+            core._event(saved, 10, profile, None)
+        control = core.Control(uncertain_operation_ids=("a", "b"))
+        self.assertEqual(list(core._event(saved, 10, profile, control).control.uncertain_operation_ids), ["a", "b"])
+        for ids in (("x", "x"), ("b", "a"), ("unsent",)):
+            with self.assertRaises(ValueError):
+                core.Control(uncertain_operation_ids=ids, withdrawable_operation_ids=("unsent",))._proto()
+
     def test_withdrawal_requires_explicit_sorted_control_ids(self):
         profile = core.IntegerProfile()
         saved = step.StepState(integer_profile=profile._proto()).SerializeToString()
@@ -700,6 +711,25 @@ class NativeModuleTest(unittest.TestCase):
                 module.validate(waiting.state)
                 done = module.complete(waiting.state, start.commands[1 - index].operation_id, replies[1 - index])
                 self.assertEqual(done.result, 42)
+
+    def test_reconciles_both_attempts_before_observing_the_race(self):
+        artifact = (self.directory / "direct-race.rbc").read_bytes()
+        with core.Module(artifact) as module:
+            start = module.start("uncertain")
+            first, second = start.commands
+            unknown = tuple(sorted(c.operation_id for c in start.commands))
+            ready = module.complete(start.state, first.operation_id, first.argument,
+                                    control=core.Control(uncertain_operation_ids=unknown))
+            self.assertTrue(ready.reconciliation_ready)
+            self.assertEqual(ready.awaited_handle_id, start.awaited_handle_id)
+        with core.Module(artifact) as module:
+            module.validate(ready.state)
+            pending = core.Control(revision=2, uncertain_operation_ids=(second.operation_id,))
+            self.assertEqual(ready.state, module.resume(ready.state, control=pending).state)
+            done = module.complete(ready.state, second.operation_id, second.argument, control=pending)
+            self.assertEqual(42, done.result)
+            self.assertFalse(done.reconciliation_ready)
+            self.assertEqual(first.operation_id, step.StepState.FromString(done.state).joins[0].winner)
 
     def test_race_selects_the_first_success_and_keeps_the_other_command(self):
         module_bytes = (self.directory / "direct-race.rbc").read_bytes()

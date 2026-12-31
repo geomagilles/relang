@@ -98,8 +98,16 @@ internal event IDs and provide crash replay. Payload equality alone cannot ident
 Pass `request.commandKey()` through to an idempotent provider. Keep its recorded outcome throughout
 the redelivery window. A key combines the persistent namespace, unpadded base64url execution and event
 IDs and decimal batch index, separated by dots. An attempt ID can change on retry. The command key stays
-fixed. After an uncertain attempt, obtain a receipt or fenced proof of absence before sending again.
-An interrupted acknowledgment can be repeated independently of the action.
+fixed. A key alone cannot authorize a resend. After an uncertain attempt,
+confirm the result with the original receipt or require proof of no effect
+and a fence against later sends. A verified result settles the operation.
+Only a fenced invalidation can return it to dispatch under its saved
+budget and deadline. Reject stale attempts and changed evidence. Repeat
+an interrupted acknowledgment independently of the action.
+
+Check [every unknown operation](../relang-docs/topics/reference-recovery.md#when-the-caller-can-continue)
+before allowing the caller to continue. A timer winner or successful reply
+can be recorded while the remaining operations keep guest code suspended.
 
 ## Joining managed work
 
@@ -119,8 +127,10 @@ keeps one cause per direct operand, including repeated handles.
 
 Keep a reference to any receive you intend to withdraw. Call `cancel()`
 when the race resumes the workflow to prevent another match. If the
-workflow is waiting elsewhere or blocked on an unknown send, the receive
-can still consume a signal before that call.
+workflow is waiting elsewhere, the receive can still consume a signal before
+that call. If the race has woken the caller but reconciliation prevents it
+from running, incoming signals stay buffered. Matching waits for the caller
+to run or the owner to close.
 
 ## Cancellation and recovery
 

@@ -357,9 +357,14 @@ public class ResumableState implements Serializable {
                         && op.deadline() == handle.getCreatedAt() + timeout, "Invalid request deadline");
                 require(op.argument() != null && op.maxAttempts() > 0 && !op.name().isBlank()
                         && op.attempts().size() <= op.maxAttempts(), "Invalid operation policy");
-                for (var a : op.attempts()) {
-                    require(!a.id().isBlank() && (a.outcome() == Operation.Outcome.UNKNOWN) == a.evidence().isEmpty()
-                            && (a == op.attempts().getLast() || a.outcome() == Operation.Outcome.INVALIDATED), "Invalid attempt history");
+                var attempts = op.attempts();
+                var attemptIds = new HashSet<String>();
+                for (var attempt : attempts) {
+                    require(!attempt.id().isBlank() && attemptIds.add(attempt.id()) && attempt.startedAt() < op.deadline()
+                            && (attempt.outcome() == Operation.Outcome.UNKNOWN
+                                ? attempt.evidence().isEmpty() : !attempt.evidence().isBlank())
+                            && (attempt == attempts.getLast() || attempt.outcome() == Operation.Outcome.INVALIDATED)
+                            && (attempt.outcome() != Operation.Outcome.CONFIRMED || !handle.isPending()), "Invalid attempt history");
                 }
                 require(!op.uncertain() || handle.isPending(), "Uncertain operation already resolved");
             } else require(op.attempts().isEmpty(), "Unexpected attempt");

@@ -30,6 +30,7 @@ message StepState {
   IntegerProfile integer_profile = 12;
   repeated StepJoin joins = 14; // direct edges and decisions in creation order
   repeated StepTimer timers = 15;
+  bool reconciliation_ready = 16; // awaited handle resolved while an outcome remains unknown
 }
 
 message RegisterTimer {
@@ -110,6 +111,7 @@ message Tick {
 message NoEffect {
   string operation_id = 1;
   LocalValue failure = 2;
+  bool reserved_before_closure = 3; // journal proves terminal verdict preceded owner cancellation
 }
 
 message StepRequest {
@@ -176,6 +178,7 @@ message Control {
   optional string fault_code = 6;
   // Sorted unique pending IDs proven unsent with no queued outcome at this revision.
   repeated string withdrawable_operation_ids = 7;
+  repeated string uncertain_operation_ids = 8; // sorted pending IDs from the locked attempt journal
 }
 
 message ResourceDiagnostic {

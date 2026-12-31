@@ -204,6 +204,12 @@ If the next signal must go to another receive, wait on the race itself
 and [withdraw the private receive](reference-cancellation.md#keeping-the-next-signal)
 as soon as the timer wins, before waiting for another event.
 
+When a race has already won but an [uncertain send](reference-step.md#reconciling-lost-replies)
+prevents the caller from running, the JVM worker can still accept signals.
+It defers matching until the caller runs or the owner closes. This gives
+the resumed caller a chance to cancel a losing receive before it takes
+a buffered signal.
+
 ## Timeouts
 
 Race a request against a timer with `await (work or deadline)`.

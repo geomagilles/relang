@@ -46,6 +46,11 @@ final class ManagedInbox {
         return new Ticket(input.getSourceId(), input.getAcceptedAt(), envelope, inbox.getBuild(), input.getParked());
     }
 
+    /** Membership in the deadline exclusion set is fixed under the admission fence. */
+    static String excludedDeadline(Envelope input) {
+        return "internal/excluded/" + input.eventId();
+    }
+
     static void require(boolean valid) {
         if (!valid) throw new SnapshotException(null, "Inconsistent managed inbox");
     }
@@ -96,7 +101,7 @@ final class ManagedInbox {
                 }
                 return change.setAction(CONSUME).build();
             }
-            require(closed || isControl(ticket.input().event()));
+            require(closed || isControl(ledger, ticket.input().event()));
             checkVerdict(ledger, ticket.input().event());
         } else {
             require(commands.isEmpty());
@@ -124,7 +129,11 @@ final class ManagedInbox {
         };
     }
 
-    private static boolean isControl(Event event) {
+    private static boolean isControl(Ledger previous, Event event) {
+        if (event instanceof SignalAccepted) {
+            return previous.hasPending()
+                    && evidenceTarget(JournalCodec.envelope(previous.getPending().getEnvelope()).event()) != null;
+        }
         return event instanceof Cancel || event instanceof SetBlockers || event instanceof Confirmed
                 || event instanceof Invalidated || event instanceof Withdrawn;
     }
@@ -180,7 +189,7 @@ final class ManagedInbox {
         if (change.hasEntry()) {
             require(!change.getEntry().getSuperseded());
             if (change.getAction() != CONSUME && previous.hasPending()) {
-                require(isControl(JournalCodec.envelope(change.getEntry().getInput().getEnvelope()).event()));
+                require(isControl(previous, JournalCodec.envelope(change.getEntry().getInput().getEnvelope()).event()));
             }
             result.addConsumed(change.getEntry());
         }
@@ -203,6 +212,8 @@ final class ManagedInbox {
             if (event instanceof TimerFired tick) {
                 var timer = ManagedTransition.timer(table, tick.operationId());
                 require(timer.operation().deadline() <= tick.firedAt());
+                var excluded = retained.getSourceId().equals(excludedDeadline(JournalCodec.envelope(retained.getEnvelope())));
+                require(excluded ? timer.operation().kind() == Operation.Kind.REQUEST : !timer.operation().uncertain());
                 continue;
             }
             var receipt = (Confirmed) event;
@@ -310,12 +321,14 @@ final class ManagedInbox {
         }
         var operations = new HashSet<String>();
         for (var verdict : verdicts(ledger)) require(operations.add(evidenceTarget(verdict)));
+        var deadlines = new HashSet<String>();
         for (var input : ledger.getRetainedList()) {
             var retained = ticket(inbox, input);
             require(ledger.hasPosition() && ledger.hasPending() && input.hasAcceptedAt() && !input.getParked()
                     && (retained.input().event() instanceof Confirmed
                     || retained.input().event() instanceof TimerFired tick && tick.firedAt() == retained.acceptedAt()
-                    && operations.add(tick.operationId()))
+                    && deadlines.add(tick.operationId())
+                    && (retained.sourceId().equals(excludedDeadline(retained.input())) || operations.add(tick.operationId())))
                     && retained.input().executionId().equals(inbox.getExecutionId())
                     && events.add(retained.input().eventId()) && sources.add(retained.sourceId()));
         }

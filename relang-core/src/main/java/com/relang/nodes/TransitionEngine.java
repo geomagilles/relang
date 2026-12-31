@@ -40,6 +40,13 @@ public final class TransitionEngine {
         return evaluate.get();
     }
 
+    /** A provider cannot enforce a runtime deadline by sending a completion. */
+    public static void checkProviderVerdict(Object value) {
+        if (value instanceof ReLangFailure failure && failure.getMessage().equals("ActionTimedOut")) {
+            throw new IllegalArgumentException("Expected a runtime deadline verdict");
+        }
+    }
+
     /** Check provenance at the action boundary. Nested failures are portable return data. */
     public static void checkAction(Object value, String execution, String operation, String family, Object name) {
         if (value instanceof ReLangFailure failure) {

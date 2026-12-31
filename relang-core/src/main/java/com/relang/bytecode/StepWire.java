@@ -52,6 +52,9 @@ public final class StepWire {
         if (!request.hasIntegerProfile()) builder.setIntegerProfile(request.hasState()
                 ? request.getState().getIntegerProfile() : IntegerLimits.defaults());
         if (!request.hasControl()) {
+            if (request.getState().getReconciliationReady()) {
+                throw new StepException(INVALID_REQUEST, "Reconciliation requires the current control projection");
+            }
             long revision = request.getValidateOnly() && request.hasStart() ? 0 : 1;
             var control = Control.newBuilder().setLifecycle("Running").setGeneration(revision).setRevision(revision);
             request.getState().getOperationsList().stream().filter(op -> op.getCancellationRequested())
@@ -101,6 +104,7 @@ public final class StepWire {
                 || request.getValidateOnly() && !admission && !verifyReply) {
             throw new StepException(INVALID_REQUEST, "Guest entry requires a live control projection");
         }
+        if (verifyReply) StepProgram.uncertainIds(request);
         checkIds(control.getBlockerIdsList());
         checkIds(control.getCanceledOperationIdsList());
         var remaining = new HashSet<>(control.getCanceledOperationIdsList());

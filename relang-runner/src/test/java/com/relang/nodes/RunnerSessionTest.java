@@ -366,7 +366,19 @@ class RunnerSessionTest {
         proof.addProperty("fenced", false);
         fault(-2, () -> call(reopened, proof));
         proof.addProperty("fenced", true);
-        var retry = call(reopened, poll(call(reopened, proof), 0));
+        var eligible = call(reopened, proof);
+        proof.add("revision", eligible.get("revision"));
+        assertEquals(eligible, call(RunnerSession.open(config), proof));
+        proof.addProperty("evidence", "unrelated");
+        fault(-4, () -> call(reopened, proof));
+        var retry = call(reopened, poll(eligible, 0));
+        for (var kind : List.of("success", "failure")) {
+            var stale = reply(kind, polled);
+            stale.add("revision", retry.get("revision"));
+            if (kind.equals("failure")) stale.addProperty("message", "old failure");
+            fault(-4, () -> call(reopened, stale));
+        }
+        assertEquals(retry.get("revision"), call(reopened, op("status", null)).get("revision"));
         var failure = reply("failure", retry);
         assertEquals(proof.get("commandKey"), failure.get("commandKey"));
         assertNotEquals(proof.get("attemptId"), failure.get("attemptId"));

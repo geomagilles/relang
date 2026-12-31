@@ -11,6 +11,7 @@ import com.relang.nodes.ReLangFailure;
 import com.relang.nodes.ReLangList;
 import com.relang.nodes.ReLangRecord;
 import com.relang.proto.StepProtos.Continue;
+import com.relang.proto.StepProtos.Control;
 import com.relang.proto.StepProtos.Dispatch;
 import com.relang.proto.StepProtos.StepState;
 import com.relang.proto.StepProtos.TimerFired;
@@ -222,6 +223,14 @@ class DocumentationTest {
                 request.setCompletion(Completion.newBuilder().setOperationId(command.getOperationId())
                         .setValue(StateValueCodec.toProto(ModuleLaunch.arguments("[" + reply[1] + "]").getFirst())));
             }
+            if (event[2].startsWith("unknown=")) {
+                var fields = event[2].split(" ", 2);
+                var uncertain = java.util.Arrays.stream(fields[0].substring("unknown=".length()).split(","))
+                        .map(index -> commands.get(Integer.parseInt(index)).getOperationId()).sorted().toList();
+                request.setControl(Control.newBuilder().setGeneration(1).setRevision(request.getNowMillis())
+                        .setLifecycle("Running").addAllUncertainOperationIds(uncertain));
+                event[2] = fields[1];
+            }
             var response = StepProgram.load(bytes).step(request.build());
             state = response.getState();
             var trace = new ArrayList<String>();
@@ -242,14 +251,17 @@ class DocumentationTest {
                 assertTrue(checkpoint.hasAwaitedHandleId(), "Suspension needs a wait");
                 var awaited = checkpoint.getAwaitedHandleId();
                 var join = state.getJoinsList().stream().filter(j -> j.getId().equals(awaited)).findFirst();
-                if (join.isPresent()) {
+                if (state.getReconciliationReady()) {
+                    var decision = join.orElseThrow();
+                    assertTrue(decision.getResolutionOrder() > 0);
+                    trace.add("ready=" + commandIndex(commands, timerIds, decision.getWinner()));
+                } else if (join.isPresent()) {
                     assertEquals(0, join.get().getResolutionOrder());
                     var kind = join.get().getRace() ? "race" : "join";
                     trace.add("wait=" + kind + "(" + String.join(",", join.get().getChildrenList().stream()
-                            .map(id -> commandIndex(commands, id)).toList()) + ")");
+                            .map(id -> commandIndex(commands, timerIds, id)).toList()) + ")");
                 } else {
-                    int timer = timerIds.indexOf(awaited);
-                    trace.add("wait=" + (timer >= 0 ? "timer" + timer : commandIndex(commands, awaited)));
+                    trace.add("wait=" + commandIndex(commands, timerIds, awaited));
                 }
             }
             assertEquals(event[2], String.join(" ", trace), line);
@@ -257,7 +269,9 @@ class DocumentationTest {
         assertTrue(state.hasResult() || state.hasCanceled(), "Incomplete trace");
     }
 
-    private static String commandIndex(List<Dispatch> commands, String id) {
+    private static String commandIndex(List<Dispatch> commands, List<String> timerIds, String id) {
+        int timer = timerIds.indexOf(id);
+        if (timer >= 0) return "timer" + timer;
         for (int i = 0; i < commands.size(); i++) {
             if (commands.get(i).getOperationId().equals(id)) return Integer.toString(i);
         }

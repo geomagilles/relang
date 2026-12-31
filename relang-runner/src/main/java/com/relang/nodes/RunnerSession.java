@@ -189,8 +189,7 @@ public final class RunnerSession {
                     // A process can die between committing the receipt and acknowledging publication.
                     // Validate replay against the original verdict without admitting a second event.
                     var saved = current.state().toProto();
-                    if (!(event instanceof Confirmed)
-                            || !(ManagedProtocol.project(saved, event, saved) instanceof Applied<?>)) {
+                    if (!(ManagedProtocol.project(saved, event, saved) instanceof Applied<?>)) {
                         throw conflict("Stale attempt or conflicting receipt");
                     }
                     result = current;

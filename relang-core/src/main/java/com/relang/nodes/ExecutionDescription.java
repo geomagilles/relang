@@ -50,13 +50,13 @@ public record ExecutionDescription(String executionId, String parentId, long cre
         }
         var waits = new ArrayList<String>();
         if (!saved.closed()) {
+            if (table.getAll().values().stream().anyMatch(h -> h.operation().uncertain() && !retained.contains(h.getId()))) {
+                reasons.add("OutcomeUnknown");
+            }
             var awaited = saved.getAwaitedHandleId();
             if (awaited != null && table.get(awaited).isPending()) {
                 reasons.add("Wait");
                 waits.add(awaited);
-            }
-            if (table.getAll().values().stream().anyMatch(h -> h.operation().uncertain() && !retained.contains(h.getId()))) {
-                reasons.add("OutcomeUnknown");
             }
         }
         var state = switch (header.getLifecycle()) {

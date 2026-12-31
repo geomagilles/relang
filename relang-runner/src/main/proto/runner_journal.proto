@@ -21,6 +21,9 @@ message QueuedReply {
   bool local = 10;
   ResourceDiagnostic retained = 11;
   TimerFired timer_fired = 12;
+  bool no_effect = 13; // replay completion.value as a fenced NoEffect verdict
+  string attempt_id = 14;
+  string receipt = 15;
 }
 
 enum Publication {
@@ -29,6 +32,15 @@ enum Publication {
   SENT = 2; // waiting for durable delivery acknowledgement
   ACKNOWLEDGED = 3;
   LOCAL = 4; // deterministic evaluation with no external publication
+}
+
+// The operation's pinned command supplies the key, binding, payload and budget.
+message DeliveryAttempt {
+  string operation_id = 1;
+  string attempt_id = 2;
+  int64 started_at = 3;
+  string evidence = 4; // set only after proof of nonapplication and a send fence
+  optional int64 fenced_at = 5; // UTC origin for the captured retry delay
 }
 
 message Journal {
@@ -51,4 +63,5 @@ message Journal {
   repeated PolicyError archived_policies = 17;
   repeated string archived_delivery_ids = 18;
   repeated string archived_operation_ids = 19;
+  repeated DeliveryAttempt attempts = 20;
 }
