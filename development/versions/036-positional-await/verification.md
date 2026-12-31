@@ -54,3 +54,13 @@ checks. GoldenRecoveryTest covered both event orders for queued and
 positional-await in both codecs. All five independent perspectives
 cleared on recheck. Skill and roadmap structure passed alongside
 24 audit tests. Full verification and PR review remain open.
+
+## 2026-12-31 UTC — Optional and union operands
+
+PR 108 review found that static checks alone covered the runtime list
+branch for optional and union inputs. Added [optional-positions](../../../conformance/durability/optional-positions/program.re).
+The conformance adapter passed. Ten fresh JVM launches returned four
+suspensions and true under each of JSON and protobuf. They exercise
+absence, a repeated handle and both branches of a scalar or list operand.
+The compiler tests and Java test compilation passed. The standalone
+optional-positions binary remains UNVERIFIED until merged 036.

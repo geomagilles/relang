@@ -62,6 +62,8 @@ recovers from a timeout in an imported function.
 [Direct joins](durability/direct-join) compare chains, nested and named
 groups, hidden source operands and duplicate positions across restarts.
 The [two-command trace](events/direct-join) checks both reply orders.
+[Optional lists](durability/optional-positions) exercise absence and both
+branches of a handle or list union across four restarts.
 [List collection](durability/positional-await) checks a typed empty list
 and repeated timers across two restarts. The [event case](events/positional-await)
 delivers two replies in either order. The item marked `fail` receives an
