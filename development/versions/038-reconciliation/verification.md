@@ -88,3 +88,14 @@ the temporary JVM StepWire adapter. Reuse verifyFast because only
 external reference Java files and this record changed. The host sources
 are inputs to runnerBuild and runnerTest at 044. Full checks remain
 pending on the reviewed candidate.
+
+## 2026-12-31 UTC — Fresh-process evidence correction
+
+The earlier direct-race launcher check passed without exercising its
+reconciliation loop. The final resume contained zero new commands.
+Use the command-emitting response and require two commands up front.
+LauncherProcessTest.replaysEventsAcrossLauncherRestarts passed in 39s
+with both confirmations now delivered in separate processes. The first
+kept the original wait and winner. The second returned 42. The affected
+independent recheck cleared. Repeated verifyFast passed in 12m 35s
+on indexed inputs `7f460b5b425386538c8a1f9f7d0f8f0c991ebed565f53e2dd5f5263288163878`.

@@ -137,9 +137,9 @@ public record EventScenario(String id, Path directory, List<Long> initial, List<
                     || i == 3 && !state.equals(previous.getState())) {
                 throw new AssertionError(context + " " + actual);
             }
+            if (i == 2 && id.equals("direct-race")) reconcileRace(builder, input, output, errors, actual);
             previous = actual;
         }
-        if (id.equals("direct-race")) reconcileRace(builder, input, output, errors, previous);
         // Blocker changes and cancellation belong to the host. A guest request cannot override them.
         for (var invalid : List.of(StepRequest.newBuilder().setStart("root").addBlockers("InvalidPolicy"),
                 StepRequest.newBuilder().setState(previous.getState()).setSetBlockers(SetBlockers.getDefaultInstance()),
@@ -155,6 +155,7 @@ public record EventScenario(String id, Path directory, List<Long> initial, List<
     private static void reconcileRace(ProcessBuilder builder, Path input, Path output, Path errors,
                                       StepResponse start) throws Exception {
         var commands = start.getCommandsList();
+        if (commands.size() != 2) throw new AssertionError("Expected both commands before reconciliation");
         var state = start.getState();
         for (int i = 0; i < commands.size(); i++) {
             var command = commands.get(i);
