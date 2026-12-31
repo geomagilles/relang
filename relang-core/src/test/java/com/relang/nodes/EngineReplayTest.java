@@ -28,16 +28,27 @@ class EngineReplayTest {
     }
 
     @Test
+    void firingUsesOneObservationEvenWhenHostClockAdvancesDuringResolution() {
+        var table = new AwaitableTable();
+        var clock = new java.util.concurrent.atomic.AtomicLong(100);
+        table.manage(clock::getAndIncrement);
+        var timer = table.timer(new ReLangDuration(0));
+        assertTrue(table.fireDue());
+        assertEquals(new ReLangTimestamp(timer.resolvedAt()), timer.getResult());
+        assertEquals(timer.resolvedAt() + 1, table.now());
+    }
+
+    @Test
     void bothBackendsUseOneClockUntilTheNextEvent() throws IOException {
         var code = "let saved = now(); await timer(1ms); (self.createdAt & saved & now() & now());";
         var script = Source.create("relang", code);
-        var compiled = StepProgram.load(StepProgram.compile(code.replace("timer(1ms)", "dispatch(\"tick\", 1)")));
+        var compiled = StepProgram.load(StepProgram.compile(code));
         var managed = applied(ManagedTransition.apply(script, "v1", null, START)).state();
         var started = applied(StepProtocol.step(compiled, null, START));
         var step = started.state();
         var resume = new Envelope("job", "next", 777, new TimerFired(managed.getAwaitedHandleId(), 777));
-        var answer = new Envelope("job", "next", 777, new Completion(
-                started.commands().getFirst().operationId(), StateValueCodec.toProto(1L)));
+        var answer = new Envelope("job", "next", 777, new TimerFired(
+                started.commands().getFirst().operationId(), 777));
         var first = applied(ManagedTransition.apply(script, "v1", managed, resume));
         var second = applied(StepProtocol.step(compiled, step, answer));
         assertEquals(first, ManagedTransition.apply(script, "v1", ResumableStateProto.parseFrom(managed.toByteArray()), resume));
@@ -310,6 +321,37 @@ class EngineReplayTest {
                 canceled.toBuilder().setResult(StateValueCodec.toProto(h.canceledFailure(103))).build())) {
             var damaged = done.state().toBuilder().putAwaitables(id, wrong).build();
             assertInstanceOf(Rejected.class, ManagedProtocol.project(blocked, withdraw, damaged));
+        }
+    }
+
+    @Test
+    void cancellationUsesOneObservationAcrossBothSnapshotCodecs() {
+        var script = Source.create("relang", "let h = timer(1h); await timer(1s); await h;");
+        var state = ResumableState.fromProto(applied(ManagedTransition.apply(script, "v1", null, START)).state());
+        var table = state.getAwaitableTable();
+        var timer = table.getAll().values().stream().filter(h -> !h.getId().equals(state.getAwaitedHandleId()))
+                .findFirst().orElseThrow();
+        var clock = new java.util.concurrent.atomic.AtomicLong(101);
+        table.manage(clock::getAndIncrement);
+        table.cancel(timer);
+        for (var restored : List.of(ResumableState.fromProto(state.toProto()), ResumableState.fromJson(state.toJson()))) {
+            var canceled = restored.getAwaitableTable().get(timer.getId());
+            assertEquals(101, canceled.resolvedAt());
+            assertEquals(canceled.canceledFailure(101), canceled.getResult());
+        }
+        assertEquals(102, table.now());
+    }
+
+    @Test
+    void timerCheckpointRequiresMatchingVersionInBothDirections() {
+        var source = Source.create("relang", "await timer(1ms); 42;");
+        for (var writer : List.of("v1", "v2")) {
+            var saved = applied(ManagedTransition.apply(source, writer, null, START)).state();
+            var event = new Envelope("job", "fire", 101, new TimerFired(saved.getAwaitedHandleId(), 101));
+            var other = writer.equals("v1") ? "v2" : "v1";
+            assertInstanceOf(Rejected.class, ManagedTransition.apply(source, other, saved, event));
+            assertEquals(42, applied(ManagedTransition.apply(source, writer, saved, event)).state()
+                    .getTerminalResult().getLongValue());
         }
     }
 

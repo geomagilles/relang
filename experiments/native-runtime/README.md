@@ -70,6 +70,38 @@ After successful completion, `next` can still deliver a surviving command. A lat
 updates operation evidence while the result stays fixed. A failed result blocks new sends. Only use trusted libraries and local stores. This host provides no external
 I/O, automatic retries or exactly-once delivery guarantee for real effects.
 
+### Deliver a timer
+
+For `await timer(1m)`, the committed response lists an operation ID and an absolute UTC deadline
+in `timers`. The external scheduler can rebuild its schedule from `describe` after restart.
+The separate `firedTimers` list shows the deadline and firing time in resolution order.
+Skip entries with `queued` set. Loading the execution and calling `next` with no queued event
+leave a timer wait suspended even when overdue.
+
+Run the [clock example](../../relang-docs/examples/time/step-clock.re) with the
+shell helper above. At each prompt paste the new timer ID from `describe`.
+
+```bash
+store=$(mktemp -d)
+JAVA_TOOL_OPTIONS=-Drelang.nowMillis=1000 reference_runner start ../../relang-docs/examples/time/step-clock.re "$library"
+reference_runner describe
+read -r operation_id
+reference_runner fire "$operation_id" 62000 63000
+reference_runner next
+reference_runner describe
+read -r operation_id
+reference_runner fire "$operation_id" 64000 64000
+reference_runner next
+```
+
+`fire` journals one `TimerFired` observation. The final argument defaults to the current UTC
+millisecond. `next` consumes the oldest queued input. Here the first `await` returns the
+timestamp at 62000 and `now()` reads 63000 in the resumed step. The second timer has
+a deadline in the past. Its separate firing lets the program finish with `true`.
+Duplicate observations for the same
+operation and firing time preserve the original event. Early, conflicting and unknown firings
+fail. Canceling the execution withdraws its outstanding registrations.
+
 ## Resume across runtime upgrades
 
 [WorkflowRunner](WorkflowRunner.java) runs several native libraries in one Java 25 process. Each library

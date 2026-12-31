@@ -71,6 +71,18 @@ class Command:
 
 
 @dataclass(frozen=True)
+class Timer:
+    operation_id: str
+    deadline_millis: int
+
+
+@dataclass(frozen=True)
+class TimerFired:
+    operation_id: str
+    fired_at: int
+
+
+@dataclass(frozen=True)
 class Settlement:
     operation_id: str
     value: object
@@ -97,6 +109,9 @@ class Response:
     event_refused: Optional[str] = None
     invalid_reply: Optional[str] = None
     join_resolution_time: Optional[int] = None
+    timers: tuple[Timer, ...] = ()
+    withdrawn_timer_ids: tuple[str, ...] = ()
+    settled_timer: Optional[TimerFired] = None
 
     @property
     def done(self) -> bool:
@@ -182,17 +197,29 @@ def _response(wire: bytes, profile: IntegerProfile, execution_id: str, validatin
         if len({s.operation_id for s in settlements}) != len(settlements):
             raise ValueError("Duplicate settlement")
         fields.discard("settled_actions")
+        if fields == {"terminal_panic", "settled_timer"} and not settlements:
+            event = message.settled_timer
+            if not event.HasField("fired_at"):
+                raise ValueError("Missing timer firing time")
+            return Response(wire, execution_id, "panic", panic=_panic(message.terminal_panic, execution_id),
+                            settled_timer=TimerFired(values._text(event.operation_id, name=True), event.fired_at))
         if fields == {"terminal_panic"} or (settlements and fields == {"terminal_panic", "join_resolution_time"}):
             time = message.join_resolution_time if message.HasField("join_resolution_time") else None
             return Response(wire, execution_id, "panic", panic=_panic(message.terminal_panic, execution_id),
                             settled_actions=settlements, join_resolution_time=time)
-        if fields not in ({"state"}, {"state", "commands"}):
+        if "state" not in fields or fields - {"state", "commands", "timers", "withdrawn_timer_ids"}:
             raise ValueError("Missing or conflicting response alternatives")
         state = message.state
         position = state.WhichOneof("position")
         if (not position or state.execution_id != execution_id or not state.module_id
                 or not state.HasField("created_at") or state.integer_profile != profile._proto()):
             raise ValueError("Missing or mismatched state, identity or profile")
+        timers = tuple(Timer(values._text(t.operation_id, name=True), t.deadline_millis) for t in message.timers)
+        withdrawn = tuple(values._text(op, name=True) for op in message.withdrawn_timer_ids)
+        if len({t.operation_id for t in timers}.union(withdrawn)) != len(timers) + len(withdrawn):
+            raise ValueError("Duplicate timer command")
+        if timers and position != "checkpoint":
+            raise ValueError("Unexpected timer registration")
         if position == "panic" and (message.commands or state.blockers):
             raise ValueError("Panic cannot dispatch work or remain blocked")
         commands = tuple(Command._from_dispatch(c, decoded(c.argument)) for c in message.commands)
@@ -200,6 +227,8 @@ def _response(wire: bytes, profile: IntegerProfile, execution_id: str, validatin
         return Response(
             state=state.SerializeToString(deterministic=True),
             commands=commands,
+            timers=timers,
+            withdrawn_timer_ids=withdrawn,
             execution_id=state.execution_id,
             module_id=state.module_id,
             created_at=state.created_at,
@@ -318,6 +347,14 @@ class Module:
         request = _event(state, now_millis, self._profile, control)
         request.completion.operation_id = values._text(operation_id, name=True)
         request.completion.value.ParseFromString(values._encode(value, _STEP_VALUE_DEPTH))
+        return self._send(request)
+
+    def fire_timer(self, state: bytes, operation_id: str, fired_at: int, *, now_millis: int,
+                   control: Optional[Control] = None) -> Response:
+        """Deliver a single observed firing at the supplied event emission time."""
+        request = _event(state, now_millis, self._profile, control)
+        request.timer_fired.operation_id = values._text(operation_id, name=True)
+        request.timer_fired.fired_at = values._int64(fired_at)
         return self._send(request)
 
     def resume(self, state: bytes, *, now_millis: int = 0, control: Optional[Control] = None) -> Response:

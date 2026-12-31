@@ -34,6 +34,7 @@ public final class RunnerFixtures {
         var root = Path.of(args[0]).resolve("../../examples/bindings").normalize();
         var payments = ModuleBundle.load(root, root.resolve("checkout.relang"), java.util.Map.of());
         Files.write(out.resolve("payments.rbc"), StepProgram.compileModule(payments, "checkout.process"));
+        Files.write(out.resolve("timer.rbc"), StepProgram.compile("await timer(1ms);"));
         var panic = StepProgram.compile("let n = 0; 1 / n;");
         Files.write(out.resolve("panic.rbc"), panic);
         Files.write(out.resolve("record-cast.rbc"), StepProgram.compile(

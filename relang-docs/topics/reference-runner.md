@@ -66,6 +66,18 @@ Selecting another operation cannot bypass that queue. With no eligible local
 reply, plain `next` can leave the response unchanged. `resume` alone supplies no
 missing reply.
 
+## Scheduling a timer
+
+For a [timer wait](reference-step.md#delivering-a-timer), use `describe`
+to find the operation ID and absolute deadline in `timers`. Inspect `firedTimers` for the deadline, firing time and resolution order of each delivered timer. Rebuild the
+schedule on restart, skipping registrations marked `queued`.
+
+Use `fire OPERATION_ID FIRED_AT NOW_MILLIS` to queue a firing under the
+original ID. Both times are UTC milliseconds. Omitting `NOW_MILLIS` uses
+the current clock for the event. Run `next` to deliver the oldest queued
+input. Queue order determines delivery even for equal times. An overdue
+timer stays pending if no firing has been queued.
+
 ## Blockers and cancellation
 
 A Java host using `WorkflowRunner.create` can install initial host blockers.

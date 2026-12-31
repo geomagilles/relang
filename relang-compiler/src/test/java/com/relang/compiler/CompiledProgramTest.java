@@ -2,6 +2,7 @@ package com.relang.compiler;
 
 import com.google.gson.JsonParser;
 import com.relang.conformance.CliEvents;
+import com.relang.conformance.TimerScenario;
 import com.relang.nodes.ResumableState;
 import com.relang.proto.ResumableStateProtos.ResumableStateProto;
 import org.junit.jupiter.api.*;
@@ -13,6 +14,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -235,6 +237,12 @@ public class CompiledProgramTest {
         assertEquals(2, end.get("revision").getAsLong());
         assertEquals(start.get("executionId").getAsString(), end.get("executionId").getAsString());
         assertEquals(timer.get("operationId").getAsString(), end.get("operationId").getAsString());
+    }
+
+    @Test
+    void preservesTimerObservationsAcrossProcesses(@TempDir Path work) throws Exception {
+        var binary = compileProgram(TimerScenario.source(work), "timers");
+        TimerScenario.check(List.of(binary.toString()), work);
     }
 
     @ParameterizedTest

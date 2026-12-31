@@ -14,6 +14,7 @@ import com.relang.proto.StepProtos.Completion;
 import com.relang.proto.StepProtos.Dispatch;
 import com.relang.proto.StepProtos.ResourceDiagnostic;
 import com.relang.proto.StepProtos.StepOperation;
+import com.relang.proto.StepProtos.StepTimer;
 import com.relang.proto.StepProtos.StepRequest;
 import com.relang.proto.StepProtos.StepResponse;
 import com.relang.proto.StepProtos.StepState;
@@ -397,6 +398,10 @@ final class WorkflowStore {
         commitProbe.accept("after-manifest-commit");
     }
 
+    static String operationId(QueuedReply event) {
+        return event.hasTimerFired() ? event.getTimerFired().getOperationId() : event.getCompletion().getOperationId();
+    }
+
     /** Project the host journal into the closed 007/010 schema. Reads rebuild the
      * projection without creating files. Only the original dispatch, delivery
      * history and host receipt times need to survive separately from StepState. */
@@ -487,7 +492,7 @@ final class WorkflowStore {
             var result = new JsonObject();
             result.addProperty("id", "ResourceLimit/" + index);
             result.addProperty("reason", "ResourceLimit");
-            result.addProperty("operationId", reply != null && reply.hasCompletion() ? reply.getCompletion().getOperationId() : null);
+            result.addProperty("operationId", reply != null && (reply.hasCompletion() || reply.hasTimerFired()) ? operationId(reply) : null);
             result.addProperty("deliveryId", reply == null ? null : reply.getEventId());
             result.add("diagnostic", detail);
             result.add("policy", null);
@@ -571,10 +576,10 @@ final class WorkflowStore {
             check(through >= 0 && through <= ledger.size());
             var input = new JsonObject();
             input.addProperty("ordinal", Integer.toString(index));
-            input.addProperty("kind", event.hasCompletion() ? "reply" : event.hasTick() ? "tick" : "resume");
+            input.addProperty("kind", event.hasCompletion() ? "reply" : event.hasTick() ? "tick" : event.hasTimerFired() ? "timer" : "resume");
             input.addProperty("acceptedAt", Long.toString(event.getAcceptedAt()));
             input.addProperty("ledgerThrough", Integer.toString(through));
-            input.addProperty("operationId", event.hasCompletion() ? event.getCompletion().getOperationId() : null);
+            input.addProperty("operationId", event.hasCompletion() || event.hasTimerFired() ? operationId(event) : null);
             input.addProperty("deliveryId", event.getEventId());
             input.addProperty("eventId", event.getEventId());
             input.addProperty("emittedAt", Long.toString(event.getNowMillis()));
@@ -582,7 +587,8 @@ final class WorkflowStore {
                 for (String field : input.keySet()) check(input.get(field).equals(original.get(field)));
                 check(consumed || original.get("state").getAsString().equals("pending"));
             }
-            var body = blob(event.hasCompletion() ? event.getCompletion().toByteArray() : new byte[0]);
+            var body = blob(event.hasCompletion() ? event.getCompletion().toByteArray()
+                    : event.hasTimerFired() ? event.getTimerFired().toByteArray() : new byte[0]);
             input.add("body", body);
             input.addProperty("state", rejected ? "rejected" : consumed ? "consumed" : "pending");
             input.addProperty("rejection", rejected ? event.getRejection() : null);
@@ -706,6 +712,40 @@ final class WorkflowStore {
             if (operation.getCancellationRequested()) ledgerEntry(id, "cancel", operation.getCancellationReason().getBytes(UTF_8));
         }
 
+        private void timers(Journal journal, StepResponse response) throws IOException {
+            var state = response.getState();
+            check(!response.hasSettledTimer() && response.getTimersList().equals(state.getTimersList().stream()
+                    .filter(WorkflowRunner::live).map(StepTimer::getCommand).toList()));
+            var registrations = new java.util.HashMap<String, StepTimer>();
+            for (var timer : state.getTimersList()) {
+                check(registrations.put(timer.getCommand().getOperationId(), timer) == null);
+            }
+            var withdrawals = new java.util.HashSet<String>();
+            for (var id : response.getWithdrawnTimerIdsList()) {
+                check(withdrawals.add(id) && registrations.containsKey(id) && registrations.get(id).getWithdrawn());
+            }
+            long order = 0;
+            for (var event : java.util.stream.Stream.concat(journal.getConsumedList().stream(),
+                    journal.getInboxList().stream()).filter(QueuedReply::hasTimerFired).toList()) {
+                var fired = event.getTimerFired();
+                var timer = registrations.remove(fired.getOperationId());
+                check(timer != null && !event.hasCompletion() && !event.hasTick() && !event.getLocal()
+                        && event.getSettlementsCount() == 0 && !event.hasRetained()
+                        && event.getEventId().equals("timer/" + event.getOrdinal())
+                        && fired.getUnknownFields().asMap().isEmpty() && fired.hasFiredAt()
+                        && event.getAcceptedAt() == fired.getFiredAt()
+                        && fired.getFiredAt() >= timer.getCommand().getDeadlineMillis());
+                if (event.getOrdinal() < journal.getConsumedCount() && event.getRejection().isEmpty()) {
+                    check(timer.hasFiredAt() && timer.getFiredAt() == fired.getFiredAt()
+                            && timer.getResolutionOrder() > order);
+                    order = timer.getResolutionOrder();
+                } else {
+                    check(!timer.hasFiredAt());
+                }
+            }
+            check(registrations.values().stream().noneMatch(StepTimer::hasFiredAt));
+        }
+
         private void deliveries(Journal journal, StepState state) throws IOException {
             var operations = new java.util.HashMap<String, StepOperation>();
             for (var op : state.getOperationsList()) check(operations.put(op.getCommand().getOperationId(), op) == null);
@@ -766,7 +806,8 @@ final class WorkflowStore {
 
         JsonObject build(String id, Saved saved) throws IOException {
             var journal = saved.journal();
-            var state = StepResponse.parseFrom(saved.response()).getState();
+            var response = StepResponse.parseFrom(saved.response());
+            var state = response.getState();
             var startBytes = journal.getStartFrame().toByteArray();
             check(startBytes.length >= 8);
             var start = StepRequest.parseFrom(Arrays.copyOfRange(startBytes, 8, startBytes.length));
@@ -783,6 +824,7 @@ final class WorkflowStore {
             for (var event : journal.getConsumedList()) input(event, true);
             for (var event : journal.getInboxList()) input(event, false);
             check(inputs.size() >= prior("inputs").size());
+            timers(journal, response);
             deliveries(journal, state);
             var blockers = blockers(journal, state, false);
             var lifecycle = switch (state.getPositionCase()) {

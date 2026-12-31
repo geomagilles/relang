@@ -20,6 +20,33 @@ reply to command 0. Reading the selected handle with `await` returns
 
 <code-block lang="text" src="../examples/awaitables/step-selection.re"/>
 
+## Delivering a timer
+
+For the [clock example](reference-time.md#reading-the-clock-after-a-restart),
+the first response registers one timer due at 61000. The following steps
+use UTC milliseconds.
+
+1. Save the new state and the registration in `StepResponse.timers`
+   together. Schedule the timer by `operation_id` and `deadline_millis`
+   after commit. Even a timer due immediately needs its own event.
+2. Suppose the scheduler observes the firing at 62000 and emits the
+   event at 63000. Send the latest state with `timer_fired.operation_id`,
+   `timer_fired.fired_at = 62000` and `now_millis = 63000`. Set `fired_at`
+   explicitly even for a firing at the epoch.
+3. Commit the result and the new timer due at 1000. The host can deliver
+   that overdue timer immediately after commit. The example uses 64000
+   for both the firing and event times.
+
+A `Resume` or `Tick` cannot fire a timer. The host must submit one
+`TimerFired` per registration. A repeated firing with the original ID and
+firing time leaves the state unchanged. An early firing, a conflicting
+time, an unknown ID or a withdrawn timer causes rejection. Keep the
+last accepted state.
+
+Apply `withdrawn_timer_ids` to the scheduler when committing a response.
+Cancellation and closure can release timers. Persist the
+[timer history](reference-state-format.md#step-protocol) across restarts.
+
 ## Payment commands
 
 A [linked payment action](reference-operations.md#typed-payment-actions)
@@ -213,6 +240,6 @@ values after the reply.
 ## Choosing a host
 
 The step interface supports linked payments and joins and races of dispatches.
-For timers, generic `request` calls and signals, use a [worker](reference-operations.md). To try individual replies locally, use the [reference runner](reference-runner.md).
+Both step and worker hosts support timers. For generic `request` calls and signals, use a [worker](reference-operations.md). To try individual replies locally, use the [reference runner](reference-runner.md).
 To supply events yourself, see [the CLI protocol](reference-cli.md#one-event-per-process),
 [native embedding](reference-native-builds.md) or [Python](reference-python.md).

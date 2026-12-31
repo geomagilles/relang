@@ -13,6 +13,7 @@ import com.relang.nodes.ReLangRecord;
 import com.relang.proto.StepProtos.Continue;
 import com.relang.proto.StepProtos.Dispatch;
 import com.relang.proto.StepProtos.StepState;
+import com.relang.proto.StepProtos.TimerFired;
 import com.relang.proto.ResumableStateProtos.LocalValue;
 import com.relang.proto.StepProtos.Completion;
 import com.relang.proto.StepProtos.StepRequest;
@@ -195,6 +196,7 @@ class DocumentationTest {
             start.addAllArguments(ModuleLaunch.arguments(launch[1]).stream().map(StateValueCodec::toProto).toList());
         }
         var commands = new ArrayList<Dispatch>();
+        var timerIds = new ArrayList<String>();
         StepState state = null;
         var lines = source.lines().dropWhile(line -> !line.startsWith("// Event: ")).toList();
         assertFalse(lines.isEmpty(), "Missing event trace");
@@ -205,6 +207,11 @@ class DocumentationTest {
             request.setNowMillis(Long.parseLong(event[0]));
             if (state == null) {
                 assertEquals("start", event[1]);
+            } else if (event[1].startsWith("fire=")) {
+                var firing = event[1].substring("fire=".length()).split("@", 2);
+                request.setTimerFired(TimerFired.newBuilder()
+                        .setOperationId(timerIds.get(Integer.parseInt(firing[0])))
+                        .setFiredAt(Long.parseLong(firing[1])));
             } else if (event[1].equals("resume")) {
                 request.setResume(Continue.getDefaultInstance());
             } else if (event[1].equals("cancel")) {
@@ -222,6 +229,11 @@ class DocumentationTest {
                 commands.add(command);
                 trace.add(command.getAction() + "(" + StateValueCodec.fromProto(command.getArgument(), null) + ")");
             }
+            for (var timer : response.getTimersList()) {
+                assertFalse(timerIds.contains(timer.getOperationId()), "Repeated timer registration");
+                timerIds.add(timer.getOperationId());
+                trace.add("timer(" + timer.getDeadlineMillis() + ")");
+            }
             if (state.hasResult()) trace.add("result=" + StateValueCodec.fromProto(state.getResult(), null));
             else if (state.hasCanceled()) trace.add("canceled");
             else {
@@ -236,7 +248,8 @@ class DocumentationTest {
                     trace.add("wait=" + kind + "(" + String.join(",", join.get().getChildrenList().stream()
                             .map(id -> commandIndex(commands, id)).toList()) + ")");
                 } else {
-                    trace.add("wait=" + commandIndex(commands, awaited));
+                    int timer = timerIds.indexOf(awaited);
+                    trace.add("wait=" + (timer >= 0 ? "timer" + timer : commandIndex(commands, awaited)));
                 }
             }
             assertEquals(event[2], String.join(" ", trace), line);

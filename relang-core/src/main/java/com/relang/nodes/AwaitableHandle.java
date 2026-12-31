@@ -63,7 +63,7 @@ public class AwaitableHandle implements TruffleObject, Serializable {
         return canceledFailure(owner.executionId(), id, time, actionType(), actionName(), cancellationReason);
     }
 
-    static ReLangFailure canceledFailure(String execution, String id, long time, String type, Object name, String reason) {
+    public static ReLangFailure canceledFailure(String execution, String id, long time, String type, Object name, String reason) {
         return ReLangFailure.create("ActionCanceled", execution, id, time, Map.of(
                 "actionType", type, "actionName", name, "canceledAt", new ReLangTimestamp(time),
                 "reason", new ReLangRecord("CancellationReason", Map.of("code", reason))));

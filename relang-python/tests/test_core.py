@@ -304,6 +304,23 @@ class ValuesTest(unittest.TestCase):
 
 
 class ModuleTest(unittest.TestCase):
+    def test_timer_commands_are_disjoint(self):
+        profile = core.IntegerProfile()
+        response = step.StepResponse()
+        response.state.module_id = "build"
+        response.state.execution_id = "job"
+        response.state.created_at = -10
+        response.state.integer_profile.CopyFrom(profile._proto())
+        response.state.checkpoint.awaited_handle_id = "op"
+        response.timers.add(operation_id="op", deadline_millis=0)
+        response.withdrawn_timer_ids.append("old")
+        parsed = core._response(core._frame(response), profile, "job")
+        self.assertEqual((core.Timer("op", 0),), parsed.timers)
+        self.assertEqual(("old",), parsed.withdrawn_timer_ids)
+        response.withdrawn_timer_ids.append("op")
+        with self.assertRaises(core.LibraryError):
+            core._response(core._frame(response), profile, "job")
+
     def test_payment_command_requires_complete_captured_policy(self):
         profile = core.IntegerProfile()
         order = values.Record("payments.Order", {"id": "o1", "total": 5})
@@ -639,6 +656,17 @@ class NativeModuleTest(unittest.TestCase):
     def setUp(self):
         self.directory = Path(os.environ["RELANG_FIXTURES"])
         self.artifact = (self.directory / "queued.rbc").read_bytes()
+
+    def test_timer_after_reopen(self):
+        artifact = (self.directory / "timer.rbc").read_bytes()
+        with core.Module(artifact) as module:
+            waiting = module.start("job", now_millis=-1)
+            timer, = waiting.timers
+            self.assertEqual(timer.deadline_millis, 0)
+        with core.Module(artifact) as module:
+            self.assertEqual(waiting.state, module.resume(waiting.state, now_millis=100).state)
+            done = module.fire_timer(waiting.state, timer.operation_id, 0, now_millis=100)
+            self.assertEqual(values.Timestamp(0), done.result)
 
     def test_linked_payment_outcomes_after_reopen(self):
         artifact = (self.directory / "payments.rbc").read_bytes()

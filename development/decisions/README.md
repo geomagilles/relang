@@ -44,6 +44,7 @@ The [RFC 013 declaration amendment](013-transfer-contract.md#declaration-metadat
 - [RFC 019 — Restore positional list collection](019-positional-await.md) (accepted for 036)
 
 - [RFC 020 — Pin linked payment actions](020-payment-actions.md) (accepted for 037)
+- [RFC 021 — Persist explicit step timers](021-step-timers.md) (accepted for 040)
 
 Draft new RFCs and proposed amendments to contracts 08 and 10 here as numbered decisions.
 Link the affected contract and revision, the implementation increment and the

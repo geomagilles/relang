@@ -2094,12 +2094,12 @@ class StepProgramTest {
 
     @Test
     void rejectsManagedOperationsWithoutAStepEvent() {
-        assertThrows(IllegalArgumentException.class, () -> StepProgram.compile("await timer(1s);"));
+        assertThrows(IllegalArgumentException.class, () -> StepProgram.compile("await request(\"a\", 1, 1, 1s);"));
     }
 
     @Test
     void rejectsManagedOperationsInsideLoops() {
-        for (var operation : List.of("timer(1s)", "request(\"a\", 1, 1, 1s)")) {
+        for (var operation : List.of("request(\"a\", 1, 1, 1s)")) {
             for (var loop : List.of("for i in 0..3 { %s }", "while (true) { %s }",
                     "for i in 0..3 { for j in 0..3 { if (j == 1) { %s } } }")) {
                 var source = loop.formatted("let x = await " + operation + ";") + "; 1;";

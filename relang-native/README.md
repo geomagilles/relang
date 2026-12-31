@@ -47,6 +47,12 @@ losing reply too. Another pending join can still need that command.
 A direct step join allows up to 48 flat scalar operands. Each enclosing
 product pair reduces the depth available for a structured reply by two.
 
+For a [timer](../relang-docs/topics/reference-step.md#delivering-a-timer),
+commit `timers` and `withdrawn_timer_ids` with the state. Deliver one
+`timer_fired` event at a time, keeping `fired_at` separate from the event
+clock in `now_millis`. Preserve `settled_timer` alongside a terminal panic
+if the firing settled before the panic.
+
 ## Shared library
 
 To embed the [event-driven core](../relang-core/README.md#event-driven-execution) in a runner, set

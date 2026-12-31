@@ -90,6 +90,12 @@ public final class ReferenceRunner {
                     if (args.length != 3) throw usage();
                     yield host.read(id).response();
                 }
+                case "fire" -> {
+                    if (args.length != 5 && args.length != 6) throw usage();
+                    host.enqueueTimer(id, args[3], Long.parseLong(args[4]),
+                            args.length == 6 ? Long.parseLong(args[5]) : now);
+                    yield host.read(id).response();
+                }
                 case "next" -> {
                     if (args.length > 4) throw usage();
                     yield next(host, id, args.length == 4 ? args[3] : null, now);
@@ -108,7 +114,7 @@ public final class ReferenceRunner {
     }
 
     private static IllegalArgumentException usage() {
-        return new IllegalArgumentException("ReferenceRunner STORE ID (start|create SOURCE LIBRARY [ROOT ENTRY ARGS_JSON] | describe | status | next [OPERATION_ID] | resume | cancel)");
+        return new IllegalArgumentException("ReferenceRunner STORE ID (start|create SOURCE LIBRARY [ROOT ENTRY ARGS_JSON] | describe | status | fire OPERATION_ID FIRED_AT_MILLIS [EMITTED_AT_MILLIS] | next [OPERATION_ID] | resume | cancel)");
     }
 
     public static void main(String[] args) throws Throwable {

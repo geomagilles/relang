@@ -198,6 +198,32 @@ public class ResumableState implements Serializable {
         }
     }
 
+    private void validateTimer(AwaitableHandle handle) {
+        var op = handle.operation();
+        require(op.name().isEmpty() && op.maxAttempts() == 0 && op.timeoutMillis() == null
+                && op.attempts().isEmpty(), "Unexpected timer policy");
+        var matches = switch (op.argument()) {
+            case ReLangTimestamp instant -> op.deadline() == instant.toEpochMillis();
+            case ReLangDuration delay -> {
+                try {
+                    yield op.deadline() == Math.addExact(handle.getCreatedAt(), delay.toMillis());
+                } catch (ArithmeticException overflow) {
+                    yield false;
+                }
+            }
+            case null, default -> false;
+        };
+        require(matches, "Invalid timer deadline");
+        if (handle.isResolved()) {
+            require(handle.getResult() instanceof ReLangTimestamp fired
+                    && fired.toEpochMillis() == handle.resolvedAt()
+                    && handle.resolvedAt() >= op.deadline(), "Invalid timer firing");
+        } else if (handle.isFailed()) {
+            require(AwaitableHandle.canceledFailure(awaitableTable.executionId(), handle.getId(), handle.resolvedAt(),
+                    "timer", ReLangNone.SINGLETON, "requested").equals(handle.getResult()), "Invalid timer cancellation");
+        }
+    }
+
     public void validate() {
         validate(false);
     }
@@ -250,6 +276,7 @@ public class ResumableState implements Serializable {
             }
             validateValue(handle.getResult(), graph);
             validateValue(op.argument(), graph);
+            if (op.kind() == Operation.Kind.TIMER) validateTimer(handle);
             require(!handle.getId().isBlank() && handle.sequence() > 0 && orders.add(handle.sequence()), "Invalid handle identity");
             require(handle.observations() >= 0 && (!handle.isPending() || handle.observations() == 0), "Invalid read count");
             require(handle.isPending() ? handle.resolutionOrder() == 0 : handle.resolutionOrder() > 0, "Invalid resolution order");

@@ -10,6 +10,28 @@ All reads of `now()` within one transition observe the same event time.
 The reply starts a new transition at 250 milliseconds. The saved value of
 `started` still represents the first event at 100 milliseconds.
 
+## Reading the clock after a restart
+
+A timer involves three UTC readings. The **deadline** is the earliest
+eligible instant. The **firing time** is the scheduler's observation.
+The **event time** is the clock supplied to the resumed code. All three
+use signed milliseconds from the Unix epoch.
+
+<code-block lang="text" src="../examples/time/step-clock.re"/>
+
+The [step host](reference-step.md#delivering-a-timer) runs these events.
+
+| Event time | What changes |
+| --- | --- |
+| 1000 | `saved` captures 1000. A one-minute timer registers a deadline of 61000. |
+| 63000 | The scheduler reports a firing at 62000. The first wait returns that timestamp and `resumed` captures 63000. The new timer uses the saved instant of 1000, already in the past. |
+| 64000 | The scheduler fires the second timer at 64000. The final comparison returns `true`. |
+
+Reading `first` again returns its original firing time without another
+registration. The second timer stays pending until the host commits its
+registration and supplies a separate event. Restoring the program between
+events preserves the earlier values of `saved` and `resumed`.
+
 ## Computing a deadline
 
 `now(): Timestamp` reads the transition clock. Adding a duration to a

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### 2026-12-31 — UTC reads and absolute timers
+
+[040](versions/040-durable-clock/verification.md) adds explicit timer events to raw steps, the reference runner
+and Python. A timer keeps its absolute UTC deadline after restart.
+A delayed firing returns its observation time. The next clock read uses
+the event emission time. Loading saved state never fires a timer.
+
 ### 2026-12-31 — Typed actions and captured delivery policy
 
 [037](versions/037-action-bindings/verification.md) links payment calls to typed orders, receipts and declines.

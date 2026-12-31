@@ -3,7 +3,6 @@ package com.relang.bytecode;
 import com.relang.nodes.AwaitableHandle;
 import com.relang.nodes.FrameState;
 import com.relang.nodes.ReLangRecord;
-import com.relang.nodes.ReLangTimestamp;
 import com.relang.nodes.SuspendedResult;
 import com.relang.parser.ReLangType;
 import com.relang.parser.ReLangTypeChecker;
@@ -34,7 +33,7 @@ class BytecodeBackendTest {
             var table = state.getAwaitableTable();
             assertEquals(1, table.getAll().size());
             var timer = table.get(state.getAwaitedHandleId());
-            timer.resolve(new ReLangTimestamp(timer.getCreatedAt() + 1));
+            assertTrue(table.fireTimerAt(timer.getId(), timer.operation().deadline()));
             try (var context = context()) {
                 context.getPolyglotBindings().putMember("resumeState", restored);
                 assertTrue(context.eval("relang", code).asBoolean());
@@ -107,7 +106,7 @@ class BytecodeBackendTest {
             var table = state.getAwaitableTable();
             assertEquals(4, table.getAll().size());
             var timer = table.get(state.getAwaitedHandleId());
-            timer.resolve(new ReLangTimestamp(timer.getCreatedAt() + 1));
+            assertTrue(table.fireTimerAt(timer.getId(), timer.operation().deadline()));
             try (var context = context()) {
                 context.getPolyglotBindings().putMember("resumeState", restored);
                 assertTrue(context.eval("relang", code).asBoolean());

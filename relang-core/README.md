@@ -258,9 +258,10 @@ still update the operation ledger.
 | Resume, Cancel, SetBlockers | One JVM adapter event with prior StepState. The RLS3 host commits cancellation and blockers separately. | Resume, cancel, suspend and revalidatePolicy calls. ResourceLimit remains sticky. |
 | Completion | Operation ID and value with StepRequest.now_millis. Journal.inbox saves each reply's clock and order. | Local resolution only. |
 | Confirmed, Invalidated, Withdrawn | Unsupported. The journal tracks publication, writer and revision outside the guest state. | OperationProto records attempts and evidence. Withdrawn removes the last unsent attempt and can enable a continuation. |
-| TimerFired, SignalAccepted, SignalMatched | Unsupported. | Saved deadline, FIFO signal IDs and consumed_by. Acceptance and matching are separate events. |
+| TimerFired | StepRequest.timer_fired supplies the operation ID and observed firing time. | The host supplies the saved timer ID and observed firing time. |
+| SignalAccepted, SignalMatched | Unsupported. | FIFO signal IDs and consumed_by. Acceptance and matching are separate events. |
 | Dispatch | StepResponse.commands contains new work. StepState.operations retains history. The external host owns policy. | Requests carry the saved binding, deadline and attempt budget. |
-| Registration, release and cancellation | Cancellation flags in the operation table. No timer or receive support. | Ordered handle changes identify new registrations and withdrawals. |
+| Registration, release and cancellation | StepResponse.timers and withdrawn_timer_ids update the schedule. StepState.timers retains history. Receives require the worker. | Ordered handle changes identify new registrations and withdrawals. |
 
 Use `h.cancel()` or `tasks.cancel()` to request cancellation of each distinct
 pending primitive. The effective reason survives recovery. A local timer or
@@ -329,7 +330,7 @@ recover an omitted event timestamp or verify every guest clock read.
 
 | Boundary | Current representation and limit |
 | --- | --- |
-| Step | StepState.created_at holds creation time. The request has one clock. The reference Journal reuses the accepted reply clock for retry and correctNext. It lacks a distinct first-emission timestamp, general source IDs and per-command keys. |
+| Step | StepState.created_at holds creation time. StepRequest.now_millis is the guest clock. TimerFired.fired_at is the observed firing time. The reference journal retains both for queued firings. |
 | Worker | SnapshotHeader holds creation and capture times. OperationProto carries absolute deadlines. The observed firing time is in the timer result or timeout metadata. The worker supplies one fixed emission timestamp to core per event. The sibling inbox retains the original envelope and receipt time. |
 | Recovery | The [managed runner](../relang-runner/README.md) records consumption, command keys and acknowledgments. The reference step journal retains its own format. See the [063 journal amendment](../development/decisions/008-unified-execution.md#managed-journal-amendment-for-063). |
 
@@ -412,9 +413,12 @@ See [ordered products](../development/decisions/012-ordered-products.md).
 
 Keep `StepState` separate from [version 7 worker snapshots](#durable-execution). A step resumes
 against the original module digest. The worker checks the source, compiler build, backend and host
-bindings. The two formats cannot be exchanged. Use the worker for `timer`, `request`, signal
+bindings. The two formats cannot be exchanged. Use the worker for `request`, signal
 reception and other managed operations. The step compiler accepts joins
-and races on dispatch handles, including mixed graphs.
+and races on dispatch and timer handles, including mixed graphs.
+For [timers](../relang-docs/topics/reference-step.md#delivering-a-timer),
+commit registrations with the checkpoint and schedule the absolute UTC
+deadline once. A tick cannot fire a timer, even after its deadline.
 [RFC 019](../development/decisions/019-positional-await.md) stores
 the list of original handles and its cursor across suspensions. Restoring
 the frame checks the observed prefix and current operation ID.
@@ -428,7 +432,7 @@ it resolves in the same transition share one order.
 The step compiler rejects known joins deeper than 47 product pairs
 (48 flat scalar operands). Dynamic joins reserve space before the current
 batch is published. Structured replies must fit the remaining depth.
-After startup, send one completion, resume, tick or fenced no-effect verdict per request. The host manages cancellation and blockers outside the framed step.
+After startup, send one completion, timer firing, resume, tick or fenced no-effect verdict per request. The host manages cancellation and blockers outside the framed step.
 Boolean `and` and `or` on action results remain available.
 
 ```java

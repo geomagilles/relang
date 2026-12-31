@@ -45,6 +45,8 @@ import com.relang.proto.StepProtos.StepJoin;
 import com.relang.proto.StepProtos.StepRequest;
 import com.relang.proto.StepProtos.StepResponse;
 import com.relang.proto.StepProtos.StepState;
+import com.relang.proto.StepProtos.StepTimer;
+import com.relang.proto.StepProtos.TimerFired;
 
 import java.io.IOException;
 import java.security.MessageDigest;
@@ -268,14 +270,14 @@ public final class StepProgram {
         var closed = isClosed(previous);
         if (request.hasCancel() && !closed) {
             requestCancellation(next);
-            return response(next.clearBlockers().setCanceled(Continue.getDefaultInstance()), List.of());
+            return response(previous, next.clearBlockers().setCanceled(Continue.getDefaultInstance()), List.of());
         }
         if (request.hasSetBlockers() && !closed) {
             var blockers = request.getSetBlockers().getBlockersList();
             if (previous.getBlockersList().contains("ResourceLimit") && !blockers.contains("ResourceLimit")) {
                 throw new StepException(INVALID_REQUEST, "ResourceLimit requires a compatible profile migration");
             }
-            return response(next.clearBlockers().addAllBlockers(blockers), List.of());
+            return response(previous, next.clearBlockers().addAllBlockers(blockers), List.of());
         }
         var settlements = settle(request, next, canceled, position.origins());
         for (var operation : next.getOperationsList()) {
@@ -285,25 +287,28 @@ public final class StepProgram {
                 throw new StepException(INVALID_REQUEST, "Conflicting withdrawal proof");
             }
         }
-        if (previous.getBlockersCount() != 0 && !settlements.isEmpty()) {
+        boolean firing = request.hasTimerFired() && StepTimers.due(previous, request.getTimerFired());
+        boolean resolving = firing || !settlements.isEmpty();
+        if (previous.getBlockersCount() != 0 && resolving) {
             throw new StepException(INVALID_REQUEST, "Keep the completion queued while suspended by the host");
         }
         var handles = closed ? null : restored.state().getAwaitableTable();
         if (!closed) {
             var resolutionTime = request.hasTick() ? request.getTick().getFiredAt() : request.getNowMillis();
             propagate(previous, next, handles, settlements, resolutionTime);
+            if (firing) fireTimer(next, handles, request.getTimerFired());
             if (request.hasTick()) handles.beginStep(previous.getExecutionId(), request.getNowMillis(), previous.getNextOperation());
             handles.withdrawableDispatches(withdrawable);
         }
         var trigger = switch (request.getEventCase()) {
             case START -> request.getDeferStart() ? Trigger.DEFER : Trigger.START;
             case RESUME -> Trigger.RESUME;
-            case COMPLETION, TICK, NO_EFFECT -> settlements.isEmpty() ? Trigger.DEFER : Trigger.RESOLUTION;
+            case COMPLETION, TICK, NO_EFFECT, TIMER_FIRED -> resolving ? Trigger.RESOLUTION : Trigger.DEFER;
             default -> Trigger.DEFER;
         };
         var awaited = closed ? null : restored.state().getAwaitedHandleId();
         var result = TransitionEngine.advance(handles, awaited, closed, previous.getBlockersCount() != 0, trigger,
-                () -> evaluate(restored, next),
+                () -> evaluate(restored, previous, next),
                 () -> {
                     if (closed) {
                         // Closure fences the checkpoint. Ledger compaction can grow even for a tiny reply.
@@ -311,18 +316,28 @@ public final class StepProgram {
                         return projection.getSerializedSize() + 8L > profile.getSnapshotBytes()
                                 ? StepResponse.newBuilder().setState(previous).build() : projection;
                     }
-                    if (settlements.isEmpty()) return response(next, List.of());
+                    if (!resolving) return response(previous, next, List.of());
                     // Preserve early resolutions and aliases without touching the saved continuation.
                     next.setCheckpoint(snapshot(restored.state(), handles));
-                    return response(next, restored.actions());
+                    return response(previous, next, restored.actions());
                 });
         // Settlements are committed by the host separately. Charge only the checkpoint projection to S.
+        if (firing && result.hasTerminalPanic()) return result.toBuilder().setSettledTimer(request.getTimerFired()).build();
         if (settlements.isEmpty()) return result;
         var response = result.toBuilder().addAllSettledActions(settlements);
         if (result.hasTerminalPanic() && previous.getJoinsCount() != 0) {
             response.setJoinResolutionTime(request.hasTick() ? request.getTick().getFiredAt() : request.getNowMillis());
         }
         return response.build();
+    }
+
+    private static void fireTimer(StepState.Builder next, AwaitableTable handles, TimerFired event) {
+        if (!handles.fireTimerAt(event.getOperationId(), event.getFiredAt())) {
+            throw new StepException(INVALID_REQUEST, "Expected a pending timer");
+        }
+        // Capture the input settlement before guest evaluation, including any decisive joins.
+        StepTimers.capture(next, handles);
+        StepJoins.capture(next, handles);
     }
 
     private static void propagate(StepState previous, StepState.Builder next, AwaitableTable handles,
@@ -346,7 +361,7 @@ public final class StepProgram {
         }
     }
 
-    private StepResponse evaluate(Prepared restored, StepState.Builder next) {
+    private StepResponse evaluate(Prepared restored, StepState previous, StepState.Builder next) {
         var state = restored.state();
         var run = restored.run();
         var handles = state.getAwaitableTable();
@@ -365,13 +380,13 @@ public final class StepProgram {
             // New operations in restored.actions() have never been committed.
             requestCancellation(next);
             next.clearBlockers().setPanic(panic.panic(next.getExecutionId()));
-            return response(next, List.of());
+            return response(previous, next, List.of());
         } catch (StepException | IntegerLimits.Breach | InvalidPolicy e) {
             throw e;
         } catch (RuntimeException e) {
             throw new StepException(PROGRAM_FAILED, describe(e), e);
         }
-        return response(next, restored.actions());
+        return response(previous, next, restored.actions());
     }
 
     private void checkResult(Object result, StepException.Kind kind) {
@@ -514,7 +529,7 @@ public final class StepProgram {
 
     /** Local failure data must agree with the compacted ledger even after the guest drops its handles. */
     private record Origins(String execution, Map<String, StepOperation> operations,
-                           Map<String, StepJoin> joins, Map<String, Integer> joinDepths,
+                           Map<String, StepTimer> timers, Map<String, StepJoin> joins, Map<String, Integer> joinDepths,
                            Map<String, ReLangFailure> identities) {
         void validateLocals(ResumableState state) {
             for (var frame : state.framesInnermostFirst()) frame.getLocals().values().forEach(this::validate);
@@ -533,6 +548,13 @@ public final class StepProgram {
             var join = joins.get(failure.sourceId());
             if (join != null) {
                 StepJoins.validateFailure(join, failure);
+                return;
+            }
+            var timer = timers.get(failure.sourceId());
+            if (timer != null) {
+                if (!timer.hasCanceledAt() || !StepTimers.cancellation(execution, timer).equals(failure)) {
+                    throw new IllegalArgumentException("Unconfirmed timer cancellation");
+                }
                 return;
             }
             var source = operations.get(failure.sourceId());
@@ -555,7 +577,7 @@ public final class StepProgram {
     }
 
     private Origins checkOperations(StepState state, Map<String, Integer> joinDepths) {
-        if (state.getNextOperation() != (long) state.getOperationsCount() + state.getJoinsCount()) {
+        if (state.getNextOperation() != (long) state.getOperationsCount() + state.getTimersCount() + state.getJoinsCount()) {
             throw new IllegalArgumentException("Incomplete operation history");
         }
         var live = state.getCheckpoint().getAwaitablesMap();
@@ -595,11 +617,12 @@ public final class StepProgram {
                 throw new IllegalArgumentException("Invalid operation resolution");
             }
         }
+        var timers = StepTimers.validate(state, operations, orders);
         var joins = StepJoins.validate(state, operations, orders);
         if (state.getResolutionCount() != orders.size()) {
             throw new IllegalArgumentException("Invalid resolution count");
         }
-        var origins = new Origins(state.getExecutionId(), operations, joins, joinDepths, new HashMap<>());
+        var origins = new Origins(state.getExecutionId(), operations, timers, joins, joinDepths, new HashMap<>());
         for (var operation : operations.values()) {
             if (!operation.getReplyDigest().isEmpty()) continue;
             var argument = checkExternalValue(operation.getCommand().getArgument());
@@ -609,6 +632,7 @@ public final class StepProgram {
             origins.validate(argument);
         }
         for (var handle : live.values()) {
+            if (timers.containsKey(handle.getId())) continue;
             var join = joins.get(handle.getId());
             if (join != null) {
                 if (handle.getStatus().equals("FAILED")) {
@@ -697,6 +721,7 @@ public final class StepProgram {
                 // shrink this projection after the host ledger fields are removed on restore.
                 var terminal = state.toBuilder().clearPosition().clearBlockers();
                 requestCancellation(terminal);
+                StepTimers.close(terminal);
                 size = Math.max(size, terminal.build().getSerializedSize() + panicBytes);
             }
         }
@@ -783,11 +808,12 @@ public final class StepProgram {
         }
     }
 
-    private StepResponse response(StepState.Builder next, Actions actions) {
+    private StepResponse response(StepState previous, StepState.Builder next, Actions actions) {
         int existing = next.getOperationsCount();
         next.setNextOperation(actions.handles.nextOperation()).addAllOperations(actions.operations);
         // The continuation may no longer retain a canceled alias. Use the evaluation table,
         // including new dispatches, to commit each withdrawal in guest resolution order.
+        StepTimers.capture(next, actions.handles);
         StepJoins.capture(next, actions.handles);
         for (int i = 0; i < next.getOperationsCount(); i++) {
             var op = next.getOperations(i);
@@ -800,14 +826,16 @@ public final class StepProgram {
             }
         }
         if (TransitionEngine.cancelExternal(false, next.getResult())) requestCancellation(next);
-        return response(next, next.getOperationsList().subList(existing, next.getOperationsCount()));
+        return response(previous, next, next.getOperationsList().subList(existing, next.getOperationsCount()));
     }
 
-    private StepResponse response(StepState.Builder next, List<StepOperation> created) {
+    private StepResponse response(StepState previous, StepState.Builder next, List<StepOperation> created) {
+        if (next.hasPanic() || next.hasCanceled() || next.hasResult()) StepTimers.close(next);
         var state = next.build();
-        checkStateDepth(state, !created.isEmpty());
         // Fail while the host still holds a state that it can submit again.
         var response = StepResponse.newBuilder().setState(state);
+        StepTimers.commands(previous, response);
+        checkStateDepth(state, !created.isEmpty() || response.getTimersCount() != 0);
         for (var operation : created) {
             if (operation.getReplyDigest().isEmpty()) response.addCommands(operation.getCommand());
         }
@@ -1059,7 +1087,8 @@ public final class StepProgram {
     public StepState closePanic(StepState previous, StepResponse terminal) {
         if ((!previous.hasCheckpoint() && !previous.hasStart()) || !terminal.hasTerminalPanic()
                 || terminal.hasJoinResolutionTime() != (previous.getJoinsCount() != 0 && terminal.getSettledActionsCount() != 0)
-                || !terminal.toBuilder().clearTerminalPanic().clearSettledActions().clearJoinResolutionTime().build()
+                || terminal.hasSettledTimer() && terminal.getSettledActionsCount() != 0
+                || !terminal.toBuilder().clearTerminalPanic().clearSettledTimer().clearSettledActions().clearJoinResolutionTime().build()
                         .equals(StepResponse.getDefaultInstance())) {
             throw new StepException(INVALID_REQUEST, "Expected an exclusive terminal panic and a live position");
         }
@@ -1074,7 +1103,15 @@ public final class StepProgram {
             propagate(previous, next, position.continuation().state().getAwaitableTable(),
                     terminal.getSettledActionsList(), terminal.getJoinResolutionTime());
         }
+        if (terminal.hasSettledTimer()) {
+            var event = terminal.getSettledTimer();
+            if (!StepTimers.due(previous, event)) throw new StepException(INVALID_REQUEST, "Repeated timer settlement");
+            var handles = position.continuation().state().getAwaitableTable();
+            propagate(previous, next, handles, List.of(), event.getFiredAt());
+            fireTimer(next, handles, event);
+        }
         requestCancellation(next);
+        StepTimers.close(next);
         return next.clearBlockers().setPanic(terminal.getTerminalPanic()).build();
     }
 
