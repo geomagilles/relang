@@ -91,3 +91,25 @@ fast run that had compiled the old ledger and restarted it on the fix.
 
 `./gradlew --no-daemon --continue verifyFast` passed again in 10m 34s
 with 2,333 core, 647 runner and all 267 JVM conformance cases.
+
+## 2026-12-31 UTC — Full standard verification
+
+Claude confirmed all four fixes on
+`395e703510a7cc6df3e5e9bb8288d786db52a552` and reviewed RFC 016.
+Codex reported no findings. Claude's test environment hit HTTP 429
+downloading a plugin. Local verification on the clean reviewed commit
+passed on macOS arm64 with GraalVM 25, JDK 21 for IntelliJ, Node 24,
+Python 3.13 and Docker. `./gradlew --no-daemon --continue verifyAll`
+passed in 4m 19s, reusing matching results for unchanged inputs.
+
+- Core 2,333, runner 647, LSP 63, compiler 19, IntelliJ 36 and documentation
+  316 passed without JUnit failures or skips. All 267 JVM fixtures, 13
+  adapter checks, 55 Python tests, grammar, client and packaged VS Code
+  tests passed.
+- Writerside passed 181 inspections without errors or warnings. Verified
+  cancellation, signal release, step withdrawal IDs and stored reasons
+  in the rendered webHelpRL2-all.zip chapters.
+- Gradle skipped the conditional Kotlin configuration error check and
+  three searchable-options tasks. All required standard checks passed.
+  Native execution remains [pending](#pending-native-qualification).
+  The completion update changes only development records.

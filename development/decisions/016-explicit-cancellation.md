@@ -1,6 +1,6 @@
 # RFC 016 — Explicit cancellation across recovery
 
-**2026-12-31 · Proposed for [033](../versions/033-explicit-cancel/README.md)**
+**2026-12-31 · Accepted after independent review, PR 105 review and JVM verification for [033](../versions/033-explicit-cancel/README.md)**
 
 [§6.7 at 2f7998c](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#67-ownership-cancellation-and-observation)
 requires a request to survive suspension and closure. A boolean alone
