@@ -95,12 +95,13 @@ can still update the operation history.
 
 ## Cancellation history
 
-The worker stores the first request reason in `AwaitableHandleProto`
+The worker stores the effective request reason in `AwaitableHandleProto`
 field 11, `cancellation_reason` (`cancellationReason` in JSON).
 The step protocol uses `StepOperation` field 9. The string is empty
 when the request flag is clear. A program request records `requested`
 and owner closure records `owner`. The worker also uses `sibling` for
-automatic group cleanup. A later success can coexist with a request.
+automatic group cleanup. An explicit call replaces that provisional
+mark only while the sibling remains pending. A later success can coexist with a request.
 Use the operation result to determine whether cancellation took effect.
 
 The step host supplies [withdrawal evidence](reference-step.md#withdrawing-a-command)

@@ -26,7 +26,8 @@ list elements from left to right before making any cancellation requests.
 The compiler infers `Unit` for `stopped`. Each distinct pending
 operation receives one request. Repeating the call or including the
 same handle twice preserves the first reason and any settled result.
-An empty list with a declared handle element type has no work to cancel.
+For an empty list, declare the element type, for example
+`let tasks: [*Int] = []`. Calling `tasks.cancel()` then has no work to do.
 The handles can have different result types. Every element must be a
 handle, so remove absent values before canceling a list.
 

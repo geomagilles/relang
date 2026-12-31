@@ -249,7 +249,7 @@ still update the operation ledger.
 | Registration, release and cancellation | Cancellation flags in the operation table. No timer or receive support. | Ordered handle changes identify new registrations and withdrawals. |
 
 Use `h.cancel()` or `tasks.cancel()` to request cancellation of each distinct
-pending primitive. The first reason survives recovery. A local timer or
+pending primitive. The effective reason survives recovery. A local timer or
 receive can be withdrawn immediately. To withdraw a prior unsent command,
 provide sorted `withdrawable_operation_ids` under the journal lock only when
 dispatch and a concurrent reply are impossible. Retain the identity and

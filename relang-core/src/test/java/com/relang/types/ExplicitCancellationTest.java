@@ -43,6 +43,16 @@ class ExplicitCancellationTest {
     }
 
     @Test
+    void asksForAnElementTypeOnUntypedEmptyLists() {
+        for (var code : List.of("[].cancel()", "let e = []; e.cancel()")) {
+            var failure = assertThrows(ReLangTypeCheckException.class, () -> check(code));
+            var error = failure.getErrors().getFirst();
+            assertEquals("RL2001", error.code());
+            assertTrue(error.help().contains("[*Int]"));
+        }
+    }
+
+    @Test
     void rejectsNonHandlesOptionalElementsAndArguments() {
         for (var type : List.of("Int", "[Int]", "*Int?", "[*Int?]", "*Int & *Int", "[[*Int]]", "!*Int")) {
             var source = "fn stop(h: " + type + ") = h.cancel()";

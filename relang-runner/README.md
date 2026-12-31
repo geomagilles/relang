@@ -70,7 +70,7 @@ A late success can still settle that operation.
 After successful closure, keep delivering eligible external requests under
 their recorded IDs. Failed, canceled and panicked owners prevent new sends.
 A late receipt never restarts closed workflow code. Check
-`handle.cancellationReason()` for the first request reason. An empty string
+`handle.cancellationReason()` for the effective request reason. An empty string
 means no request. The [version 6 snapshot](../development/decisions/016-explicit-cancellation.md)
 and journal retain the evidence together. Keep the two files paired with the same build.
 

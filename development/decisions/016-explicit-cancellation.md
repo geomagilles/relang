@@ -16,7 +16,11 @@ Use worker snapshot 6 and compiled module tag
 Add string `cancellation_reason` at field 11 on AwaitableHandleProto
 (JSON `cancellationReason`) and field 9 on StepOperation. Use the empty
 string with no request. Preserve the first reason across repeats and
-late outcomes. An explicit workflow request uses `requested`. Owner
+late outcomes. One transitional exception applies to a still-pending
+sibling. An explicit call replaces its provisional sibling mark. A
+settled outcome never changes. If a prior transition committed that
+mark, retain its ledger entry and append the explicit request. An
+explicit workflow request uses `requested`. Owner
 closure uses `owner`. Keep the temporary automatic `sibling` producer
 separate until 034 and 035. Parent and compensation producers belong
 to later increments. A request never replaces a committed result.

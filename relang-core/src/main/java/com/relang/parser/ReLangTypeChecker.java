@@ -2956,7 +2956,12 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         }
         if (name.equals("cancel")) {
             if (cancellationTarget(type)) return navigationResult(ctx.op, ReLangType.UnitType.INSTANCE);
-            memberError(ctx, ctx.op, ctx.ID().getSymbol(), TypeDiagnostics.invalidCancellation(type));
+            if (type instanceof ReLangType.ListType list && list.element() instanceof ReLangType.UnknownType
+                    && contextualEmptyValues.contains(ctx.expr())) {
+                addError(ctx.expr(), TypeDiagnostics.untypedList("*Int"));
+            } else {
+                memberError(ctx, ctx.op, ctx.ID().getSymbol(), TypeDiagnostics.invalidCancellation(type));
+            }
             return ReLangType.UnknownType.INSTANCE;
         }
         var handle = awaitableShape(type);

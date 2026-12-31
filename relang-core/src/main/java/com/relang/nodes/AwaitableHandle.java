@@ -42,7 +42,10 @@ public class AwaitableHandle implements TruffleObject, Serializable {
         if (!reason.equals("requested") && !reason.equals("owner") && !reason.equals("sibling")) {
             throw new IllegalArgumentException("Invalid cancellation reason");
         }
-        if (!cancellationRequested()) cancellationReason = reason;
+        // Automatic group cleanup may have marked a sibling without withdrawing it.
+        if (!cancellationRequested() || isPending() && cancellationReason.equals("sibling") && reason.equals("requested")) {
+            cancellationReason = reason;
+        }
     }
 
     private String actionType() {

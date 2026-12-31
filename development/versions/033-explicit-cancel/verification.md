@@ -7,7 +7,7 @@ with the current specification. Later blocker and profile changes
 do not change the cancellation rules. The 032 JVM rejected both
 `h.cancel()` and `[h].cancel()` with RL2010.
 
-[RFC 016](../../decisions/016-explicit-cancellation.md) records the first
+[RFC 016](../../decisions/016-explicit-cancellation.md) records the effective
 reason and the host evidence required to withdraw a command. Both
 worker snapshot 6 and compiled module 13 require a matching build.
 Older stores must stay paired with the old binaries. Contracts 08 and
@@ -69,3 +69,25 @@ JUnit skips. All 267 JVM fixtures, 13 adapter checks, 55 Python tests,
 grammar validation and the client checks passed. Both local audits and
 24 audit tests passed. Full standard verification and PR review remain
 pending at publication. Native execution remains on hold.
+
+## 2026-12-31 UTC — PR 105 review
+
+Reproduced both behavior findings on 84a4f08. An explicit withdrawal
+after a failed join reported sibling instead of requested in JSON and
+protobuf. An untyped empty list reported RL2010 instead of the RL2001
+element type diagnostic. DurableWorkerTest and ExplicitCancellationTest
+passed the new focused cases after correction. The guide now explains
+the provisional sibling mark and the handle element annotation.
+Corrected the stale SAVE inventory version.
+
+Independent review found a restart between the two cancellations could
+invalidate the immutable ledger. Reproduced the failure in History.append.
+Preserve the sibling entry and append the explicit request. All four
+combinations of codec and prior command history passed restart and import
+using the JVM test harness. The CheckReference JVM adapter also passed
+SENT and SENDING cases without a queued reply, including restart and
+late success. Independent rechecks cleared the fixes. Stopped the obsolete
+fast run that had compiled the old ledger and restarted it on the fix.
+
+`./gradlew --no-daemon --continue verifyFast` passed again in 10m 34s
+with 2,333 core, 647 runner and all 267 JVM conformance cases.

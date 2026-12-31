@@ -526,9 +526,13 @@ final class TypeDiagnostics {
     }
 
     static Spec untypedList() {
+        return untypedList("Int");
+    }
+
+    static Spec untypedList(String example) {
         return new Spec(DiagnosticCodes.TYPE_MISMATCH,
                 "Cannot infer the element type of an empty list",
-                "Provide the element type, for example `let xs: [Int] = []`.");
+                "Provide the element type, for example `let xs: [" + example + "] = []`.");
     }
 
     static Spec invalidLoopList(ReLangType type) {

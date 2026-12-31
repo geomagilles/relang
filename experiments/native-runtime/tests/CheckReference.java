@@ -349,6 +349,40 @@ public record CheckReference(Path store, String library) {
                     && done.getState().getResolutionCount() == 2, done);
             check(next(id).equals(done), "Duplicate queued outcome");
         }
+        // Publication alone fences withdrawal, even before a work receipt exists.
+        for (var publication : List.of(Publication.SENT, Publication.SENDING)) {
+            var id = "cancel-after-" + publication;
+            var start = start(id, source);
+            var work = start.getCommands(1);
+            var key = work.getOperationId();
+            try (var host = new WorkflowRunner(store)) {
+                var interruption = new IllegalStateException("interrupted send");
+                try {
+                    check(host.publish(id, key, command -> {
+                        check(command.equals(work), command);
+                        if (publication == Publication.SENDING) throw interruption;
+                    }), work);
+                    check(publication == Publication.SENT, publication);
+                } catch (IllegalStateException failure) {
+                    if (failure != interruption) throw failure;
+                }
+                host.enqueue(id, echo(start.getCommands(0)), 11);
+                var wait = host.processNext(id).response().getState();
+                check(!host.hasQueuedReply(id) && wait.getCheckpoint().getAwaitedHandleId().equals(key)
+                        && wait.getOperations(1).getReplyDigest().isEmpty()
+                        && wait.getOperations(1).getCancellationReason().equals("requested"), wait);
+                check(host.deliveries(id).getLast().publication() == publication, wait);
+            }
+            try (var host = new WorkflowRunner(store)) {
+                var pending = host.describe(id).outstanding().getFirst();
+                check(pending.id().equals(key) && pending.publication() == publication
+                        && pending.cancellationReason().equals("requested") && !pending.eligible(), pending);
+                check(!host.publish(id, key, c -> { throw new AssertionError(c); }), pending);
+                var done = host.complete(id, echo(work), 12).response().getState();
+                check(done.getResult().equals(work.getArgument()) && done.getResolutionCount() == 2
+                        && done.getOperations(1).getCancellationReason().equals("requested"), done);
+            }
+        }
         var completed = start("survive", """
                 let stopped = dispatch("echo", 1)
                 stopped.cancel()

@@ -432,6 +432,66 @@ class DurableWorkerTest {
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void explicitWithdrawalReplacesOnlyAPendingSiblingRequest(String format) throws Exception {
+        var code = """
+                let x = request("x", 1, 2, 1h)
+                let y = request("y", 1, 2, 1h)
+                let g = x and y
+                x.cancel()
+                y.cancel()
+                match y.failure() { f: ActionCanceled -> f.reason.code, _ -> "none" }
+                """;
+        worker(code, format).run(null);
+        var saved = worker(code, format).load().state();
+        assertEquals("requested", saved.terminalResult());
+        for (var h : saved.getAwaitableTable().getAll().values()) {
+            if (h.operation().kind() == Operation.Kind.REQUEST) {
+                assertEquals("requested", h.cancellationReason());
+                assertEquals(h.canceledFailure(1000), h.getResult());
+            }
+        }
+    }
+
+    @ParameterizedTest @CsvSource({"json,true", "protobuf,true", "json,false", "protobuf,false"})
+    void explicitWithdrawalPreservesPriorSiblingEvidence(String format, boolean published) throws Exception {
+        var code = """
+                let x = request("x", 1, 2, 1h)
+                let y = request("y", 1, 2, 1h)
+                let g = x and y
+                %s
+                x.cancel()
+                await timer(1ms)
+                y.cancel()
+                await y
+                """.formatted(published ? "await timer(1ms)" : "");
+        var store = new CheckpointStore(dir.resolve("state"), format);
+        worker(code, format).run(null);
+        if (published) {
+            time.incrementAndGet();
+            worker(code, format).fireTimers();
+        }
+        var prior = store.manifest().getAsJsonArray("ledger");
+        var before = worker(code, format).load().state();
+        var y = List.copyOf(before.getAwaitableTable().getAll().values()).get(1);
+        assertEquals("sibling", y.cancellationReason());
+        assertTrue(y.isPending());
+        time.incrementAndGet();
+        worker(code, format).fireTimers();
+        var done = worker(code, format).load();
+        var withdrawn = done.state().getAwaitableTable().get(y.getId());
+        assertEquals("requested", withdrawn.cancellationReason());
+        assertEquals(withdrawn.canceledFailure(time.get()), done.state().terminalResult());
+        var ledger = store.manifest().getAsJsonArray("ledger");
+        for (int i = 0; i < prior.size(); i++) assertEquals(prior.get(i), ledger.get(i));
+        assertEquals(2, ledger.asList().stream().map(item -> item.getAsJsonObject())
+                .filter(item -> item.get("kind").getAsString().equals("cancel")
+                        && item.get("operationId").getAsString().equals(y.getId())).count());
+        var copy = new CheckpointStore(dir.resolve("copy"), format);
+        store.copyTo(done.revision(), copy);
+        assertEquals(ledger, copy.manifest().getAsJsonArray("ledger"));
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void withdrawsUnsentRequestsAndSuppressesNewDispatchOnFailure(String format) throws Exception {
         var code = """
                 let withdrawn = request("withdrawn", 1, 2, 1h)
