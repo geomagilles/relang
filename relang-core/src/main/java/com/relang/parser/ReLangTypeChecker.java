@@ -3741,11 +3741,12 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     }
 
     // A literal reset cannot populate a list, even when a sibling changes.
-    private static EmptyParts resetOrigins(ReLangParser.ExprContext value) {
+    private EmptyParts resetOrigins(ReLangParser.ExprContext value) {
         return switch (withoutParens(value)) {
             case ReLangParser.ExprListContext list when list.expr().isEmpty() -> EmptyParts.Leaf.EMPTY;
             case ReLangParser.ExprProductContext pair -> EmptyParts.pair(resetOrigins(pair.left), resetOrigins(pair.right));
-            default -> EmptyParts.Leaf.REPEATED;
+            default -> branchResults(withoutParens(value)).stream().map(this::resetOrigins)
+                    .reduce(EmptyParts::common).orElse(EmptyParts.Leaf.REPEATED);
         };
     }
 

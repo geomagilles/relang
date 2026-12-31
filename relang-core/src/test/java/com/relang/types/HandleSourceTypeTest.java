@@ -207,6 +207,24 @@ class HandleSourceTypeTest {
     }
 
     @Test
+    void inferredReturnsRequireEmptyResetsOnEveryBranch() {
+        var prefix = "fn f() { var x = ([] & 1); for i in [1, 2] { ";
+        var suffix = " }; x } let c: [Int] & Int = f()";
+        check(prefix + "x = if i == 1 { ([] & i) } else { ([] & 0) }" + suffix);
+        rejects(prefix + "let (a & n) = x; x = (a & i)" + suffix, "RL2001");
+        check(prefix.replace("var x =", "var x: [Int] & Int =") + "let (a & n) = x; x = (a & i)" + suffix);
+        rejects("""
+                type Clock = Awaitable<Timestamp, *Timestamp>
+                let hidden: *Timestamp = timer(1s)
+                var x = ([] & 1)
+                for i in [1, 2] {
+                    let restored: [Clock] & Int = x
+                    x = if i == 1 { ([hidden] & i) } else { ([] & 0) }
+                }
+                """, "RL2001");
+    }
+
+    @Test
     void invalidArityDoesNotCauseAnotherMismatchOnUse() {
         var failure = assertThrows(ReLangTypeCheckException.class, () -> check(
                 "let alarm: Awaitable<Timestamp> = timer(1ms); let hidden: *Timestamp = alarm"));

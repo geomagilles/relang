@@ -118,3 +118,13 @@ pair of lists where only one component was filled. The new case now
 fails at the untyped receiver. Recheck found no remaining issue.
 `./gradlew --no-daemon --continue :relang-core:test verifyFast` passed
 in 10m 45s with 2,291 core tests and the same remaining suites.
+
+Claude confirmed the blocking issues were fixed on f4ae303. An inferred
+return still rejected a conditional reset. Combined reset information
+from each result branch, accepting two empty resets and rejecting a
+hidden handle in either branch. A carried alias still needs an annotation
+when emptiness cannot be proved. Tested both forms and documented the
+limit in [Lists](../../../relang-docs/topics/reference-lists.md#when-inference-has-to-wait).
+Independent checker and guide reviews cleared the fix. Clarified the
+opaque request wording. The focused core tests and
+`./gradlew --no-daemon --continue verifyFast` passed (10m 18s).
