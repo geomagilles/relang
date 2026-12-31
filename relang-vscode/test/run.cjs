@@ -216,7 +216,7 @@ exports.run = async () => {
     const origin = await executionHover(doc.getText().indexOf('sourceId'));
     assert.ok(origin.some(value => value.includes('let sourceId: String')), JSON.stringify(origin));
     await checkScopes('http-errors.re', {
-        'support.type': ['HttpStatus', 'InvalidResponse', 'String', 'Int'],
+        'support.type': ['HttpStatus', 'Int', 'InvalidResponse', 'String'],
     });
     await checkScopes('payment-errors.re', {
         'support.type': ['ProviderUnavailable', 'InvalidRequest', 'String'],

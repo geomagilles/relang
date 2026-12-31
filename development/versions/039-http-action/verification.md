@@ -68,3 +68,8 @@ ModuleLauncherTest and both HTTP binding suites passed, then verifyFast
 passed again in 13m37s with 275 JVM conformance cases. Indexed inputs
 excluding development records had SHA-256
 `d377a4e5a41454e9e05d9cc395126fac621550a84bcbd7ff17e300b033297f2a`.
+
+Claude reported zero pending findings on 66924e3. The first verifyAll
+failed only testVSCodeHost. Its HTTP scope list put Int last. Corrected
+the expected source order while retaining every token check. Independent
+editor review cleared it and testVSCodeHost passed in 53s.
