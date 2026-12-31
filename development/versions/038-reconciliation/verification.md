@@ -70,3 +70,21 @@ UNVERIFIED through 044. Run verifyNative on the reviewed endpoint.
 Include EventScenario direct-race on native interpreter and compiled
 standalone, shared library, C and reference runner journal and manifest
 restarts, bytecode and the installed Python race reconciliation test.
+
+## 2026-12-31 UTC — Review of a137cd2
+
+Reproduced both [review findings](https://github.com/geomagilles/relang/pull/116#pullrequestreview-6579148613)
+in the reference host. A failed or panicked owner now retires a fenced,
+unsent retry with one cancellation. Successful closure still preserves
+surviving work. A repeated deadline or cancellation verdict ignores
+superseded exhaustion data. Additional red tests confirmed inconsistent
+duplicate generic failures and missing duplicate payment evidence.
+Only a payment failure selected by exhaustion requires the identical
+provider failure on replay.
+
+CheckReference unsuccessfulRetryClosure, displacedExhaustion,
+retryAfterFence, fencedVerdicts and reconciliation passed through
+the temporary JVM StepWire adapter. Reuse verifyFast because only
+external reference Java files and this record changed. The host sources
+are inputs to runnerBuild and runnerTest at 044. Full checks remain
+pending on the reviewed candidate.

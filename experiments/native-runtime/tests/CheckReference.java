@@ -309,8 +309,10 @@ public record CheckReference(Path store, String library) {
                     continue;
                 }
                 long time = mode.equals("cancel") ? 2 : Long.MAX_VALUE;
-                host.invalidate(id, key, proof, time, null);
-                host.invalidate(id, key, proof, time, null);
+                var supplied = mode.equals("exhausted") ? com.relang.nodes.ReLangFailure.dispatch(
+                        id, key, time, "echo", "ignored provider text") : null;
+                host.invalidate(id, key, proof, time, supplied);
+                host.invalidate(id, key, proof, time, supplied);
                 if (mode.equals("reserved")) host.cancel(id, 3);
             }
             try (var host = new WorkflowRunner(store)) {
@@ -328,6 +330,100 @@ public record CheckReference(Path store, String library) {
             }
         }
         check(cli("fence-verified", "next").getState().getResult().getLongValue() == 7, "lost reserved receipt");
+    }
+
+    private void unsuccessfulRetryClosure() throws Throwable {
+        var payments = Files.readString(Path.of("../../examples/bindings/payments.relang"));
+        for (boolean panic : List.of(false, true)) {
+            var id = panic ? "retry-panic" : "retry-failure";
+            var source = """
+                    import * as payments from payments
+                    import Order, ChargeResult from payments
+                    fn run(): %s {
+                        let a = payments.charge(Order("first", 1))
+                        payments.charge(Order("second", 2))
+                        await a
+                        %s
+                    }
+                    """.formatted(panic ? "Int" : "ChargeResult | Failure", panic ? "let zero = 0; 1 / zero" : "");
+            var bundle = new ModuleBundle("shop", Map.of("shop", source, "payments", payments));
+            var module = Files.write(store.resolve(id + ".rbc"), StepProgram.compileModule(bundle, "shop.run"));
+            String retry;
+            try (var host = new WorkflowRunner(store)) {
+                host.setDefaultRuntime(Path.of(library));
+                host.setDeadlines(List.of(ActionTimeout.newBuilder().setActionName("payments")
+                        .setTimeoutMillis(Long.MAX_VALUE).setMaxAttempts(2).build()));
+                var first = host.start(id, module, 0).response();
+                var primary = first.getCommands(0).getOperationId();
+                retry = first.getCommands(1).getOperationId();
+                loseReply(host, id, retry);
+                var proof = new WorkflowRunner.Fence(attempt(host, id, retry), true, true, "fenced");
+                host.invalidate(id, retry, proof, 1, null);
+                check(host.deliveries(id).getLast().eligible(), retry);
+                host.enqueue(id, Completion.newBuilder().setOperationId(primary).setValue(StateValueCodec.toProto(
+                        PaymentBinding.failure(id, primary, 2, "payments.charge", "offline"))).build(), 2);
+                host.enqueueTick(id, 3, 3);
+                var closed = host.processNext(id).response().getState();
+                check(panic ? closed.hasPanic() : closed.getResult().hasFailure(), closed);
+            }
+            try (var host = new WorkflowRunner(store)) {
+                var info = host.describe(id);
+                check(info.outstanding().isEmpty() && info.decisions().size() == 2, info);
+                var journal = new WorkflowStore(store).read(id).journal();
+                var canceled = journal.getConsumedList().getLast().getCompletion();
+                check(canceled.getOperationId().equals(retry) && canceled.getValue().getFailure()
+                        .getTypeName().equals("ActionCanceled") && journal.getInbox(0).hasTick(), journal);
+                check(info.decisions().getLast().cancellationReason().equals("owner"), info);
+                check(!host.publish(id, retry, command -> { throw new AssertionError(command); }), retry);
+                host.processNext(id);
+                check(!host.hasQueuedReply(id) && host.describe(id).decisions().equals(info.decisions()), info);
+            }
+        }
+    }
+
+    private void displacedExhaustion() throws Throwable {
+        var id = "displaced-failure";
+        var payments = Files.readString(Path.of("../../examples/bindings/payments.relang"));
+        var module = Files.write(store.resolve(id + ".rbc"),
+                StepProgram.compileModule(new ModuleBundle("shop", Map.of("payments", payments, "shop", """
+                        import * as payments from payments
+                        import Order, ChargeResult from payments
+                        fn run(): ChargeResult | Failure { await payments.charge(Order("order", 1)) }
+                        """)), "shop.run"));
+        try (var host = new WorkflowRunner(store)) {
+            host.setDefaultRuntime(Path.of(library));
+            host.setDeadlines(List.of(ActionTimeout.newBuilder().setActionName("payments")
+                    .setTimeoutMillis(Long.MAX_VALUE).build()));
+            var key = host.start(id, module, 0).response().getCommands(0).getOperationId();
+            loseReply(host, id, key);
+            var proof = new WorkflowRunner.Fence(attempt(host, id, key), true, true, "fenced");
+            var failure = PaymentBinding.failure(id, key, Long.MAX_VALUE, "payments.charge", "offline");
+            host.invalidate(id, key, proof, Long.MAX_VALUE, failure);
+            host.invalidate(id, key, proof, Long.MAX_VALUE, failure);
+            var result = host.processNext(id).response().getState();
+            check(result.getResult().getFailure().getTypeName().equals("ActionTimedOut"), result);
+            host.invalidate(id, key, proof, Long.MAX_VALUE, failure);
+            check(!host.hasQueuedReply(id) && host.read(id).response().getState().equals(result), id);
+
+            var charge = "exhausted-payment";
+            var operation = host.start(charge, module, 0).response().getCommands(0).getOperationId();
+            loseReply(host, charge, operation);
+            var fence = new WorkflowRunner.Fence(attempt(host, charge, operation), true, true, "fenced");
+            var original = PaymentBinding.failure(charge, operation, 10, "payments.charge", "offline");
+            host.invalidate(charge, operation, fence, 10, original);
+            host.invalidate(charge, operation, fence, 11, original);
+            for (var replacement : java.util.Arrays.asList(null,
+                    PaymentBinding.failure(charge, operation, 10, "payments.charge", "different"))) {
+                try {
+                    host.invalidate(charge, operation, fence, 12, replacement);
+                    throw new AssertionError("Conflicting payment proof accepted");
+                } catch (IllegalArgumentException expected) {
+                    check(expected.getMessage().equals("Conflicting verdict"), expected);
+                }
+            }
+            check(host.processNext(charge).response().getState().getResult()
+                    .equals(StateValueCodec.toProto(original)) && !host.hasQueuedReply(charge), charge);
+        }
     }
 
     private void retryAfterFence() throws Throwable {
@@ -1113,6 +1209,8 @@ public record CheckReference(Path store, String library) {
         host.reconciliation();
         host.fencedVerdicts();
         host.retryAfterFence();
+        host.unsuccessfulRetryClosure();
+        host.displacedExhaustion();
         host.lifecycle();
         host.lateBeforeAck();
         host.explicitCancellation();

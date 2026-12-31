@@ -416,8 +416,13 @@ public final class WorkflowRunner implements AutoCloseable {
             var reserved = java.util.stream.Stream.concat(saved.journal().getConsumedList().stream(),
                     saved.journal().getInboxList().stream()).filter(item -> item.getAttemptId().equals(proof.attemptId()))
                     .findFirst();
-            if (exhausted != null && (reserved.isEmpty() || !reserved.get().getCompletion().getValue()
-                    .equals(StateValueCodec.toProto(exhausted)))) throw new IllegalArgumentException("Conflicting verdict");
+            // Only payment exhaustion takes its terminal failure from the provider.
+            var failure = reserved.map(item -> item.getCompletion().getValue())
+                    .filter(value -> value.getFailure().getTypeName().equals("ActionFailed"));
+            if (PaymentBinding.supports(op.getCommand().getAction()) && failure.isPresent()
+                    && (exhausted == null || !failure.get().equals(StateValueCodec.toProto(exhausted)))) {
+                throw new IllegalArgumentException("Conflicting verdict");
+            }
             return;
         }
         var journal = saved.journal().toBuilder();
@@ -1160,19 +1165,6 @@ public final class WorkflowRunner implements AutoCloseable {
                     if (operation.getReplyDigest().isEmpty() && !operation.getCancellationRequested()) {
                         operation.setCancellationRequested(true).setCancellationReason("owner");
                     }
-                    // A fenced attempt returned to the scheduler is known unsent. Closing
-                    // before its next send must commit its cancellation as well.
-                    var key = operation.getCommand().getOperationId();
-                    if (operation.getReplyDigest().isEmpty()
-                            && journal.getPublicationOrDefault(key, Publication.UNSENT) == Publication.UNSENT
-                            && !attempts(saved.journal(), key).isEmpty()) {
-                        var verdict = StepProgram.noEffectFailure(id, operation.build(), event.getNowMillis(), null);
-                        var ordinal = journal.getConsumedCount() + journal.getInboxCount();
-                        journal.addInbox(QueuedReply.newBuilder().setEventId("cancel/" + ordinal).setOrdinal(ordinal)
-                                .setAcceptedAt(event.getNowMillis()).setNowMillis(event.getNowMillis()).setLocal(true)
-                                .setCompletion(Completion.newBuilder().setOperationId(key)
-                                        .setValue(StateValueCodec.toProto(verdict))));
-                    }
                 }
             } else {
                 var reasons = event.getSetBlockers().getBlockersList();
@@ -1287,6 +1279,24 @@ public final class WorkflowRunner implements AutoCloseable {
                     throw new IOException("Invalid withdrawal");
                 }
                 journal.putPublication(key, Publication.LOCAL);
+            }
+        }
+        // A fenced retry is known unsent. Commit its cancellation with any unsuccessful
+        // closure, leaving surviving commands on successful owners eligible for dispatch.
+        var outcome = next.getState();
+        if (outcome.hasCanceled() || outcome.hasPanic() || outcome.getResult().hasFailure()) {
+            for (var operation : outcome.getOperationsList()) {
+                var key = operation.getCommand().getOperationId();
+                if (!operation.getReplyDigest().isEmpty() || !operation.getCancellationRequested()
+                        || journal.getPublicationOrDefault(key, Publication.UNSENT) != Publication.UNSENT
+                        || attempts(saved.journal(), key).isEmpty()) continue;
+                var verdict = StepProgram.noEffectFailure(id, operation, event.getNowMillis(), null);
+                journal.putPublication(key, Publication.LOCAL);
+                var ordinal = journal.getConsumedCount() + journal.getInboxCount();
+                journal.addInbox(QueuedReply.newBuilder().setEventId("cancel/" + ordinal).setOrdinal(ordinal)
+                        .setAcceptedAt(event.getNowMillis()).setNowMillis(event.getNowMillis()).setLocal(true)
+                        .setCompletion(Completion.newBuilder().setOperationId(key)
+                                .setValue(StateValueCodec.toProto(verdict))));
             }
         }
         var outstanding = previous.getCommandsList().stream()
