@@ -99,3 +99,18 @@ with both confirmations now delivered in separate processes. The first
 kept the original wait and winner. The second returned 42. The affected
 independent recheck cleared. Repeated verifyFast passed in 12m 35s
 on indexed inputs `7f460b5b425386538c8a1f9f7d0f8f0c991ebed565f53e2dd5f5263288163878`.
+
+## 2026-12-31 UTC — Reviewed full verification
+
+[PR 116](https://github.com/geomagilles/relang/pull/116) cleared review at
+`cb49fbcccc8041b928b088d228d6b70706bc23cd`. Same indexed inputs as the
+corrected fast run. `./gradlew --no-daemon --continue verifyAll` passed
+in 4m 37s, 32 tasks executed and 63 up to date. No skipped or failed
+JUnit cases across core 2412, runner 824, compiler 19, docs 345, LSP 63
+and IntelliJ 40. Reused the packaged IntelliJ test result. TextMate and
+the installed VSIX host passed. Docker Writerside passed 181 inspections
+without warnings. Optional Kotlin configuration and searchable options
+skipped. Empty native and TextMate JVM test tasks have no sources.
+Dedicated editor tasks cover TextMate. Native remains deferred.
+Skill, roadmap and specification audits passed. Only development records
+changed after verification.

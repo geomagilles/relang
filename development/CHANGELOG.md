@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### 2026-12-31 — Reconcile uncertain external outcomes
+
+[038](versions/038-reconciliation/verification.md) keeps a timer winner while the host reconciles multiple lost replies.
+Guest code waits for every uncertain operation, including discarded handles.
+A retry requires evidence that the earlier send had no effect and cannot
+take effect later. The reference runner records attempts and keeps late
+provider evidence after closure.
+
 ### 2026-12-31 — UTC reads and absolute timers
 
 [040](versions/040-durable-clock/verification.md) adds explicit timer events to raw steps, the reference runner
