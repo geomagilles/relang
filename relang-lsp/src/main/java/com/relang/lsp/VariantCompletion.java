@@ -60,12 +60,18 @@ final class VariantCompletion {
             boolean field = i >= 2 && tokens.get(i - 1).getText().equals(":");
             boolean nested = i > 0 && switch (tokens.get(i - 1).getText()) {
                 case "|", "&", "[", "(", "*", "!" -> true;
+                case "<" -> i >= 2 && tokens.get(i - 2).getText().equals("Awaitable");
                 default -> false;
             };
             if (!alias && !field && !nested) return List.of();
             var suffix = text.substring(text.offsetByCodePoints(0, end));
             var repaired = text.substring(0, text.offsetByCodePoints(0, head)) + "Int" + suffix;
             names = visible(analysis, repaired, path, head);
+            if (names == null && nested && suffix.isBlank()) {
+                var previous = tokens.get(i - 1).getText();
+                if (previous.equals("<")) names = visible(analysis, repaired + ", *Int>", path, head);
+                if (previous.equals("*")) names = visible(analysis, repaired + ">", path, head);
+            }
             if (names == null && (field || nested) && suffix.isBlank()) names = visible(analysis, repaired + "}", path, head);
             if (names == null) return List.of();
         }

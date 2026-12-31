@@ -70,6 +70,7 @@ this host diagnostic from a missing result.
 ## Choosing a supported conversion
 
 The checker rejects unsupported pairs with `RL2022` even with `as?`.
+For example, a cast cannot [recover a hidden handle source](reference-awaitables.md#choosing-an-annotation).
 To read an integer from text, use `Int.parse`. The spelling `as!` is invalid.
 
 <code-block lang="text" src="../examples/casts/text-target.re"/>

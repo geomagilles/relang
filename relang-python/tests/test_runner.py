@@ -467,7 +467,12 @@ class InstalledRunnerTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((await two.status()).result, 42)
 
     async def test_queued_orders_against_native_fixtures(self):
-        fixtures = Path(FIXTURES)
+        await self.check_reply_orders(Path(FIXTURES), 3, 705)
+
+    async def test_handle_identity_across_reopened_replies(self):
+        await self.check_reply_orders(Path(FIXTURES) / "handle-identity", 2, 42)
+
+    async def check_reply_orders(self, fixtures, count, result):
         source = (fixtures / "worker.re").read_text(encoding="utf-8")
         scenario = json.loads((fixtures / "scenario.json").read_text(encoding="utf-8"))
         for index, order in enumerate(scenario["orders"]):
@@ -492,9 +497,10 @@ class InstalledRunnerTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(observed[-1].operation_id, selected.operation_id)
                     self.assertEqual(observed[-1].execution_id, selected.execution_id)
             self.assertEqual([r.argument for r in observed], [e["deliver"] for e in order])
-            self.assertEqual(len({r.command_key for r in observed}), 3)
-            self.assertEqual(len({r.attempt_id for r in observed}), 3)
-            self.assertEqual((state.lifecycle, state.result), ("COMPLETED", 705))
+            self.assertEqual(len({r.command_key for r in observed}), count)
+            self.assertEqual(len({r.attempt_id for r in observed}), count)
+            self.assertEqual(len({r.operation_id for r in observed}), count)
+            self.assertEqual((state.lifecycle, state.result), ("COMPLETED", result))
 
     async def test_task_cancel_leaves_uncertainty_and_exact_receipt_is_idempotent(self):
         entered = asyncio.Event()

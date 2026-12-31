@@ -99,6 +99,63 @@ class StepProgramTest {
         return StepProgram.load(StepProgram.compile(source));
     }
 
+    @Test
+    void comparesRestoredHandlesWithoutSubmittingOrConsumingWork() throws IOException {
+        var bytes = StepProgram.compile("""
+                let a = dispatch("echo", 42)
+                let b = dispatch("echo", 42)
+                let alias = a
+                let id = a.id
+                let created = a.createdAt
+                let before = a.isResolved()
+                let saved = a.value()
+                let pending = alias == a and b != a and a.resolvedAt() == none
+                    and not a.hasSucceeded() and not a.hasFailed() and a.failure() == none
+                await a
+                let value: Int? = alias.value()
+                let changed = not before and saved == none and alias.isResolved()
+                    and alias.hasSucceeded() and not alias.hasFailed() and alias.resolvedAt() != none
+                    and (value ?? 0) == 42 and alias.failure() == none and not b.isResolved()
+                    and alias == a and a != b and alias.id == id and alias.createdAt == created
+                await b
+                pending and changed and a == alias and a != b and b.hasFailed()
+                    and b.failure() != none and not b.hasSucceeded() and b.value() == none
+                """);
+        var start = StepProgram.load(bytes).step(START);
+        assertEquals(2, start.getCommandsCount());
+        var a = start.getCommands(0).getOperationId();
+        var b = start.getCommands(1).getOperationId();
+        assertNotEquals(a, b);
+        var state = StepState.parseFrom(start.getState().toByteArray());
+        assertEquals(a, state.getCheckpoint().getAwaitedHandleId());
+        assertEquals(0, state.getCheckpoint().getAwaitablesOrThrow(a).getObservations());
+        var next = StepProgram.load(bytes).step(reply(state, a, number(42)));
+        assertEquals(0, next.getCommandsCount());
+        var saved = StepState.parseFrom(next.getState().toByteArray());
+        assertEquals(b, saved.getCheckpoint().getAwaitedHandleId());
+        assertEquals(1, saved.getCheckpoint().getAwaitablesOrThrow(a).getObservations());
+        assertEquals(0, saved.getCheckpoint().getAwaitablesOrThrow(b).getObservations());
+        var done = StepProgram.load(bytes).step(reply(saved, b, failure(start, 1)));
+        assertEquals(0, done.getCommandsCount());
+        assertEquals(2, done.getState().getOperationsCount());
+        assertEquals(StateValueCodec.toProto(true), done.getState().getResult());
+    }
+
+    @Test
+    void rejectsSwappedCreationSequencesOnRestore() throws IOException {
+        var program = program("let a = dispatch(\"echo\", 42); let b = dispatch(\"echo\", 42); await a; await b");
+        var start = program.step(START);
+        var forged = start.getState().toBuilder();
+        var checkpoint = forged.getCheckpointBuilder();
+        for (int i = 0; i < 2; i++) {
+            var id = start.getCommands(i).getOperationId();
+            var handle = checkpoint.getAwaitablesOrThrow(id);
+            assertEquals(i + 1, handle.getSequence());
+            checkpoint.putAwaitables(id, handle.toBuilder().setSequence(2 - i).build());
+        }
+        assertEquals(INVALID_REQUEST, assertThrows(StepException.class, () -> program.validate(forged.build())).kind());
+    }
+
     private static LocalValue packet(Object item) {
         return StateValueCodec.toProto(new ReLangRecord("Packet", Map.of("items", new ReLangList(List.of(item)))));
     }

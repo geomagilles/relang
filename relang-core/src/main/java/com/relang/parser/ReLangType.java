@@ -19,7 +19,7 @@ public sealed interface ReLangType
                 ReLangType.ProductType, ReLangType.UnionType,
                 ReLangType.UnknownType {
 
-    /** Human-readable name: "Int", "Float?", "Awaitable<Int>", etc. */
+    /** Human-readable name: "Int", "Float?", "Awaitable<Int, *Int>", etc. */
     String displayName();
 
     /** True for IntType or FloatType. */
@@ -33,7 +33,7 @@ public sealed interface ReLangType
      *   <li>Same concrete type -> true</li>
      *   <li>NoneType -> OptionalType(T) -> true</li>
      *   <li>T -> OptionalType(T) -> true</li>
-     *   <li>An unconstrained UnknownType on either side -> true</li>
+     *   <li>Unknown values cannot establish a direct handle source.</li>
      *   <li>Otherwise -> false</li>
      * </ul>
      */
@@ -41,6 +41,13 @@ public sealed interface ReLangType
         if (this.equals(target)) return true;
         if (target instanceof FailureType && this instanceof UserType nominal && FailureTypes.isVariant(nominal.name())) {
             return true;
+        }
+        if (this instanceof AwaitableType a && target instanceof AwaitableType b) {
+            // A handle exposes read-only data. Widening must never certify an
+            // unchecked host reply or recover a hidden direct source.
+            return (a.inner().equals(b.inner()) || !ReLangTypeChecker.hasUnknownValue(a.inner())
+                    && a.inner().isAssignableTo(b.inner()))
+                    && (b.source() == null || a.source() != null && a.source().isAssignableTo(b.source()));
         }
         if (this instanceof ListType a && target instanceof ListType b) return a.element().isAssignableTo(b.element());
         if (this instanceof MapType a && target instanceof MapType b) {
@@ -51,6 +58,9 @@ public sealed interface ReLangType
             return candidates.isEmpty() || isAssignableTo(new UnionType(candidates));
         }
         if (this instanceof UnknownType(var candidates, var excludesFailure)) {
+            // Runtime validation sees handle identity and payload, never the
+            // source contract. An opaque slot cannot prove that contract.
+            if (target.exposesSource()) return false;
             // An unrestricted reply may carry any failure. A concrete fallback
             // alongside an opaque success cannot make that reply safe to store.
             if (!excludesFailure && candidates.isEmpty() && target.containsOpaqueSuccess()) {
@@ -82,6 +92,18 @@ public sealed interface ReLangType
             return true;
         }
         return false;
+    }
+
+    private boolean exposesSource() {
+        return switch (this) {
+            case AwaitableType handle -> handle.source() != null || handle.inner().exposesSource();
+            case ListType list -> list.element().exposesSource();
+            case MapType map -> map.value().exposesSource();
+            case ProductType pair -> pair.components().stream().anyMatch(ReLangType::exposesSource);
+            case UnionType union -> union.alternatives().stream().anyMatch(ReLangType::exposesSource);
+            case OptionalType optional -> optional.inner().exposesSource();
+            default -> false;
+        };
     }
 
     private boolean mayFail() {
@@ -157,8 +179,15 @@ public sealed interface ReLangType
     }
 
     static ReLangType fromTypeRef(ReLangParser.TypeRefContext ctx) {
-        return resolve(ctx, atom -> atom.mapType() == null ? intrinsic(atom.ID().getText())
-                : new MapType(fromTypeRef(atom.mapType().typeRef(0)), fromTypeRef(atom.mapType().typeRef(1))));
+        return resolve(ctx, atom -> {
+            if (atom.awaitableType() != null) {
+                var args = atom.awaitableType().typeRef();
+                return args.size() == 2 ? new AwaitableType(fromTypeRef(args.getFirst()), fromTypeRef(args.getLast()))
+                        : UnknownType.INSTANCE;
+            }
+            return atom.mapType() == null ? intrinsic(atom.ID().getText())
+                    : new MapType(fromTypeRef(atom.mapType().typeRef(0)), fromTypeRef(atom.mapType().typeRef(1)));
+        });
     }
 
     static ReLangType resolve(ReLangParser.TypeRefContext ctx,
@@ -273,8 +302,19 @@ public sealed interface ReLangType
         @Override public String displayName() { return (inner instanceof ProductType ? "(" + inner.displayName() + ")" : inner.displayName()) + "?"; }
     }
 
-    record AwaitableType(ReLangType inner) implements ReLangType {
-        @Override public String displayName() { return "Awaitable<" + inner.displayName() + ">"; }
+    /** Null source denotes the explicit result-only contract *T. */
+    record AwaitableType(ReLangType inner, ReLangType source) implements ReLangType {
+        public AwaitableType(ReLangType inner) { this(inner, null); }
+
+        public static AwaitableType primitive(ReLangType result) {
+            return new AwaitableType(result, new AwaitableType(result));
+        }
+
+        @Override public String displayName() {
+            if (source != null) return "Awaitable<" + inner.displayName() + ", " + source.displayName() + ">";
+            return inner instanceof ProductType || inner instanceof UnionType || inner instanceof OptionalType
+                    ? "*(" + inner.displayName() + ")" : "*" + inner.displayName();
+        }
     }
 
     record ListType(ReLangType element) implements ReLangType {

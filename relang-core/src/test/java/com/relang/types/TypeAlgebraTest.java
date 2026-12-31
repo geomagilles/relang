@@ -63,8 +63,8 @@ class TypeAlgebraTest {
         assertEquals(source.get("d").returnType(), source.get("e").returnType());
         assertEquals(source.get("f").returnType(), source.get("g").returnType());
         assertEquals("Float | Int | None", source.get("g").returnType().displayName());
-        assertEquals("Awaitable<Int>?", source.get("h").returnType().displayName());
-        assertEquals("Awaitable<Int?>", source.get("i").returnType().displayName());
+        assertEquals("*Int?", source.get("h").returnType().displayName());
+        assertEquals("*(Int?)", source.get("i").returnType().displayName());
         assertEquals(source.get("j").returnType(), source.get("k").returnType());
         assertNotEquals(source.get("j").returnType(), source.get("l").returnType());
         assertThrows(ReLangSyntaxException.class, () -> check("fn f(x: Int??) = x"));
@@ -450,7 +450,7 @@ class TypeAlgebraTest {
                 fn cast() = 1 as (Real)
                 """);
         assertEquals("Box", checked.functions().get("record").returnType().displayName());
-        assertEquals("Awaitable<Ready>", checked.functions().get("listen").returnType().displayName());
+        assertEquals("Awaitable<Ready, *Ready>", checked.functions().get("listen").returnType().displayName());
         assertEquals("Float", checked.functions().get("cast").returnType().displayName());
     }
 

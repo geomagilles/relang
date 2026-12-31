@@ -107,7 +107,7 @@ class NumericCastTypeTest {
         check("(42.0 as? Int)!");
         check("Int.parse(\"2\")! as Float");
         check("type Box { n: Int } (Box(n: 1) as Box).n");
-        check("(timer(1ms) as *Timestamp).value()");
+        check("(timer(1ms) as Awaitable<Timestamp, *Timestamp>).value()");
         check("([1] as [Int]).any { true }");
         check("for i in 1.0 as Int .. 3.0 as Int { i }");
     }

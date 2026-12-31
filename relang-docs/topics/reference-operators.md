@@ -137,6 +137,10 @@ typed reply also needs a typed binding before comparison.
 
 <code-block lang="text" src="../examples/operators/union-values.re"/>
 
+For [handles](reference-awaitables.md#comparing-handle-identity),
+`==` and `!=` compare operation identity. Two handles can have equal
+results and still refer to different operations.
+
 ## Structural equality
 
 Equality checks record fields, product components and list elements

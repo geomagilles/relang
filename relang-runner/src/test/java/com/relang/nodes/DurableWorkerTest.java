@@ -1323,15 +1323,27 @@ class DurableWorkerTest {
     }
 
     @Test
-    void rejectsShapeInspectionOnErasedOrReassignedBindings() {
+    void readsIdentityThroughErasedAndReassignedBindings() {
+        try (var context = Context.newBuilder("relang").build()) {
+            assertTrue(context.eval("relang", """
+                    fn id(t: *Timestamp): String = t.id
+                    var t = timer(1s)
+                    let original = id(t)
+                    let same = original == t.id
+                    t = timer(2s)
+                    same and original != t.id
+                    """).asBoolean());
+        }
+    }
+
+    @Test
+    void rejectsOperandInspectionOnErasedOrReassignedBindings() {
         for (var code : List.of(
-                "fn id(t: *Timestamp): String = t.id;",
-                "var t = timer(1s); let id = t.id; t = timer(2s);",
                 "let r: *Timestamp = timer(1s) or timer(2s); r.awaitables();",
                 "var r = timer(1s) or timer(2s); r = timer(3s); r.awaitables();")) {
             try (var context = Context.newBuilder("relang").build()) {
                 var error = assertThrows(PolyglotException.class, () -> context.eval("relang", code), code);
-                assertTrue(error.getMessage().contains("RL20"), error.getMessage());
+                assertTrue(error.getMessage().contains("RL2010"), error.getMessage());
             }
         }
     }

@@ -83,7 +83,9 @@ See [checkpoint recovery](relang-docs/topics/howto-suspend-resume.md) for detail
 ## Language at a glance
 
 A handle represents a future outcome. Two references to the same timer
-share one result, so this program suspends only once.
+share one result, so this program suspends only once. Compare handles
+with `==` to check [operation identity](relang-docs/topics/reference-awaitables.md#comparing-handle-identity)
+before or after a restart.
 
 [Source](examples/reminder.re)
 

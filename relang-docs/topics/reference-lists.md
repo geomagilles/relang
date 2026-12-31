@@ -24,6 +24,10 @@ from the mixed literal itself supplies no such context.
 
 <code-block lang="text" src="../examples/lists/missing-context.re"/>
 
+A list of timers retains the [source type](reference-awaitables.md#keeping-the-source-type)
+of its elements. Reading an element by index gives you another reference
+to the same operation.
+
 ### When inference has to wait
 
 The checker can learn an element type from the corresponding position
@@ -37,6 +41,11 @@ You can replace the whole value of a variable initialized with `[]`.
 A later typed destination checks the elements of the assigned list.
 
 <code-block lang="text" src="../examples/lists/reassign.re"/>
+
+A loop can reset a list to `[]` in both branches of an `if`, even inside
+a pair. If you carry the list into the next iteration through an alias,
+the checker cannot prove it stays empty. Give the variable a type such
+as `[Int] & Int` before the loop so the function can infer its return type.
 
 Calling `append` requires a known element type at the call site. A later
 annotation cannot supply it retroactively, so this call produces `RL2001`.

@@ -308,6 +308,7 @@ class ReLangLspSessionTest {
             assertEquals(range(0, binding, 7), handlerHover.get("range"));
             assertEquals("catch problem: Failure", handlerHover.getAsJsonObject("contents").get("value").getAsString());
             checkUnwrap();
+            checkHandleSources();
             send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", URI)));
             assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
             assertTrue(actions(current).isEmpty());
@@ -316,6 +317,28 @@ class ReLangLspSessionTest {
             assertTrue(receive().get("result").isJsonNull());
             send("exit", null, Map.of());
             server.get(5, TimeUnit.SECONDS);
+        }
+    }
+
+    private void checkHandleSources() throws Exception {
+        var source = Files.readString(Path.of("../relang-textmate/test/handle-sources.re")).strip();
+        change(122, source.substring(0, source.indexOf("1ms") + 3));
+        assertTrue(diagnostics(122).getFirst().get("code").getAsString().startsWith("RL1"));
+        var invalid = "[alarm] == [alarm]";
+        change(123, source.replace("alarm == hidden", invalid));
+        assertError(123, "RL2006", source.indexOf("alarm == hidden"), invalid.length());
+        var arity = source.substring(0, source.indexOf("let hidden")).replace(", *Timestamp", "");
+        change(124, arity);
+        assertError(124, "RL2020", arity.indexOf("Awaitable"), "Awaitable<Timestamp>".length());
+        change(125, source);
+        assertTrue(diagnostics(125).isEmpty());
+        for (var entry : Map.of("alarm", "Awaitable<Timestamp, *Timestamp>",
+                "hidden", "*Timestamp", "same", "Bool").entrySet()) {
+            int column = source.indexOf(entry.getKey());
+            var result = hover(column).getAsJsonObject();
+            assertEquals(range(0, column, entry.getKey().length()), result.get("range"));
+            assertEquals("let " + entry.getKey() + ": " + entry.getValue(),
+                    result.getAsJsonObject("contents").get("value").getAsString());
         }
     }
 

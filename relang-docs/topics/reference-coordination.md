@@ -5,6 +5,10 @@ enough. These operations produce a new handle. The expression `await a or b` wai
 whole race, just like `await (a or b)`. Group each wait separately to
 combine Boolean results, as in `(await a catch false) or (await b catch false)`. The worker supports both forms.
 
+Each group has its own [identity](reference-awaitables.md#comparing-handle-identity),
+`id` and `createdAt`. Even repeating the same expression with the same
+operands creates a different group.
+
 ## Waiting for both
 
 On success the result is a [product](reference-products.md) in operand order, even

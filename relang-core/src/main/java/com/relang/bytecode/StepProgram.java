@@ -120,7 +120,7 @@ public final class StepProgram {
         var builtins = List.of(
                 new FunctionSignature("dispatch", List.of(
                         new ParamSignature("action", new ReLangType.StringType(), null),
-                        new ParamSignature("argument", unknown, null)), 2, new ReLangType.AwaitableType(unknown), null),
+                        new ParamSignature("argument", unknown, null)), 2, ReLangType.AwaitableType.primitive(unknown), null),
                 new FunctionSignature("bodySize", List.of(
                         new ParamSignature("body", new ReLangType.BytesType(), null)), 1, new ReLangType.IntType(), null));
         var linked = bundle == null ? null : ModuleLinker.link(bundle.module(), bundle.sources(), builtins);
@@ -546,7 +546,8 @@ public final class StepProgram {
         for (var handle : live.values()) {
             var operation = operations.get(handle.getId());
             var order = handle.getResolutionOrder();
-            if (operation == null || handle.getCreatedAt() != operation.getCreatedAt() || order != operation.getResolutionOrder()
+            if (operation == null || handle.getSequence() != operation.getOrdinal() + 1
+                    || handle.getCreatedAt() != operation.getCreatedAt() || order != operation.getResolutionOrder()
                     || handle.getStatus().equals("FAILED") != operation.getFailed()
                     || handle.hasResult() && !operation.getReplyDigest().equals(replyDigest(handle.getResult()))) {
                 throw new IllegalArgumentException("Operation does not match live handle");

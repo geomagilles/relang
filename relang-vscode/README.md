@@ -48,6 +48,11 @@ In the [fallback example](https://github.com/geomagilles/relang/blob/main/relang
 hover over `total` to see the successful type `Int`. Replace `read(42)`
 with `42` to see `RL2006` on `catch`. Hover over the handler binding `problem` to see `Failure`.
 
+In the [handle example](https://github.com/geomagilles/relang/blob/main/relang-textmate/test/handle-sources.re),
+hover over `alarm` to see `Awaitable<Timestamp, *Timestamp>`. The alias
+`hidden` shows `*Timestamp`. Comparing the handles yields `Bool`.
+Removing the second type argument from `Awaitable` produces `RL2020`.
+
 In the [unwrap example](https://github.com/geomagilles/relang/blob/main/relang-textmate/test/unwrap.re),
 `item!.count!` unwraps two optional values. Hover over `outcome` to see
 `Failure | Int`. Removing `?` from `!Int?` marks the final `!` with

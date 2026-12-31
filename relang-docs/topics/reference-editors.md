@@ -27,6 +27,11 @@ When the compiler cannot tell whether `and` or `or` combines handles
 or tests Boolean values, hover shows `purity unproven`. It still reports
 known waits and snapshot reads.
 
+For [handles](reference-awaitables.md#keeping-the-source-type), hover over
+the binding name to check which type the declaration exposes. A timer
+can show `Awaitable<Timestamp, *Timestamp>` while a second name for the
+same operation shows `*Timestamp` after an explicit annotation.
+
 ### Inlay hints
 
 Enable inlay hints in VS Code to see annotations alongside the source.

@@ -66,7 +66,7 @@ the events your own program needs.
 
 ## Awaitables and failures
 
-- [Awaitables](reference-awaitables.md) — Inspect a handle and wait for its outcome.
+- [Awaitables](reference-awaitables.md) — Read source types, compare handle identity and inspect outcomes.
 - [Timers, requests and signals](reference-operations.md) — Choose a worker operation and understand what wakes it.
 - [Joining and racing operations](reference-coordination.md) — Wait for both results or the first success.
 - [Failures and propagation](reference-failures.md) — Choose a lazy fallback, inspect a failure or propagate it to the caller.

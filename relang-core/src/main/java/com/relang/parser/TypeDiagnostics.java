@@ -26,10 +26,15 @@ final class TypeDiagnostics {
                 "Inspect a failure from an operation or return a business outcome as data.");
     }
 
+    static Spec awaitableArity() {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_DECLARATION, "Awaitable requires exactly two type arguments",
+                "Use Awaitable<T, S> for a visible source or *T to hide it.");
+    }
+
     static Spec invalidUnwrap(ReLangType operand, boolean fallible) {
         var help = switch (operand) {
-            case ReLangType.AwaitableType(var reply) ->
-                    "The `!` binds to the handle before `await`. " + handleUnwrapHelp(reply);
+            case ReLangType.AwaitableType handle ->
+                    "The `!` binds to the handle before `await`. " + handleUnwrapHelp(handle.inner());
             case ReLangType.UnknownType ignored ->
                     "Give the value an explicit optional type before unwrapping it.";
             default -> fallible
