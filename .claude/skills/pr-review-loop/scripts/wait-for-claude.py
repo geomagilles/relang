@@ -93,7 +93,7 @@ def main():
             marker = (read_marker(review["body"], args.sha) if MARKER in review["body"]
                       else {"status": "SIGNED", "sha": args.sha})
             print(json.dumps({**marker, "review_id": review["id"]}))
-            return 2 if marker["status"] == "INCOMPLETE" else 0
+            return 3 if marker["status"] == "INCOMPLETE" else 0
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             sys.exit(f"Timeout waiting for {login} review of {args.sha}")

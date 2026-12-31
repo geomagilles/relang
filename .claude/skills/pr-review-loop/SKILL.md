@@ -131,19 +131,23 @@ The helper looks for a COMMENTED review by `geomagilles` (override with
 summary for completeness and findings. Also inspect signed PR conversation
 summaries separately, verifying identity and commit. Empty reply events,
 silence and status comments cannot establish review. For structured results
-reconcile `FINDINGS` or `CLEAN` with the full discussion. Exit 2 means
-`INCOMPLETE`. On timeout or error refresh all sources, investigate missing
+reconcile `FINDINGS` or `CLEAN` with the full discussion. Exit 2 indicates invalid arguments.
+Exit 3 means `INCOMPLETE`. On timeout or error refresh all sources, investigate missing
 automation and report any blocker. “Plus de commentaire” means Claude found
 nothing outstanding. No separate manual confirmation is required. Check other
 reviewers and actual threads independently.
 
 ## Review outcome
 
-- **Clear** requires a completed automatic Claude review of the live head,
+- **Clear** requires a completed Claude review of the live head (automatic or
+  explicitly requested),
   confirmed conflict-free mergeability, all applicable checks passing, all
   required approvals and no pending review requests, outstanding change requests,
   unresolved threads or unaddressed feedback. Resolving a thread cannot clear
-  a formal request for changes. Require two complete clear reads at least a
+  a formal request for changes. A completed manual rerun matching the verified
+  request ID and SHA supersedes an earlier `INCOMPLETE` result for that SHA.
+  Reconcile all outstanding feedback from both rounds.
+  Require two complete clear reads at least a
   minute apart with identical head, base and discussion. Start with the first
   clear read after the last change. Reset on any activity or partial read.
 - **Pending** applies while work remains. Keep monitoring and fixing issues

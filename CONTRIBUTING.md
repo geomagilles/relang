@@ -157,7 +157,7 @@ installed. Language increments also require local `verifyAll` before merge.
   set -e
   python3 -B .claude/skills/skill-audit/scripts/check.py
   python3 -B .claude/skills/roadmap-audit/scripts/check.py
-  for suite in roadmap-audit skill-audit spec-diff; do
+  for suite in roadmap-audit skill-audit spec-diff pr-review-loop; do
     python3 -B -m unittest discover -s ".claude/skills/$suite/scripts"
   done
   python3 -B -m unittest discover -s .github/scripts
