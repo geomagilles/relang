@@ -49,3 +49,15 @@ UNVERIFIED at publication. After review and standard verification, run
 `./gradlew --continue verifyNative` for both
 [072 cases](../072-execution-trace/verification.md#pending-native-qualification)
 and `NativeInterpreterTest.inspectsDueTimerWithoutFiringIt` in 073.
+
+## 2026-12-31 UTC — Fast verification
+
+On `be10973b85b8b27ba7d8dbbbd3e6175b0456bce7` the isolated indexed
+sources passed `./gradlew --no-daemon --continue verifyFast` in 11m 50s.
+The same untracked examples as in 072 remain outside the PR. Gradle
+executed 19 tasks and reused 29. Test reports show 722 runner, 2,384
+core, 341 documentation and 63 LSP cases without skips or failures.
+All 275 JVM conformance cases, 13 adapter checks, 57 Python tests,
+TextMate and VS Code client checks passed. Full verification including
+Writerside and packaged hosts, review and native qualification remain
+pending at publication.
