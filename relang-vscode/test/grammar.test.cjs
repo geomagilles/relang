@@ -40,6 +40,10 @@ test('TextMate assigns scopes for ReLang tokens in context', async () => {
     expect(entry, 'total', 'entity.name.function');
     expect('private const N = 1', 'private', 'keyword.declaration');
     expect('let constant = 1', 'constant', 'variable.other');
+    const join = fs.readFileSync(path.join(shared, 'test/join.re'), 'utf8').trim();
+    expect(join, 'and', 'keyword.operator.logical');
+    expect(join, 'wait', 'keyword.control');
+    expect(join, 'await', 'keyword.control');
     const cancellation = fs.readFileSync(path.join(shared, 'test/cancel.re'), 'utf8').trim();
     expect(cancellation, 'cancel', 'entity.name.function.call');
     expect('let cancel = 1', 'cancel', 'variable.other');

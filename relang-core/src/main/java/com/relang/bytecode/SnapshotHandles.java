@@ -14,7 +14,7 @@ import java.util.ArrayList;
 /** Per step. The previous checkpoint's lookup table is never itself a root. */
 final class SnapshotHandles {
     private final AwaitableTable reachable = new AwaitableTable();
-    private final ArrayList<AwaitableHandle> results = new ArrayList<>();
+    private final ArrayList<AwaitableHandle> pending = new ArrayList<>();
 
     void includeFrame(FrameState frame) {
         for (var value : frame.getLocals().values()) visit(value, 5, this);
@@ -25,7 +25,7 @@ final class SnapshotHandles {
         if (existing == handle) return;
         if (existing != null) throw new IllegalArgumentException("Conflicting handles for " + handle.getId());
         reachable.register(handle);
-        if (handle.getResult() != null) results.addLast(handle);
+        pending.addLast(handle);
     }
 
     // Mirror StepProgram.checkValueDepth before recursive frame validation and encoding.
@@ -65,7 +65,11 @@ final class SnapshotHandles {
 
     AwaitableTable finish() {
         // Register each ID before following its result. Aliases and cycles terminate here.
-        while (!results.isEmpty()) visit(results.removeLast().getResult(), 5, this);
+        while (!pending.isEmpty()) {
+            var handle = pending.removeLast();
+            for (var child : handle.operation().children()) include(handle.owner().get(child));
+            visit(handle.getResult(), 5, this);
+        }
         return reachable;
     }
 }

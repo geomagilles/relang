@@ -84,9 +84,10 @@ is unavailable. Neither cancels work. A timer selects itself, so after
 
 [Timers, requests and signals](reference-operations.md) and
 [step commands](reference-step.md) expose their own handles as sources.
-Use `await` to read a [group](reference-coordination.md) or an explicitly
-annotated `*T`. In either case the checker cannot see a direct source
-for `wait`. It reports `RL2008` here. Remove the annotation to keep
+For a [join](reference-coordination.md#selecting-the-original-handles),
+`wait` selects a product of the original handles and `await` collects
+their values. A race or an explicitly annotated `*T` has no visible
+source for `wait`. The checker reports `RL2008` here. Remove the annotation to keep
 the full timer type, or read the timestamp with `await alarm`.
 
 <code-block lang="text" src="../examples/awaitables/hidden-wait.re"/>

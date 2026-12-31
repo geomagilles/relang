@@ -102,7 +102,10 @@ reminder.hasSucceeded()
 ```
 
 With a worker that echoes requests, you can start two operations before
-waiting for either. The result follows operand order.
+waiting for either. The result follows operand order. Use
+[`wait (price and count)`](relang-docs/topics/reference-coordination.md#waiting-for-both)
+to select the original handles. A failed join leaves its other operations
+running while the caller handles the failure.
 
 [Source](examples/guides/join.re)
 

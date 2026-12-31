@@ -94,7 +94,7 @@ running effects. Use operation IDs as idempotency keys and serialize updates to 
 execution. Send completions individually, even when two effects finish together.
 
 The [step compiler](reference-step.md) supports `dispatch(action, argument)` and `bodySize(body)`. For `request`, `timer`,
-or joining and racing awaitables, use a managed worker. For signals use the JVM worker. See the
+or races, use a managed worker. You can [join dispatches](reference-step.md#joining-commands) directly. For signals use the JVM worker. See the
 [C ABI](https://github.com/geomagilles/relang/blob/specs/relang-native/README.md#shared-library)
 and [runner prototype](https://github.com/geomagilles/relang/blob/specs/experiments/native-runtime/README.md).
 

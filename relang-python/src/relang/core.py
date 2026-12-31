@@ -74,6 +74,7 @@ class Response:
     invalid_policy: Optional[PolicyError] = None
     event_refused: Optional[str] = None
     invalid_reply: Optional[str] = None
+    join_resolution_time: Optional[int] = None
 
     @property
     def done(self) -> bool:
@@ -159,9 +160,10 @@ def _response(wire: bytes, profile: IntegerProfile, execution_id: str, validatin
         if len({s.operation_id for s in settlements}) != len(settlements):
             raise ValueError("Duplicate settlement")
         fields.discard("settled_actions")
-        if fields == {"terminal_panic"}:
+        if fields == {"terminal_panic"} or (settlements and fields == {"terminal_panic", "join_resolution_time"}):
+            time = message.join_resolution_time if message.HasField("join_resolution_time") else None
             return Response(wire, execution_id, "panic", panic=_panic(message.terminal_panic, execution_id),
-                            settled_actions=settlements)
+                            settled_actions=settlements, join_resolution_time=time)
         if fields not in ({"state"}, {"state", "commands"}):
             raise ValueError("Missing or conflicting response alternatives")
         state = message.state

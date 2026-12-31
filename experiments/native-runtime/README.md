@@ -178,11 +178,15 @@ separate from [worker snapshots](../../relang-core/README.md#durable-execution).
 - A strict JSON record mismatch exposes `INVALID_RECORD_CAST` with
   `recordError` in the manifest. Reopening preserves the bounded field
   path, expected type and observed kind.
-- `ReLang-step/13` modules record the compiler's language identity. Loading fails
+- `ReLang-step/14` modules record the compiler's language identity. Loading fails
   before the first start if it differs from the runtime identity. Modules bind the entire imported source closure, selected module, function, argument and result contracts and linked declarations to the artifact digest. They include source references and structured loops for the instrumented bytecode. The loader
   rejects earlier module formats before reading the instructions. Recompile source for new runs.
 - [StepState](../../relang-core/src/main/proto/step.proto) binds the execution ID, operation counter
   and checked start, continuation or terminal outcome to the module digest. Keep the original module for each execution.
+  Its join history preserves the original operand IDs, repetitions and the first
+  failed operand across restarts. A leaf reply can wake a join. A failed join
+  leaves other work eligible until explicit cancellation or owner failure.
+  Only dispatches enter the outbox. Races require the durable worker.
 - [`ReLang-runner/7`](../../development/decisions/011-immutable-map-snapshots.md) uses snapshot format 6 for typed maps and ordered pairs and stores
   the execution ID, original and last-used runtime identities, module digest,
   snapshot format, language identity, action signatures, code version and

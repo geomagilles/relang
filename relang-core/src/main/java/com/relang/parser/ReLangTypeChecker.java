@@ -2882,8 +2882,11 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         TypeExpansionLimit.check(children);
         shapes.put(ctx, new Shape(kind, List.copyOf(children), List.of()));
         var results = children.stream().map(t -> ((ReLangType.AwaitableType) t).inner()).toList();
-        return new ReLangType.AwaitableType(kind.equals("and") ? ReLangType.product(results)
-                : ReLangType.union(results));
+        if (kind.equals("and")) {
+            var sources = results.stream().map(ReLangType.AwaitableType::new).toList();
+            return new ReLangType.AwaitableType(ReLangType.product(results), ReLangType.product(sources));
+        }
+        return new ReLangType.AwaitableType(ReLangType.union(results));
     }
 
     private void appendOperand(List<ReLangType> children, String kind, ReLangParser.ExprContext operand,

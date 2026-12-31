@@ -79,7 +79,9 @@ class GoldenRecoveryTest {
                     }
                     var loaded = store.read();
                     var state = loaded.state();
-                    var handles = List.copyOf(state.getAwaitableTable().getAll().values());
+                    var table = state.getAwaitableTable();
+                    var handles = table.getAll().values().stream()
+                            .filter(h -> h.operation().kind() == Operation.Kind.REQUEST).toList();
                     for (var command : step.response().getCommandsList()) created.add(command.getOperationId());
                     var inbox = ManagedInbox.decode(Files.readAllBytes(dir.resolve("state.inbox")));
                     assertEquals(namespace, inbox.getNamespace());
@@ -111,6 +113,20 @@ class GoldenRecoveryTest {
                         if (handle.isResolved()) assertEquals(handle.operation().argument(), handle.getResult());
                     }
                     var expected = step.response().getState();
+                    assertEquals(handles.size() + expected.getJoinsCount(), table.getAll().size());
+                    for (var join : expected.getJoinsList()) {
+                        var group = table.get(join.getId());
+                        assertNotNull(group);
+                        assertEquals(Operation.Kind.AND, group.operation().kind());
+                        assertEquals(join.getOrdinal() + 1, group.sequence());
+                        assertEquals(join.getChildrenList(), group.operation().children());
+                        assertEquals(join.getResolutionOrder() == 0, group.isPending());
+                        assertEquals(join.getWinner(), group.operation().winner());
+                        if (group.isResolved()) {
+                            assertEquals(ReLangProduct.fold(join.getChildrenList().stream()
+                                    .map(id -> table.get(id).getResult()).toList()), group.getResult());
+                        }
+                    }
                     assertEquals(expected.hasResult(), state.closed());
                     if (state.closed()) {
                         assertEquals(expected.getResult().getLongValue(), state.terminalResult());
@@ -118,7 +134,11 @@ class GoldenRecoveryTest {
                             assertEquals(705L, state.terminalResult());
                             assertEquals(3, keys.size());
                         }
-                        if (scenario.id().equals("wait-await")) {
+                        if (scenario.id().equals("direct-join")) {
+                            assertEquals(1, expected.getJoinsCount());
+                            assertEquals(2, table.get(expected.getJoins(0).getId()).observations());
+                            assertTrue(handles.stream().allMatch(h -> h.observations() == 0));
+                        } else if (scenario.id().equals("wait-await")) {
                             assertEquals(List.of(2L, 1L), handles.stream().map(AwaitableHandle::observations).toList());
                         } else {
                             assertTrue(handles.stream().allMatch(h -> h.observations() == 1));

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### 2026-12-31 — 034 Join without canceling siblings
+
+- Select original handles in operand order with `wait (a and b)`.
+  Collect ordered results with `await (a and b)`. Preserve nested groups
+  and leave siblings live after the first failure.
+- Recover step joins across replies under [RFC 017](decisions/017-step-composites.md).
+  Flat step joins support up to 48 scalar operands. Structured replies
+  must fit the remaining depth.
+- [Standard verification](versions/034-direct-joins/verification.md)
+  passed. Native qualification remains pending through 036.
+
 ### 2026-12-31 — 033 Explicit cancellation and owner closure
 
 - Call `h.cancel()` or `tasks.cancel()` to withdraw local waits and

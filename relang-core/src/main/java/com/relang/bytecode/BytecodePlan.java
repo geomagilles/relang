@@ -40,7 +40,7 @@ record BytecodePlan(List<Function> functions, Map<String, UserTypeInfo> declarat
     record Constant(Slot target, Object value) implements Value {}
     record Copy(Slot target, Slot value) implements Value {}
     enum Operator {
-        JSON_VALUE, IS_HANDLE, SIZE, TO_FLOAT, SAFE_TO_FLOAT, TO_INT, SAFE_TO_INT, PARSE_INT, NEGATE, SAFE_NEGATE,
+        JSON_VALUE, SELECT_SOURCE, AND_HANDLE, IS_HANDLE, SIZE, TO_FLOAT, SAFE_TO_FLOAT, TO_INT, SAFE_TO_INT, PARSE_INT, NEGATE, SAFE_NEGATE,
         NOT, STRING, CONDITION, AND, OR, GUARD,
         RANGE_START, RANGE_END, NO_MATCH, NO_GUARD, IS_PRODUCT, PRODUCT_LEFT, PRODUCT_RIGHT
     }

@@ -374,6 +374,81 @@ class EngineReplayTest {
         assertEquals(103, pair.getComponents(1).getProductValue().getComponents(1).getTimestampMillis());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"chain", "nested", "named", "hidden", "repeated"})
+    void selectsOriginalDirectHandlesAndCollectsValuesAfterRecovery(String shape) throws IOException {
+        var expression = switch (shape) {
+            case "chain" -> "let group = a and b and c";
+            case "nested" -> "let group = a and (b and c)";
+            case "named" -> "let pair = b and c; let group = a and pair";
+            case "hidden" -> "let pair: *(Timestamp & Timestamp) = b and c; let group = a and pair";
+            case "repeated" -> "let group = a and b and c and b";
+            default -> throw new AssertionError(shape);
+        };
+        var script = Source.create("relang", """
+                let a = timer(1ms)
+                let b = timer(2ms)
+                let c = timer(3ms)
+                %s
+                let selected = wait group catch return
+                let values = await group catch return
+                await timer(1ms)
+                (selected & values)
+                """.formatted(expression));
+        var root = applied(ManagedTransition.apply(script, "v1", null, START));
+        var ids = root.commands().stream().map(Command::operationId).toList();
+        assertEquals(3, ids.size());
+        var state = root.state();
+        var group = state.getAwaitedHandleId();
+        var direct = state.getAwaitablesOrThrow(group).getOperation().getChildrenList();
+        var times = List.of(new ReLangTimestamp(101), new ReLangTimestamp(102), new ReLangTimestamp(103));
+        ReLangProduct expected;
+        if (shape.equals("chain")) {
+            assertEquals(ids, direct);
+            expected = ReLangProduct.fold(times);
+        } else if (shape.equals("repeated")) {
+            assertEquals(List.of(ids.getFirst(), ids.get(1), ids.getLast(), ids.get(1)), direct);
+            expected = ReLangProduct.combine(ReLangProduct.fold(times), times.get(1));
+        } else {
+            assertEquals(2, direct.size());
+            assertEquals(ids.getFirst(), direct.getFirst());
+            assertEquals(ids.subList(1, 3), state.getAwaitablesOrThrow(direct.getLast()).getOperation().getChildrenList());
+            expected = ReLangProduct.combine(times.getFirst(), ReLangProduct.fold(times.subList(1, 3)));
+        }
+        for (int i : List.of(2, 1, 0)) {
+            var event = new Envelope("job", "tick" + i, 110, new TimerFired(ids.get(i), 101 + i));
+            var restored = ResumableState.fromJson(ResumableState.fromProto(state).toJson());
+            state = applied(ManagedTransition.apply(script, "v1", restored.toProto(), event)).state();
+            assertEquals(direct, state.getAwaitablesOrThrow(group).getOperation().getChildrenList());
+        }
+        var gate = new Envelope("job", "gate", 111, new TimerFired(state.getAwaitedHandleId(), 111));
+        var done = applied(ManagedTransition.apply(script, "v1", ResumableStateProto.parseFrom(state.toByteArray()), gate));
+        var finalState = ResumableState.fromProto(done.state());
+        var table = finalState.getAwaitableTable();
+        var answer = assertInstanceOf(ReLangProduct.class, finalState.terminalResult());
+        assertEquals(ReLangProduct.fold(direct.stream().map(table::get).toList()), answer.get(0));
+        assertEquals(expected, answer.get(1));
+        assertEquals(2, table.get(group).observations());
+        for (var id : direct) assertEquals(0, table.get(id).observations());
+    }
+
+    @Test
+    void createsRightOperandAfterEarlyFailureButShortCircuitsBooleanAnd() {
+        var source = Source.create("relang", """
+                let a = timer(2h)
+                a.cancel()
+                let skipped = false and request("skipped", 1, 1, 10s).hasSucceeded()
+                let group = a and request("live", 7, 1, 10s)
+                group.hasFailed() and not skipped
+                """);
+        var done = applied(ManagedTransition.apply(source, "v1", null, START));
+        assertEquals(StateValueCodec.toProto(true), done.state().getTerminalResult());
+        assertEquals(1, done.commands().size());
+        var live = assertInstanceOf(Dispatch.class, done.commands().getFirst());
+        assertEquals("live", live.action());
+        assertFalse(done.state().getAwaitablesOrThrow(live.operationId()).getCancellationRequested());
+    }
+
     @Test
     void losingJoinCannotWithdrawItsTimerThroughReceiveCancellation() {
         var script = Source.create("relang", """

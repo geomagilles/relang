@@ -80,6 +80,9 @@ Connecting an external LSP client there requires separate setup.
   the prefixes `wait` and `await` yield a handle and its result respectively.
   After `catch return`, hover shows `*Timestamp` for `selected` and `Timestamp`
   for `fired`. The server reports `RL2008` on `wait hidden`.
+- In the [join example](../relang-textmate/test/join.re), hover shows
+  `*Timestamp & *Timestamp` for `selected` and `Timestamp & Timestamp`
+  for `values`. Only `pair` retains the source needed for `wait`.
 - In the [cancellation example](../relang-textmate/test/cancel.re),
   hover over `stopped` to see `Unit`. Replacing `tasks.cancel()` with
   `[1, 2].cancel()` produces `RL2010` on the entire call.

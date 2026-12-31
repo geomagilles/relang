@@ -68,6 +68,8 @@ Start a step example with `// Step script` or `// Step module: orders.notify [7]
 End with one line per event. Give the clock in UTC milliseconds, then `start`,
 `resume`, `cancel` or a zero-based command index and JSON reply joined by `=`.
 List new commands in order and the expected wait index or terminal outcome.
+For a [join of dispatches](examples/step/join.re), use `wait=join(0,1)` to
+check the pending join and its direct command indices in operand order.
 See [state formats](topics/reference-state-format.md).
 
 [ExampleSurfaceTest](src/test/java/com/relang/docs/ExampleSurfaceTest.java)

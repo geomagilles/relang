@@ -303,6 +303,64 @@ public record CheckReference(Path store, String library) {
         return Completion.newBuilder().setOperationId(action.getOperationId()).setValue(action.getArgument()).build();
     }
 
+    private void joinRecovery() throws Throwable {
+        var queued = start("later-join", """
+                let a = dispatch("remote", 1)
+                let b = dispatch("echo", 2)
+                let c = dispatch("echo", 3)
+                await b
+                await (a and c)
+                42
+                """);
+        var nested = new ReLangList(List.of());
+        for (int i = 0; i < 47; i++) nested = new ReLangList(List.of(nested));
+        var receipt = Completion.newBuilder().setOperationId(queued.getCommands(0).getOperationId())
+                .setValue(StateValueCodec.toProto(nested)).build();
+        try (var host = new WorkflowRunner(store)) {
+            host.enqueue("later-join", echo(queued.getCommands(1)), 11);
+            host.enqueue("later-join", receipt, 12);
+            var pending = host.processNext("later-join").response().getState();
+            check(pending.getJoinsCount() == 1 && pending.hasCheckpoint(), pending);
+        }
+        try (var host = new WorkflowRunner(store)) {
+            host.enqueue("later-join", receipt, 13);
+            var parked = host.processNext("later-join").response().getState();
+            check(parked.hasCheckpoint() && !host.hasQueuedReply("later-join"), parked);
+            host.enqueue("later-join", receipt, 14);
+            check(!host.hasQueuedReply("later-join"), "Duplicate reply entered the inbox");
+            host.enqueue("later-join", echo(queued.getCommands(2)), 15);
+            var result = host.processNext("later-join").response().getState().getResult();
+            check(result.getLongValue() == 42, result);
+        }
+
+        var first = start("join-recovery", """
+                let a = dispatch("fail", "offline")
+                let b = dispatch("echo", 2)
+                let group = a and b
+                let result = await group
+                await dispatch("echo", 3)
+                group.cancel()
+                result
+                """);
+        var a = first.getCommands(0);
+        var b = first.getCommands(1);
+        var failed = cli("join-recovery", "next", a.getOperationId());
+        var decision = failed.getState().getJoins(0);
+        check(decision.getWinner().equals(a.getOperationId()) && decision.getResolutionOrder() == 2, decision);
+        pending(failed, List.of(2L, 3L));
+        try (var host = new WorkflowRunner(store)) {
+            var sibling = host.deliveries("join-recovery").get(1);
+            check(sibling.eligible() && sibling.command().equals(b), sibling);
+        }
+        var gate = failed.getCommands(1);
+        var closed = cli("join-recovery", "next", gate.getOperationId());
+        var state = closed.getState();
+        check(state.getJoins(0).equals(decision) && state.getOperations(1).getCancellationReason().equals("requested")
+                && state.getOperations(1).getFailed() && closed.getCommandsCount() == 0
+                && state.getResult().getFailure().getTypeName().equals("AndFailed"), closed);
+        check(next("join-recovery").equals(closed), "Reopened a failed join");
+    }
+
     private void explicitCancellation() throws Throwable {
         var source = """
                 let gate = dispatch("echo", 1)
@@ -602,6 +660,7 @@ public record CheckReference(Path store, String library) {
         host.lifecycle();
         host.lateBeforeAck();
         host.explicitCancellation();
+        host.joinRecovery();
         new CheckIdentity(host.store().resolve("identity"), host.library()).verify(args[1]);
         host.fixture("types/optional-navigation", LocalValue.ValueCase.STRING_VALUE);
         host.fixture("durability/optional-navigation", LocalValue.ValueCase.STRING_VALUE);

@@ -164,6 +164,7 @@ public final class StepWire {
                     || !response.getResourceLimit().getUnknownFields().asMap().isEmpty()
                     || !response.getInvalidPolicy().getUnknownFields().asMap().isEmpty()
                     || !response.getTerminalPanic().getUnknownFields().asMap().isEmpty()
+                    || response.hasJoinResolutionTime() && (!response.hasTerminalPanic() || response.getSettledActionsCount() == 0)
                     || !response.hasState() && response.getCommandsCount() != 0
                     || !response.hasState() && !response.hasTerminalPanic() && response.getSettledActionsCount() != 0) {
                 throw new StepException(INVALID_REQUEST, "Inconsistent step response");

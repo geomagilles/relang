@@ -1,0 +1,1 @@
+let icon = "😀"; let a = timer(1ms); let b = timer(2ms); let pair = a and b; let hidden: *(Timestamp & Timestamp) = pair; let selected = wait pair catch return; let values = await hidden catch return; values

@@ -46,7 +46,7 @@ unit|wheel)
     "$JAVA_HOME/bin/java" -cp "$build/compiler:$cp" RunnerFixtures "$root/conformance/events" "$build/fixtures"
     cp "$root/conformance/events/queued/"*.* "$build/fixtures/"
     cp "$root/conformance/events/transitive-calls/worker.re" "$build/fixtures/transitive-calls.re"
-    for fixture in handle-identity wait-await; do
+    for fixture in handle-identity wait-await direct-join; do
         mkdir -p "$build/fixtures/$fixture"
         cp "$root/conformance/events/$fixture/"*.* "$build/fixtures/$fixture/"
     done

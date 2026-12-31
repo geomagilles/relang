@@ -10,8 +10,10 @@ import com.relang.parser.ReLangTypeChecker.UserTypeInfo;
 import com.relang.parser.TypeError;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Reject programs that the step protocol could start but never finish. */
 final class StepValidator {
@@ -27,17 +29,70 @@ final class StepValidator {
         for (var function : plan.functions()) {
             // Loop bodies are nested inside Repeat operations.
             var ops = BytecodePlan.operations(function.body()).toList();
-            ops.forEach(validator::operation);
+            var payloads = new HashSet<Integer>();
+            // Only propagate through single assignments. A later CHECK_BINDING
+            // can replace a dynamically typed local with a handle.
+            int[] writes = new int[function.slots().size()];
+            for (var op : ops) {
+                if (op instanceof BytecodePlan.Await await) payloads.add(await.target().index());
+                if (op instanceof BytecodePlan.Value value) writes[value.target().index()]++;
+                if (op instanceof BytecodePlan.Field field) writes[field.target().index()]++;
+            }
+            for (var op : ops) {
+                // Transfer checks exclude handles throughout a reply, including its fields and elements.
+                switch (op) {
+                    case BytecodePlan.Copy copy -> payloadRead(copy.target(), copy.value(), writes, payloads);
+                    case BytecodePlan.Field field -> payloadRead(field.target(), field.receiver(), writes, payloads);
+                    case BytecodePlan.Binary binary -> {
+                        switch (binary.operator().kind()) {
+                            case INDEX, SAFE_INDEX, ELEMENT -> payloadRead(binary.target(), binary.left(), writes, payloads);
+                            default -> { }
+                        }
+                    }
+                    default -> { }
+                }
+                validator.operation(op, payloads);
+                // An admitted dynamic OR can only produce a Boolean in the step host.
+                if (op instanceof BytecodePlan.Binary binary && binary.operator().kind() == BytecodePlan.BinaryKind.OR) {
+                    payloads.add(binary.target().index());
+                }
+            }
             if (function.name().equals(BytecodePlan.ENTRY)) scriptResult = validator.result(ops);
         }
         return java.util.Objects.requireNonNull(scriptResult);
     }
 
-    // The protocol has no timer, signal or composite-resolution events.
-    private void operation(BytecodePlan.Op op) {
+    private static void payloadRead(Slot target, Slot source, int[] writes, Set<Integer> payloads) {
+        if (writes[target.index()] == 1 && payloads.contains(source.index())) payloads.add(target.index());
+    }
+
+    private static int productDepth(ReLangType type) {
+        if (type instanceof ReLangType.ProductType pair) {
+            return 1 + Math.max(productDepth(pair.components().getFirst()), productDepth(pair.components().getLast()));
+        }
+        if (type instanceof ReLangType.UnionType union) {
+            return union.alternatives().stream().mapToInt(StepValidator::productDepth).max().orElse(0);
+        }
+        return 0;
+    }
+
+    // The protocol has no timer, signal or race events.
+    private void operation(BytecodePlan.Op op, Set<Integer> payloads) {
         var managed = switch (op) {
             case BytecodePlan.Receive ignored -> true;
-            case BytecodePlan.Coordinate ignored -> true;
+            case BytecodePlan.Coordinate coordination -> {
+                if (!coordination.all()) yield true;
+                var type = coordination.target().type();
+                boolean tooDeep = type instanceof ReLangType.AwaitableType handle
+                        ? productDepth(handle.inner()) > StepProgram.MAX_JOIN_PAIRS
+                        : coordination.children().size() > StepProgram.MAX_JOIN_PAIRS + 1
+                          && coordination.children().stream().noneMatch(child -> payloads.contains(child.index()));
+                if (tooDeep) {
+                    throw error(coordination.location(), "Join exceeds the step checkpoint nesting limit",
+                            "Use at most " + (StepProgram.MAX_JOIN_PAIRS + 1) + " direct operands or balance nested joins.");
+                }
+                yield false;
+            }
             case BytecodePlan.Invoke call -> switch (call.function().name()) {
                 case "timer", "request" -> true;
                 case "dispatch" -> {
@@ -49,11 +104,18 @@ final class StepValidator {
                 }
                 default -> false;
             };
-            // Operands of unknown type may be Booleans. AwaitableTable.combine rejects handles at runtime.
-            case BytecodePlan.Binary binary -> switch (binary.operator().kind()) {
-                case AND, OR -> binary.target().type() instanceof ReLangType.AwaitableType;
-                default -> false;
-            };
+            // Boolean short circuiting lowers to branches. A dynamic OR can
+            // hide a race unless one operand is known to be a payload.
+            case BytecodePlan.Binary binary -> {
+                if (binary.operator().kind() == BytecodePlan.BinaryKind.OR
+                        && !(binary.left().type() instanceof ReLangType.BoolType)
+                        && !(binary.right().type() instanceof ReLangType.BoolType)
+                        && !payloads.contains(binary.left().index()) && !payloads.contains(binary.right().index())) {
+                    throw error(binary.operator().location(), "Cannot distinguish a Boolean or from a handle race",
+                            "Annotate the operands, for example `let x: Bool = ...`, or run a race with a durable worker.");
+                }
+                yield false;
+            }
             default -> false;
         };
         if (managed) throw new IllegalArgumentException("This operation requires a durable worker");

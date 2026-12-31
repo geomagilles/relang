@@ -58,6 +58,7 @@ class CompositeFailureTest {
                 await (timer(1ms) or x);
                 let r = receive<Go>();
                 await (x and r);
+                r.cancel();
                 await (%s)
                 """.formatted(operands);
         var table = new AwaitableTable();
@@ -73,14 +74,18 @@ class CompositeFailureTest {
         var inputs = table.get(waiting.getAwaitedHandleId()).operation().children();
         var request = table.get(inputs.getFirst());
         var receive = table.get(inputs.getLast());
-        assertTrue(request.cancellationRequested() && receive.cancellationRequested());
-        assertTrue(request.resolutionOrder() < receive.resolutionOrder());
+        assertTrue(request.cancellationRequested());
+        assertTrue(receive.isPending());
+        assertFalse(receive.cancellationRequested());
         for (var copy : List.of(waiting, ResumableState.fromJson(waiting.toJson()),
                 ResumableState.fromProtoBytes(waiting.toProtoBytes()))) {
             var restored = copy.getAwaitableTable();
             restored.beginManaged("run", 5);
             var result = assertInstanceOf(ReLangFailure.class, program(source, restored).resume(copy));
             assertEquals("AndFailed", result.getMessage());
+            var withdrawn = restored.get(receive.getId());
+            assertEquals("requested", withdrawn.cancellationReason());
+            assertTrue(request.resolutionOrder() < withdrawn.resolutionOrder());
             assertEquals(request.getResult(), result.member("cause"));
             assertEquals(request.getId(), restored.get(result.sourceId()).operation().winner());
             var terminal = new ResumableState();
@@ -96,6 +101,7 @@ class CompositeFailureTest {
                 let nested = receive<Go>() and receive<Go>();
                 let x = request("x", 1, 1, 5ms);
                 await (nested and x);
+                nested.cancel();
                 await (nested and x)
                 """;
         var table = new AwaitableTable();
@@ -108,9 +114,11 @@ class CompositeFailureTest {
         var restored = saved.getAwaitableTable();
         var group = restored.get(saved.getAwaitedHandleId());
         var nested = restored.get(group.operation().children().getFirst());
+        assertTrue(nested.isPending());
+        assertFalse(nested.cancellationRequested());
+        var result = assertInstanceOf(ReLangFailure.class, program(source, restored).resume(saved));
         assertTrue(nested.isFailed());
         assertTrue(group.resolutionOrder() < nested.resolutionOrder());
-        var result = assertInstanceOf(ReLangFailure.class, program(source, restored).resume(saved));
         assertNotEquals(group.getId(), result.sourceId());
         var cause = assertInstanceOf(ReLangFailure.class, result.member("cause"));
         assertEquals("ActionTimedOut", cause.getMessage());

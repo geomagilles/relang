@@ -622,8 +622,8 @@ class StepProgramTest {
     void checksCompilerIdentityBeforeLoadingInstructions() throws IOException {
         var bytes = StepProgram.compile("42");
         try (var header = new java.io.DataInputStream(new java.io.ByteArrayInputStream(bytes))) {
-            assertEquals("ReLang-step/13/truffle-25.6.5.1", header.readUTF());
-            for (var tag : List.of("ReLang-step/12", "ReLang-step/14")) {
+            assertEquals("ReLang-step/14/truffle-25.6.5.1", header.readUTF());
+            for (var tag : List.of("ReLang-step/13", "ReLang-step/15")) {
                 var altered = bytes.clone();
                 var version = tag.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
                 System.arraycopy(version, 0, altered, Short.BYTES, version.length);
@@ -1167,17 +1167,60 @@ class StepProgramTest {
     }
 
     @Test
-    void refusesToCombineHandlesHiddenBehindUnknownTypes() throws IOException {
-        var program = program("""
+    void refusesToRaceHandlesHiddenBehindUnknownTypes() {
+        var error = assertThrows(ReLangTypeCheckException.class, () -> StepProgram.compile("""
                 var a = await dispatch("input", 1);
                 var b = a;
                 a = dispatch("a", 1);
                 b = dispatch("b", 2);
-                await (a and b);
+                await (a or b);
+                """)).getErrors().getFirst();
+        assertEquals(5, error.line());
+        assertTrue(error.help().contains("Bool"));
+        assertTrue(error.help().contains("durable worker"));
+    }
+
+    @Test
+    void acceptsBooleanFieldsFromAnOpaqueReply() throws IOException {
+        var program = program("""
+                type Decision { approved: Bool, waived: Bool }
+                let a = await dispatch("a", 1)
+                if a.approved or a.waived { 1 } else { 0 }
                 """);
-        var start = program.step(START);
-        var error = assertRejected(PROGRAM_FAILED, program, reply(start.getState(), start.getCommands(0).getOperationId(), number(1)));
-        assertTrue(error.getMessage().contains("durable worker"));
+        var first = program.step(START);
+        var decision = new ReLangRecord("Decision", Map.of("approved", false, "waived", true));
+        var done = program.step(reply(first.getState(), first.getCommands(0).getOperationId(), StateValueCodec.toProto(decision)));
+        assertEquals(number(1), done.getState().getResult());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"wait", "await"})
+    void checksJoinDepthBeforeDispatchAndAllowsTheLastFittingPair(String prefix) throws IOException {
+        var declarations = new StringBuilder();
+        var operands = new java.util.StringJoiner(" and ");
+        for (int i = 0; i < 48; i++) {
+            declarations.append("let a").append(i).append(" = dispatch(\"echo\", ").append(i).append(")\n");
+            operands.add("a" + i);
+        }
+        var source = declarations + "let g = " + operands + "\nlet r = " + prefix
+                + " g catch return\nawait dispatch(\"gate\", 0) catch return\n42";
+        var program = program(source);
+        var first = program.step(START);
+        assertEquals(48, first.getCommandsCount());
+        var next = first;
+        for (var command : first.getCommandsList()) {
+            next = program.step(reply(next.getState(), command.getOperationId(), command.getArgument()));
+        }
+        var saved = StepState.parseFrom(next.getState().toByteArray());
+        program.validate(saved);
+        var done = program.step(reply(saved, next.getCommands(0).getOperationId(), number(0)));
+        assertEquals(number(42), done.getState().getResult());
+        for (var invalid : List.of(source.replace("let g = a0", "let g = a0 and a0"),
+                source.replace("let g = a0", "let pair = a0 and a0; let g = pair"))) {
+            var error = assertThrows(ReLangTypeCheckException.class, () -> StepProgram.compile(invalid)).getErrors().getFirst();
+            assertEquals(49, error.line());
+            assertTrue(error.help().contains("48"));
+        }
     }
 
     @Test
@@ -2065,6 +2108,49 @@ class StepProgramTest {
         var second = program.step(reply(first.getState(), first.getCommands(0).getOperationId(), yes));
         var done = program.step(reply(second.getState(), second.getCommands(0).getOperationId(), yes));
         assertEquals(yes, done.getState().getResult());
+    }
+
+    @Test
+    void combinesOpaqueHandleChainsOnceAndPreservesGroupedBooleans() throws IOException {
+        var program = program("""
+                var a = await dispatch("input", 1)
+                var b = a
+                a = dispatch("a", 1)
+                b = dispatch("b", 2)
+                await (a and b and b)
+                """);
+        var first = program.step(START);
+        var waiting = program.step(reply(first.getState(), first.getCommands(0).getOperationId(), number(1)));
+        assertEquals(1, waiting.getState().getJoinsCount());
+        var a = waiting.getCommands(0).getOperationId();
+        var b = waiting.getCommands(1).getOperationId();
+        assertEquals(List.of(a, b, b), waiting.getState().getJoins(0).getChildrenList());
+        var early = program.step(reply(waiting.getState(), b, number(2)));
+        var done = program.step(reply(early.getState(), a, number(1)));
+        assertEquals("((1 & 2) & 2)", StateValueCodec.fromProto(done.getState().getResult(), null).toString());
+
+        var bool = program("""
+                let a = await dispatch("a", 1)
+                let b = await dispatch("b", 2)
+                ((a or b) or (a or b)) and a and (await dispatch("skipped", 3))
+                """);
+        var left = bool.step(START);
+        var right = bool.step(reply(left.getState(), left.getCommands(0).getOperationId(),
+                LocalValue.newBuilder().setBoolValue(false).build()));
+        var closed = bool.step(reply(right.getState(), right.getCommands(0).getOperationId(),
+                LocalValue.newBuilder().setBoolValue(true).build()));
+        assertEquals(0, closed.getCommandsCount());
+        assertEquals(LocalValue.newBuilder().setBoolValue(false).build(), closed.getState().getResult());
+    }
+
+    @Test
+    void shortCircuitsBooleanReplyWithoutStartingARace() throws IOException {
+        var program = program("let a = await dispatch(\"a\", 1); a or (await dispatch(\"b\", 2));");
+        var first = program.step(START);
+        var yes = LocalValue.newBuilder().setBoolValue(true).build();
+        var done = program.step(reply(first.getState(), first.getCommands(0).getOperationId(), yes));
+        assertEquals(yes, done.getState().getResult());
+        assertEquals(0, done.getCommandsCount());
     }
 
     @Test

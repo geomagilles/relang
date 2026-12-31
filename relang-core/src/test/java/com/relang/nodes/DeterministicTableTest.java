@@ -36,6 +36,8 @@ class DeterministicTableTest {
             assertEquals(10, next.now());
             assertTrue(next.fireDue());
             assertFalse(next.fireDue());
+            assertTrue(next.get(receive.getId()).isPending());
+            next.cancel(next.get(receive.getId()));
             assertEquals("ActionTimedOut", ((ReLangFailure) next.get(request.getId()).getResult()).getMessage());
             var aggregate = (ReLangFailure) next.get(join.getId()).getResult();
             assertEquals("AndFailed", aggregate.getMessage());
@@ -96,6 +98,32 @@ class DeterministicTableTest {
     }
 
     @Test
+    void rejectsSuccessfulJoinWithReorderedValuesOrMissingDecision() {
+        var table = new AwaitableTable();
+        table.beginManaged("job", 1);
+        var first = table.receive("First");
+        var second = table.receive("Second");
+        var join = table.combine(true, first, second);
+        second.resolve(2L);
+        first.resolve(1L);
+        var state = new ResumableState();
+        state.pushFrame(new FrameState(Map.of(), List.of(1)));
+        state.setAwaitedHandleId(join.getId());
+        state.capture("source", "bindings", null, table, null);
+        var saved = state.toProto();
+        var original = saved.getAwaitablesOrThrow(join.getId());
+        for (var invalid : List.of(
+                original.toBuilder().setResult(StateValueCodec.toProto(ReLangProduct.combine(2L, 1L))).build(),
+                original.toBuilder().setStatus("PENDING").clearResult().clearResolutionOrder().clearResolvedAt().build())) {
+            var damaged = saved.toBuilder().putAwaitables(join.getId(), invalid).clearChecksum();
+            damaged.setChecksum(SnapshotCodec.checksum(damaged.build()));
+            assertThrows(SnapshotException.class, () -> ResumableState.fromProto(damaged.build()));
+        }
+        join.restoreResult(ReLangProduct.combine(2L, 1L), join.resolvedAt(), join.resolutionOrder());
+        assertThrows(SnapshotException.class, () -> ResumableState.fromJson(state.toJson()));
+    }
+
+    @Test
     void joinsChooseEarliestRecordedFailureAndRejectSubstitution() {
         var table = new AwaitableTable();
         table.beginManaged("job", 1);
@@ -138,6 +166,8 @@ class DeterministicTableTest {
             table.beginManaged("job", 5);
             assertTrue(table.fireDue());
             assertEquals(request.getId(), join.operation().winner());
+            assertTrue(nested.isPending());
+            table.cancel(nested);
             assertRejectedCause(state, join.getId(), (ReLangFailure) nested.getResult());
         }
     }
@@ -157,6 +187,8 @@ class DeterministicTableTest {
         table.beginManaged("job", 5);
         assertTrue(table.fireDue());
         assertEquals(nested.getId(), join.operation().winner());
+        assertTrue(receive.isPending());
+        table.cancel(receive);
         assertRejectedCause(state, join.getId(), (ReLangFailure) receive.getResult());
     }
 
@@ -195,6 +227,26 @@ class DeterministicTableTest {
             assertTrue(jsonError.getMessage().contains("Invalid aggregate failure"));
         }
         assertEquals(original, ResumableState.fromProto(original).toProto());
+    }
+
+    @Test
+    void stepJoinsKeepOrdinalGapsAndDistinctDecisionOrders() {
+        var table = new AwaitableTable();
+        table.beginStep("job", 1, 4);
+        var first = table.dispatch("a", null);
+        assertEquals(AwaitableTable.stepOperationId("job", 5), table.newId());
+        var second = table.dispatch("b", null);
+        var join = table.combine(true, first, second);
+        assertEquals(5, first.sequence());
+        assertEquals(7, second.sequence());
+        assertEquals(8, join.sequence());
+        assertEquals(AwaitableTable.stepOperationId("job", 7), join.getId());
+        second.resolve(2L);
+        first.resolve(1L);
+        assertEquals(1, second.resolutionOrder());
+        assertEquals(2, first.resolutionOrder());
+        assertEquals(3, join.resolutionOrder());
+        assertEquals(ReLangProduct.combine(1L, 2L), join.getResult());
     }
 
     @Test

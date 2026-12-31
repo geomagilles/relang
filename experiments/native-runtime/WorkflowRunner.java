@@ -288,6 +288,12 @@ public final class WorkflowRunner implements AutoCloseable {
         if (local && !locallyEligible(id, completion.getOperationId())) {
             throw new IllegalStateException("Local command is no longer available");
         }
+        // The journal was validated on open. A retry of an admitted receipt
+        // keeps its original budget, even if a later join has formed.
+        for (var pending : saved.journal().getInboxList()) {
+            if (pending.hasCompletion() && pending.getCorrectable().isEmpty()
+                    && pending.getCompletion().equals(completion)) return;
+        }
         String reason = "";
         try {
             validateInput(admitted, completion, nowMillis);
@@ -659,7 +665,7 @@ public final class WorkflowRunner implements AutoCloseable {
             }
             try {
                 var request = operation(response, reply.getOperationId());
-                moduleValidator(response.getState().getModuleId()).validateReply(reply,
+                moduleValidator(response.getState().getModuleId()).validateQueuedReply(reply,
                         response.getState(), request.getCommand());
                 checkBinding(request, reply);
             } catch (StepException invalid) {

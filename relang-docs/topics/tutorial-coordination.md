@@ -8,8 +8,9 @@ order and returns its argument. Both waits begin with two requests.
 <code-block lang="text" src="../examples/tutorial-coordination/join.re"/>
 
 On success, `and` returns a product in operand order. If a child fails, the join
-can fail immediately with `AndFailed`. The host may still need to reconcile work
-already dispatched for other children.
+can fail immediately with `AndFailed`. Other children stay eligible.
+[Cancel](reference-cancellation.md) any work you no longer need. To keep the
+original handles on success, try [`wait` on a join](reference-coordination.md#selecting-the-original-handles).
 
 With three handles that return 1, 2 and 3, compare these successful results.
 

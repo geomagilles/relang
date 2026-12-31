@@ -221,8 +221,8 @@ Returning a failure through a normal function preserves the original variant.
 
 An [explicit cancellation](reference-cancellation.md) that takes effect
 produces `ActionCanceled` with `reason.code` equal to `"requested"`.
-This includes withdrawing a pending request marked for group cleanup. The worker also records `"owner"`
-for owner closure and `"sibling"` for automatic group cleanup.
+This includes withdrawing a pending request marked for race cleanup. The worker also records `"owner"`
+for owner closure and `"sibling"` for automatic race cleanup.
 A request alone leaves room for a successful reply.
 
 ## Diagnostics and panics
