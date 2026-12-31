@@ -1,6 +1,6 @@
 # 022 — Reconcile uncertain attempts
 
-**Proposed for [038](../versions/038-reconciliation/README.md)** at
+**Accepted 2026-12-31 after independent review and JVM verification for [038](../versions/038-reconciliation/README.md)** at
 `2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8` under the
 [snapshot policy](../../specs/v0.1/contracts/05-snapshot-rfc-policy.md),
 [matching-build policy](004-matching-build.md) and [RFC 007](007-arbitrary-integer-snapshots.md).
@@ -53,3 +53,13 @@ together. Refuse mismatched versions in both directions. Roll back with
 the matching store and binary without losing outstanding provider evidence.
 See [verification](../versions/038-reconciliation/verification.md) for
 restart, refusal and race tests. Canonical contract edits remain separate.
+
+## Verification
+
+StepProgramTest.checksCompilerIdentityBeforeLoadingInstructions rejects
+both previous and future format tags and mismatched builds.
+EngineReplayTest.timerCheckpointRequiresMatchingVersionInBothDirections
+exercises the matching-binding gate in each direction. DurableWorkerTest
+refuses mismatched imported builds before sending. These are refusal tests
+under the matching-build policy. ReconciliationTest and CheckReference
+cover attempt loss and restart. See the [dated evidence](../versions/038-reconciliation/verification.md).
