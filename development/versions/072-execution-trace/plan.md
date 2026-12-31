@@ -5,7 +5,7 @@
 - [x] Define a CLI flag and output stream separate from the result. Consume existing protocol observations in the runner. Do not introduce I/O in core.
 - [ ] Compare normalized JVM and native traces with deterministic clocks [at 073](verification.md#pending-native-qualification).
 - [x] Check disabled tracing, sink failure, cancellation and restart. Document trace gaps and distinguish observation from an authoritative event history.
-- [ ] Run the [cross-component checks](../../ROADMAP.md#every-increment). Record the tested revision, commands, results, skips and host limitations. Update current examples, the dashboard and both coverage tables on delivery.
+- [x] Run the [cross-component checks](../../ROADMAP.md#every-increment). Record the tested revision, commands, results, skips and host limitations. Update current examples, the dashboard and both coverage tables on delivery.
 
 ## Managed launch and recovery
 

@@ -95,3 +95,26 @@ cleared the retry paths and the documentation change limiting verified
 claims to the JVM. Restarted fast verification after the promotion fix.
 The isolated run passed in 11m 44s with 700 runner tests, no skips and
 the same other suite counts. Full and native checks remain pending.
+
+## 2026-12-31 UTC — Full verification
+
+Claude cleared `814bae3fd0c5a87f7378912fbb433c093f2aefa4` on
+[PR 110](https://github.com/geomagilles/relang/pull/110). The other
+automated review finished without findings. All threads were resolved.
+
+On that isolated revision `./gradlew --no-daemon --continue verifyAll`
+passed in 5m 15s. Gradle executed 59 tasks and reused 36. The reports
+under each module's build/test-results/test show 2,384 core, 700 runner,
+63 LSP, 341 documentation, 19 compiler and 39 IntelliJ cases with no
+skips or failures. Core, runner and LSP reused the matching fast results.
+The 275 JVM conformance cases, 13 adapter checks, 57 Python tests, TextMate
+checks, packaged VSIX installation and extension host passed. IntelliJ
+built the plugin ZIP and ran host tests. Optional searchable options
+and Kotlin configuration diagnostics were skipped. Native and TextMate
+use dedicated tasks instead of their empty default test tasks.
+
+The Docker Writerside build published the checked examples and passed
+181 inspections with no warnings or errors in build/writerside/output/report.json.
+The local skill, roadmap, specification and GitHub audits passed. Only
+development records change after this result. Native execution remains
+[deferred to 073](#pending-native-qualification).
