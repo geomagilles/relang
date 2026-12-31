@@ -9,6 +9,8 @@
 - [x] Run `./gradlew :relang-runner:test --tests '*.DurableWorkerTest'` and the new focused tests.
 - [x] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).
 
+The [combined native checks](../036-positional-await/verification.md#combined-native-qualification) passed after 036 merged.
+
 ## Language Guide coverage
 
 - [Canceling work](../../../relang-docs/topics/reference-cancellation.md) covers single, list, duplicate, optional and resolved targets. The invalid list shows the diagnostic.

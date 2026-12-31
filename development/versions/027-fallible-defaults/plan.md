@@ -24,5 +24,5 @@ older continuations. Merged 068 during review and checked compound updates with 
 2. Check fallback typing, single evaluation, successful absence, repeated
    fallbacks, a failed handle acquisition and recovery inside the backup.
 3. Exercise both worker codecs, step delivery, script and module checks,
-   editor hosts and executable examples. Defer native execution until the
-   complete range has merged. Handler blocks and catch return belong to 028.
+   editor hosts and executable examples. The [combined native checks](../036-positional-await/verification.md#combined-native-qualification)
+   passed after 036 merged. Handler blocks and catch return belong to 028.

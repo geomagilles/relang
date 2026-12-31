@@ -5,7 +5,7 @@
 - [x] Migrate propagation fixtures and guides, add a targeted diagnostic for former misuse and compare saved operand and outcome on both sides of suspension.
 - [x] Recheck target grouping only after migrating former bang propagation. Test a suspended optional producer and a saved absence. Keep the failure represented as an alternative even when a successful payload is optional.
 - [x] Remove the remaining failure-propagation spelling. Recheck the typed `absent!` panic and the distinct case of an optional successful result after catching failure. Verify older snapshots containing that value are either resumed by the archived build or explicitly refused before effects.
-- [x] Run `./gradlew conformanceJvm` and the new focused tests. Carry `conformanceNative` to the [combined check after 036](verification.md#pending-native-qualification).
+- [x] Run `./gradlew conformanceJvm` and the new focused tests. The [combined native checks](../036-positional-await/verification.md#combined-native-qualification) included `conformanceNative` after 036 merged.
 - [x] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).
 
 ## Language Guide coverage

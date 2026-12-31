@@ -38,4 +38,4 @@ exercise the current syntax. 067 and 068 are independent.
 3. Run the focused worker, step, type, documentation and tooling suites.
    Check the root outcome against a list containing the same value after restart.
 4. Require the reviewed snapshot RFC, verifyFast, Claude review and verifyAll.
-   Defer all native execution until the complete requested range has merged.
+   The [combined native checks](../036-positional-await/verification.md#combined-native-qualification) passed after 036 merged.

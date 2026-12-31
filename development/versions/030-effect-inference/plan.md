@@ -4,7 +4,7 @@
 - [x] Compute effects to a fixed point. Show results, suspension, purity and conditional snapshot reads in hover. Add configurable implicit-wait and collection hints. Trace forbidden calls through helpers.
 - [x] Negotiate hover and inlay hints over the wire. Change settings and an imported callee, then require refreshed values, stale hint removal and working definition navigation. Re-run the effect path through an imported helper in 051 and 052, with related sites in separate files.
 - [x] Use semantic effect analysis independent of the bounded synchronousFunctions optimization. Check a pure recursive cycle and a chain of 33 helpers. Recheck after adding an omitted suspending default or an await on an already resolved handle. Exercise the same paths in predicates in 051.
-- [x] Run `./gradlew conformanceJvm` and the new focused tests. Carry `conformanceNative` to the [combined check after 036](verification.md#pending-native-qualification).
+- [x] Run `./gradlew conformanceJvm` and the new focused tests. The [combined native checks](../036-positional-await/verification.md#combined-native-qualification) included `conformanceNative` after 036 merged.
 - [x] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).
 
 ## Language Guide coverage
