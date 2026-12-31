@@ -4,7 +4,7 @@
 - [x] Track source and result types at merges. Restore aliases and ordinals. Check isResolved, hasSucceeded, hasFailed, resolvedAt, value and failure as methods without submitting work.
 - [x] Restore each active alternative before comparing with the original handle. Check optional presence and absence separately. No comparison changes registration, dispatch, type information or the saved source.
 - [x] Run `./gradlew conformanceJvm` and the new focused tests. Carry `conformanceNative` to the [combined check after 036](verification.md#pending-native-qualification).
-- [ ] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).
+- [x] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).
 
 ## Language Guide coverage
 

@@ -128,3 +128,24 @@ limit in [Lists](../../../relang-docs/topics/reference-lists.md#when-inference-h
 Independent checker and guide reviews cleared the fix. Clarified the
 opaque request wording. The focused core tests and
 `./gradlew --no-daemon --continue verifyFast` passed (10m 18s).
+
+## 2026-12-31 UTC — Full standard verification
+
+Claude reported no outstanding findings at
+`c6fd6e6d06afd1febf8ab1f619d2000854731380`. All six threads were
+resolved. Codex review was clean. On a clean checkout with macOS arm64,
+GraalVM 25, JDK 21 for IntelliJ, Node 24, Python 3.13 and Docker,
+`./gradlew --no-daemon --continue verifyAll` passed in 4m 27s.
+Gradle reused matching results for unchanged inputs including IntelliJ.
+
+- Core 2,292, runner 625, compiler 19, LSP 63, documentation 296 and
+  IntelliJ 34 passed without JUnit failures or skips. All 262 JVM cases,
+  13 adapter checks, 54 Python tests, grammar tests, client checks and
+  packaged VS Code host tests passed.
+- Writerside passed 181 inspections with no errors or warnings. Checked
+  the rendered Awaitables and Lists chapters in webHelpRL2-all.zip for
+  annotations, identity, alternatives, opaque replies and the loop limit.
+- Gradle skipped the conditional Kotlin configuration error check and
+  three searchable-options tasks. All required standard checks passed.
+  Native execution remains [pending](#pending-native-qualification).
+  The completion update changes only development records.

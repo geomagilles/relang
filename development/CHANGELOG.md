@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### 2026-12-31 — 031 Handle sources and identity
+
+- Preserve direct source information in `Awaitable<T, S>`. Use `*T` to
+  expose just the success type. A cast cannot recover a hidden source.
+- Compare handles by identity across aliases and restarts. Inspect
+  metadata and resolution through either annotation without waiting.
+- [Standard verification](versions/031-handle-sources/verification.md)
+  passed. Native qualification remains pending through 036.
+
 ### 2026-12-30 — 030 Transitive suspension and purity
 
 - Hover over a function or call in VS Code to inspect the result,
