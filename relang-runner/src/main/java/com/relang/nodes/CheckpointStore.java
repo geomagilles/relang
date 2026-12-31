@@ -544,8 +544,8 @@ public final class CheckpointStore {
     }
 
     /** Retain the original admission and emission clock, without committing speculative work. */
-    void retainLimit(Revision expected, Ticket ticket, IntegerLimits.Breach breach) throws IOException {
-        locked(current -> {
+    Commit retainLimit(Revision expected, Ticket ticket, IntegerLimits.Breach breach) throws IOException {
+        return locked(current -> {
             current.fence(expected);
             var resources = current.resources();
             var inbox = current.inbox();
@@ -565,8 +565,8 @@ public final class CheckpointStore {
                     ticket.deliveryId(), breach.diagnostic());
             if (head) resources.asList().add(0, blocker);
             else resources.add(blocker);
-            persist(current, inbox, "block", resources);
-            return null;
+            var manifest = persist(current, inbox, "block", resources);
+            return new Commit(expected, manifest, inbox.getPrevious());
         });
     }
 

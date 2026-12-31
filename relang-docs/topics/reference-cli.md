@@ -45,6 +45,12 @@ If you resume too early, an `idle` record can have a new event ID. The
 checkpoint revision stays the same and the worker issues no commands.
 Wait until the timer is due before resuming again.
 
+A `blocked` record with `ResourceLimit` means the worker retained an
+input without committing the calculation. Check the original event ID
+and timestamp. The command list is empty. Revision zero means the start
+was retained before the first checkpoint. Retrying while the limit still
+applies can produce an `idle` record for that same input.
+
 The event `timestamp` is the original emission time in UTC milliseconds.
 The `commands` array preserves the order of the new commands committed
 with that event. Within an execution, identify each command by the event ID

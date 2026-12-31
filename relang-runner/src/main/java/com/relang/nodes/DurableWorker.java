@@ -183,7 +183,10 @@ public final class DurableWorker {
             return run(null);
         }
         if (!view.loaded().revision().executionId().equals(id)) throw new IllegalArgumentException("Unknown execution");
-        if (view.limited()) return view.loaded();
+        if (view.limited()) {
+            trace.transition("idle", view.loaded(), view.pending(), List.of(), view);
+            return view.loaded();
+        }
         return submit(view.loaded(), new Resume());
     }
 
@@ -238,6 +241,7 @@ public final class DurableWorker {
         var current = view.loaded();
         if (view.replayBlocked() && pending != null) {
             if (current != null) return queueTimer(view, null);
+            trace.transition("idle", null, pending, List.of(), view);
             throw new IllegalStateException("ResourceLimit: migrate the blocked start profile before resuming");
         }
         if (current == null && pending != null && pending.input().event() instanceof Start start && start.deferred()) {
@@ -245,7 +249,7 @@ public final class DurableWorker {
             try {
                 current = commit(null, root, pending, List.of(), null);
             } catch (IntegerLimits.Breach breach) {
-                store.retainLimit(null, pending, breach);
+                retainLimit(null, pending, breach);
                 throw breach;
             }
             return submit(current, envelope(current, new Resume(), clock.getAsLong()), builder);
@@ -321,7 +325,9 @@ public final class DurableWorker {
         });
         var pending = view.pending();
         if (pending != null && pending.input().event().equals(input.event())) {
-            return view.replayBlocked() ? loaded : replay(loaded, pending, builder);
+            if (!view.replayBlocked()) return replay(loaded, pending, builder);
+            trace.transition("idle", loaded, pending, List.of(), view);
+            return loaded;
         }
         var ticket = new Ticket("internal/" + input.eventId(), input.timestamp(), input, build, false);
         if (pending == null && loaded != null && input.event() instanceof Resume) {
@@ -426,7 +432,7 @@ public final class DurableWorker {
             if (event instanceof Completion reply) IntegerLimits.checkValue(reply.value(), store.profile(), "reply", "retain");
             decision = IntegerLimits.evaluate(store.profile(), evaluation);
         } catch (IntegerLimits.Breach breach) {
-            if (admit || !control && event instanceof Confirmed) store.retainLimit(revision, ticket, breach);
+            if (admit || !control && event instanceof Confirmed) retainLimit(loaded, ticket, breach);
             throw breach;
         } catch (PolyglotException failure) {
             if (admit && failure.isGuestException() && !failure.isInternalError()) {
@@ -481,7 +487,7 @@ public final class DurableWorker {
         try {
             saved = commit(revision, state, ticket, commands, original);
         } catch (IntegerLimits.Breach breach) {
-            if (admit || !control && event instanceof Confirmed) store.retainLimit(revision, ticket, breach);
+            if (admit || !control && event instanceof Confirmed) retainLimit(loaded, ticket, breach);
             throw breach;
         } catch (CheckpointStore.Unpersistable failure) {
             // Cancellation has already fenced every send. Only then can we omit
@@ -514,6 +520,11 @@ public final class DurableWorker {
         if (resolution) hook.accept(Boundary.AFTER_RESOLUTION);
         if (decision.error() != null) throw decision.error();
         return saved;
+    }
+
+    private void retainLimit(Loaded loaded, Ticket ticket, IntegerLimits.Breach breach) throws IOException {
+        var retained = store.retainLimit(loaded == null ? null : loaded.revision(), ticket, breach);
+        if (retained != null) trace.transition("blocked", loaded, ticket, List.of(), retained);
     }
 
     private Loaded commit(CheckpointStore.Revision revision, ResumableState state, Ticket ticket,

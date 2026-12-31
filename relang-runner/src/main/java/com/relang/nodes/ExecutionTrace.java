@@ -27,18 +27,18 @@ record ExecutionTrace(Consumer<String> sink) {
         return UUID.matcher(id).matches() ? id : "sha256:" + ResumableState.computeSourceHash(id);
     }
 
-    private static JsonObject line(String phase, Revision revision) {
+    private static JsonObject line(String phase, String id, long revision) {
         var line = new JsonObject();
         line.addProperty("phase", phase);
-        line.addProperty("executionId", executionId(revision.executionId()));
-        line.addProperty("revision", revision.version());
+        line.addProperty("executionId", executionId(id));
+        line.addProperty("revision", revision);
         return line;
     }
 
     void dispatch(Revision revision, String operation, String attempt, long timestamp) {
         if (sink == null) return;
         try {
-            var line = line("dispatch", revision);
+            var line = line("dispatch", revision.executionId(), revision.version());
             line.addProperty("operationId", operation);
             line.addProperty("attemptId", attempt);
             line.addProperty("timestamp", timestamp);
@@ -52,22 +52,10 @@ record ExecutionTrace(Consumer<String> sink) {
                     CheckpointStore.Observation observation) {
         if (sink == null) return;
         try {
-            var line = line(phase, saved.revision());
-            var input = ticket.input();
-            line.addProperty("eventId", eventId(ticket));
-            // A duplicate may arrive with a different timestamp. Only the original emission counts.
-            if (!phase.equals("duplicate")) line.addProperty("timestamp", input.timestamp());
-            line.addProperty("event", input.event().getClass().getSimpleName());
-            var target = switch (input.event()) {
-                case Completion e -> e.operationId();
-                case TimerFired e -> e.operationId();
-                case SignalMatched e -> e.operationId();
-                case Confirmed e -> e.operationId();
-                case Withdrawn e -> e.operationId();
-                case Invalidated e -> e.operationId();
-                default -> null;
-            };
-            if (target != null) line.addProperty("operationId", target);
+            // A retained start has a journal but no checkpoint yet.
+            var line = saved == null ? line(phase, ticket.input().executionId(), 0)
+                    : line(phase, saved.revision().executionId(), saved.revision().version());
+            if (ticket != null) addEvent(line, ticket, phase);
             var batch = new JsonArray();
             for (var issued : commands) {
                 var item = new JsonObject();
@@ -77,18 +65,42 @@ record ExecutionTrace(Consumer<String> sink) {
                 batch.add(item);
             }
             line.add("commands", batch);
-            var view = ExecutionDescription.from(saved.state(), saved.state().header().getCodeVersion(),
-                    ManagedManifest.details(observation.blockers()), observation.verified());
-            line.addProperty("state", view.state());
             var blockers = new JsonArray();
-            view.blockers().forEach(blockers::add);
-            line.add("blockers", blockers);
             var waits = new JsonArray();
-            view.waitIds().forEach(waits::add);
+            var details = ManagedManifest.details(observation.blockers());
+            if (saved == null) {
+                line.addProperty("state", "Suspended");
+                details.stream().map(ExecutionDescription.Blocker::reason).distinct().forEach(blockers::add);
+            } else {
+                var view = ExecutionDescription.from(saved.state(), saved.state().header().getCodeVersion(),
+                        details, observation.verified());
+                line.addProperty("state", view.state());
+                view.blockers().forEach(blockers::add);
+                view.waitIds().forEach(waits::add);
+            }
+            line.add("blockers", blockers);
             line.add("waitIds", waits);
             sink.accept(line.toString());
         } catch (RuntimeException ignored) {
             // The input has already been handled. Never retry because of trace output.
         }
+    }
+
+    private static void addEvent(JsonObject line, Ticket ticket, String phase) {
+        var input = ticket.input();
+        line.addProperty("eventId", eventId(ticket));
+        // A duplicate may arrive with a different timestamp. Only the original emission counts.
+        if (!phase.equals("duplicate")) line.addProperty("timestamp", input.timestamp());
+        line.addProperty("event", input.event().getClass().getSimpleName());
+        var target = switch (input.event()) {
+            case Completion e -> e.operationId();
+            case TimerFired e -> e.operationId();
+            case SignalMatched e -> e.operationId();
+            case Confirmed e -> e.operationId();
+            case Withdrawn e -> e.operationId();
+            case Invalidated e -> e.operationId();
+            default -> null;
+        };
+        if (target != null) line.addProperty("operationId", target);
     }
 }

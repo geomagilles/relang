@@ -60,6 +60,37 @@ class WorkerQuotaTest {
     }
 
     @ParameterizedTest @CsvSource({"protobuf,true", "protobuf,false", "json,true", "json,false"})
+    void tracesRetainedLimitWithoutCommittingSpeculativeCommands(String format, boolean timer) throws Exception {
+        var profile = IntegerLimits.defaults().toBuilder().setMagnitudeBits(8).build();
+        var store = store(format, profile);
+        var code = (timer ? "await timer(0ms); " : "") + "request(\"speculative\", 1, 1, 1h); 256.0 as? Int;";
+        var records = new ArrayList<String>();
+        var host = worker(store, code).withTrace(records::add);
+        var root = timer ? host.run(null) : null;
+        records.clear();
+        assertThrows(IntegerLimits.Breach.class, () -> host.run(root));
+        assertEquals(1, records.size());
+        var blocked = JsonParser.parseString(records.getFirst()).getAsJsonObject();
+        var id = blocked.get("executionId").getAsString();
+        assertEquals("blocked", blocked.get("phase").getAsString());
+        assertEquals(timer ? "TimerFired" : "Start", blocked.get("event").getAsString());
+        assertEquals(timer ? 1 : 0, blocked.get("revision").getAsLong());
+        assertEquals("Suspended", blocked.get("state").getAsString());
+        assertTrue(blocked.getAsJsonArray("commands").isEmpty());
+        assertTrue(traceBlockers(records.getFirst()).contains("ResourceLimit"));
+        assertEquals(host.describe(id).blockers(), traceBlockers(records.getFirst()));
+        if (timer) {
+            assertEquals(root.state().getAwaitedHandleId(), blocked.get("operationId").getAsString());
+            assertEquals(root.revision(), host.resume(id).revision());
+        } else {
+            assertThrows(IllegalStateException.class, () -> host.run(null));
+        }
+        assertEquals(2, records.size());
+        blocked.addProperty("phase", "idle");
+        assertEquals(blocked, JsonParser.parseString(records.getLast()));
+    }
+
+    @ParameterizedTest @CsvSource({"protobuf,true", "protobuf,false", "json,true", "json,false"})
     void laterBreachDoesNotHoldEarlierValidReceipt(String format, boolean manualHold) throws Exception {
         var profile = IntegerLimits.defaults().toBuilder().setMagnitudeBits(3).build();
         var host = worker(store(format, profile), TWO_REQUESTS);

@@ -67,3 +67,18 @@ runner, 341 documentation and 63 LSP cases without failures or skips.
 The JVM passed 275 conformance cases. The 13 adapter and 57 Python tests,
 TextMate and VS Code client checks passed. Full verification, Writerside,
 packaged hosts and PR review remain pending at publication.
+
+## 2026-12-31 UTC — Review of 806137b
+
+[PR 110](https://github.com/geomagilles/relang/pull/110) identified a
+missing observation on durable resource limits. Four new JSON and
+Protobuf cases failed before the fix. On the revised tree, the focused
+command above plus `--tests '*WorkerQuotaTest.tracesRetainedLimit*'`
+passed 19 cases. The installed launcher reproduced the timer example
+with exits 75, 1, 75. It now reports commit, blocked and idle, preserving
+the event ID and time across the retry. A retained start uses revision
+zero. Both cases omit speculative commands.
+
+Independent rechecks passed. The isolated `verifyFast` rerun passed in
+11m 44s, 19 tasks executed and 29 up to date. All 698 runner tests
+passed without skips. The other suite counts were unchanged.
