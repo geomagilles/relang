@@ -118,7 +118,7 @@ class WorkerLifecycleTest {
         assertEquals(description.outstanding().get(1).id(), blocked.decisions().getFirst().winner());
         assertEquals(1, blocked.outstanding().size());
         var pending = blocked.outstanding().getFirst();
-        assertTrue(pending.cancellationRequested());
+        assertFalse(pending.cancellationRequested());
         assertEquals(2, pending.maxAttempts());
         assertEquals(11000, pending.deadline());
         assertEquals("UNKNOWN", pending.attempts().getFirst().outcome());

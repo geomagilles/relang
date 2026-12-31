@@ -52,10 +52,6 @@ final class StepValidator {
                     default -> { }
                 }
                 validator.operation(op, payloads);
-                // An admitted dynamic OR can only produce a Boolean in the step host.
-                if (op instanceof BytecodePlan.Binary binary && binary.operator().kind() == BytecodePlan.BinaryKind.OR) {
-                    payloads.add(binary.target().index());
-                }
             }
             if (function.name().equals(BytecodePlan.ENTRY)) scriptResult = validator.result(ops);
         }
@@ -76,12 +72,12 @@ final class StepValidator {
         return 0;
     }
 
-    // The protocol has no timer, signal or race events.
+    // The protocol has no timer or signal events.
     private void operation(BytecodePlan.Op op, Set<Integer> payloads) {
         var managed = switch (op) {
             case BytecodePlan.Receive ignored -> true;
             case BytecodePlan.Coordinate coordination -> {
-                if (!coordination.all()) yield true;
+                if (!coordination.all()) yield false;
                 var type = coordination.target().type();
                 boolean tooDeep = type instanceof ReLangType.AwaitableType handle
                         ? productDepth(handle.inner()) > StepProgram.MAX_JOIN_PAIRS
@@ -104,18 +100,6 @@ final class StepValidator {
                 }
                 default -> false;
             };
-            // Boolean short circuiting lowers to branches. A dynamic OR can
-            // hide a race unless one operand is known to be a payload.
-            case BytecodePlan.Binary binary -> {
-                if (binary.operator().kind() == BytecodePlan.BinaryKind.OR
-                        && !(binary.left().type() instanceof ReLangType.BoolType)
-                        && !(binary.right().type() instanceof ReLangType.BoolType)
-                        && !payloads.contains(binary.left().index()) && !payloads.contains(binary.right().index())) {
-                    throw error(binary.operator().location(), "Cannot distinguish a Boolean or from a handle race",
-                            "Annotate the operands, for example `let x: Bool = ...`, or run a race with a durable worker.");
-                }
-                yield false;
-            }
             default -> false;
         };
         if (managed) throw new IllegalArgumentException("This operation requires a durable worker");

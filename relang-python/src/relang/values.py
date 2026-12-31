@@ -191,7 +191,7 @@ def _validate_failure(record: Record):
     if "reason" in fields:
         reason = fields["reason"]
         if not isinstance(reason, Record) or reason.type_name != "CancellationReason" or reason.fields.keys() != {"code"} \
-                or reason.fields["code"] not in ("requested", "parent", "owner", "sibling", "compensation"):
+                or reason.fields["code"] not in ("requested", "parent", "owner", "compensation"):
             raise ValueError("Invalid cancellation reason")
     if "cause" in fields or "causes" in fields:
         causes = fields.get("causes", [fields.get("cause")])

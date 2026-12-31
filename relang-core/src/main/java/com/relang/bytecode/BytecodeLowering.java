@@ -482,8 +482,8 @@ final class BytecodeLowering {
             case ExprProductContext p -> binary(result, "&", p.left, p.right);
             case ExprAndContext a when type instanceof ReLangType.AwaitableType -> coordinate(result, "and", a);
             case ExprOrContext o when type instanceof ReLangType.AwaitableType -> coordinate(result, "or", o);
-            case ExprAndContext a when type instanceof ReLangType.UnknownType -> dynamicAnd(result, a);
-            case ExprOrContext o when type instanceof ReLangType.UnknownType -> dynamicLogical(result, OR, o.left, o.right);
+            case ExprAndContext a when type instanceof ReLangType.UnknownType -> dynamicLogical(result, AND, a);
+            case ExprOrContext o when type instanceof ReLangType.UnknownType -> dynamicLogical(result, OR, o);
             case ExprAndContext a -> logical(result, AND, a.left, a.right);
             case ExprOrContext o -> logical(result, OR, o.left, o.right);
             case ExprAwaitContext a when a.op.getText().equals("wait") -> select(a, result);
@@ -846,13 +846,18 @@ final class BytecodeLowering {
     }
 
     // An opaque reply can introduce a Boolean or a local later assigned a handle.
-    // Keep the original operands across suspension and create just one join.
-    private void dynamicAnd(Slot result, ExprAndContext chain) {
+    // Keep the original operands across suspension and create just one composite.
+    private void dynamicLogical(Slot result, Operator op, ExprContext chain) {
         var inputs = new ArrayList<ExprContext>();
-        ExprContext current = chain;
-        while (current instanceof ExprAndContext pair) {
-            inputs.add(pair.right);
-            current = pair.left;
+        var current = chain;
+        while (true) {
+            if (op == AND && current instanceof ExprAndContext pair) {
+                inputs.add(pair.right);
+                current = pair.left;
+            } else if (op == OR && current instanceof ExprOrContext pair) {
+                inputs.add(pair.right);
+                current = pair.left;
+            } else break;
         }
         inputs.add(current);
         var base = operands.size();
@@ -866,39 +871,21 @@ final class BytecodeLowering {
             var isHandle = temporary(BoolType.INSTANCE);
             body.add(new Unary(isHandle, IS_HANDLE, first, location(input)));
             body.add(new BranchUnless(isHandle, booleanPath, span(input)));
-            if (value != first) body.add(new Unary(result, AND_HANDLE, value, location(input)));
+            if (value != first) body.add(new Unary(result, op == AND ? AND_HANDLE : OR_HANDLE, value, location(input)));
             body.add(new Jump(next));
             body.add(booleanPath);
-            body.add(new Unary(result, AND, value, location(input)));
+            body.add(new Unary(result, op, value, location(input)));
             if (i == 0) body.add(new Jump(end));
-            else body.add(new BranchUnless(result, end, span(input)));
+            else if (op == AND) body.add(new BranchUnless(result, end, span(input)));
+            else {
+                body.add(new BranchUnless(result, next, span(input)));
+                body.add(new Jump(end));
+            }
             body.add(next);
         }
         var children = operands.subList(base, operands.size());
-        body.add(new Coordinate(result, true, List.copyOf(children), location(chain)));
+        body.add(new Coordinate(result, op == AND, List.copyOf(children), location(chain)));
         children.clear();
-        body.add(end);
-    }
-
-    private void dynamicLogical(Slot result, Operator op, ExprContext left, ExprContext right) {
-        var first = retain(left);
-        var isHandle = temporary(BoolType.INSTANCE);
-        var checkBoolean = label();
-        var evaluate = label();
-        var end = label();
-        var owner = left.getParent();
-        body.add(new Unary(isHandle, IS_HANDLE, first, location(owner)));
-        body.add(new BranchUnless(isHandle, checkBoolean, span(left)));
-        body.add(new Jump(evaluate));
-        body.add(checkBoolean);
-        body.add(new Unary(result, op, first, location(left)));
-        body.add(new BranchUnless(result, op == AND ? end : evaluate, span(left)));
-        if (op == OR) body.add(new Jump(end));
-        body.add(evaluate);
-        var second = expression(right);
-        operands.removeLast();
-        var operator = new BinaryOperator(op == AND ? "and" : "or", location(right));
-        body.add(new Binary(result, operator, first, second));
         body.add(end);
     }
 

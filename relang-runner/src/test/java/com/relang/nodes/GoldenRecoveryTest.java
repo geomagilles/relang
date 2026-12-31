@@ -117,12 +117,15 @@ class GoldenRecoveryTest {
                     for (var join : expected.getJoinsList()) {
                         var group = table.get(join.getId());
                         assertNotNull(group);
-                        assertEquals(Operation.Kind.AND, group.operation().kind());
+                        assertEquals(join.getRace() ? Operation.Kind.OR : Operation.Kind.AND, group.operation().kind());
                         assertEquals(join.getOrdinal() + 1, group.sequence());
                         assertEquals(join.getChildrenList(), group.operation().children());
-                        assertEquals(join.getResolutionOrder() == 0, group.isPending());
+                        assertEquals(join.getResolutionOrder(), group.resolutionOrder());
                         assertEquals(join.getWinner(), group.operation().winner());
-                        if (group.isResolved()) {
+                        if (group.isResolved() && join.getRace()) {
+                            assertEquals(sent.getFirst(), join.getWinner());
+                            assertEquals(table.get(join.getWinner()).getResult(), group.getResult());
+                        } else if (group.isResolved()) {
                             assertEquals(ReLangProduct.fold(join.getChildrenList().stream()
                                     .map(id -> table.get(id).getResult()).toList()), group.getResult());
                         }
@@ -134,7 +137,15 @@ class GoldenRecoveryTest {
                             assertEquals(705L, state.terminalResult());
                             assertEquals(3, keys.size());
                         }
-                        if (scenario.id().equals("direct-join")) {
+                        if (scenario.id().equals("direct-race")) {
+                            assertEquals(2, handles.size());
+                            assertEquals(2, expected.getJoinsCount());
+                            assertEquals(1, expected.getJoinsList().stream().filter(j -> j.getRace()).count());
+                            for (var group : expected.getJoinsList()) {
+                                assertEquals(group.getRace() ? 3 : 1, table.get(group.getId()).observations());
+                            }
+                            assertTrue(handles.stream().allMatch(h -> h.observations() == 0));
+                        } else if (scenario.id().equals("direct-join")) {
                             assertEquals(1, expected.getJoinsCount());
                             assertEquals(2, table.get(expected.getJoins(0).getId()).observations());
                             assertTrue(handles.stream().allMatch(h -> h.observations() == 0));
@@ -148,6 +159,49 @@ class GoldenRecoveryTest {
                     }
                 }
             }
+        }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void nestedRaceSelectsTheDirectJoinThenTheRetainedInnerWinner(String format) throws Exception {
+        Files.writeString(temp.resolve("worker.re"), """
+                let a = request("echo", 1, 1, 10s)
+                let b = request("echo", 2, 1, 10s)
+                let c = request("echo", 3, 1, 10s)
+                let d = request("echo", 4, 1, 10s)
+                let inner = c or d
+                let joined = b and inner
+                let outer = a or joined
+                let selected = wait outer catch return
+                let nested = wait inner catch return
+                let value = await outer catch return
+                (selected.id & nested.id & value)
+                """);
+        run(EchoProcess.class, temp, format, "start", 0);
+        var store = new CheckpointStore(temp.resolve("state"), format);
+        var ids = List.copyOf(store.read().state().getAwaitableTable().getAll().keySet());
+        assertEquals(7, ids.size());
+        var inner = ids.get(4);
+        var joined = ids.get(5);
+        var outer = ids.getLast();
+        run(EchoProcess.class, temp, format, ids.get(2), 0);
+        var partial = store.read().state();
+        assertEquals(ids.get(2), partial.getAwaitableTable().get(inner).operation().winner());
+        assertEquals(outer, partial.getAwaitedHandleId());
+        run(EchoProcess.class, temp, format, ids.get(1), 0);
+        var expected = ReLangProduct.fold(List.of(joined, ids.get(2), ReLangProduct.combine(2L, 3L)));
+        assertEquals(expected, store.read().state().terminalResult());
+        for (var late : List.of(ids.getFirst(), ids.get(3))) {
+            run(EchoProcess.class, temp, format, late, 0);
+            var done = store.read().state();
+            assertEquals(expected, done.terminalResult());
+            var table = done.getAwaitableTable();
+            assertEquals(ids, List.copyOf(table.getAll().keySet()));
+            assertTrue(table.get(late).isResolved());
+            assertEquals(joined, table.get(outer).operation().winner());
+            assertEquals(ids.get(2), table.get(inner).operation().winner());
+            assertEquals(2, table.get(outer).observations());
+            assertEquals(1, table.get(inner).observations());
         }
     }
 

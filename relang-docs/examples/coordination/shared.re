@@ -4,5 +4,5 @@ let c = timer(2s);
 let race = a or b;
 let pair = b and c;
 await pair catch return;
-race.hasSucceeded() and b.hasSucceeded() and pair.hasSucceeded()
+(wait race catch return) == a and b.hasSucceeded() and pair.hasSucceeded()
 // After 3 resumes: true

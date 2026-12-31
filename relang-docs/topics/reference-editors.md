@@ -35,6 +35,12 @@ In the [timer example](reference-awaitables.md#selecting-a-handle-or-reading-its
 hover over `selected` to see the handle and `fired` to see the timestamp.
 Using `wait` on a handle whose source is hidden produces `RL2008`.
 
+In the [race example](reference-coordination.md#racing-for-the-first-success),
+hover over `winner` to see `*Timestamp` and `fired` to see `Timestamp`.
+Calling `race.awaitables()` produces `RL2010` on the entire call.
+Keep the original handles and use `wait race` for the winner. The
+source-hiding annotation on `hidden` prevents `wait hidden`.
+
 In the [join example](reference-coordination.md#selecting-the-original-handles),
 hover over `selected` to see `*Timestamp & *Timestamp` and over `values`
 to see `Timestamp & Timestamp`. The alias `hidden` omits the source,

@@ -109,10 +109,6 @@ final class ManagedInbox {
         var incoming = evidenceTarget(event);
         if (incoming == null) return;
         for (var prior : verdicts(ledger)) {
-            // A sibling verdict can cancel a race loser and invalidate its no-send proof.
-            if (prior instanceof Withdrawn) {
-                throw new IllegalStateException("Commit the pending withdrawal before another verdict");
-            }
             if (incoming.equals(evidenceTarget(prior))) {
                 throw new IllegalStateException("Another verdict for the operation is already pending");
             }

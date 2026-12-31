@@ -268,11 +268,11 @@ class OrderedProductTest {
         var bytes = StepProgram.compile("1;");
         try (var input = new java.io.DataInputStream(new java.io.ByteArrayInputStream(bytes))) {
             var version = input.readUTF();
-            assertTrue(version.contains("/14/"));
+            assertTrue(version.contains("/15/"));
             var body = input.readAllBytes();
-            for (var unsupported : new String[]{"/10/", "/11/", "/12/", "/13/", "/15/"}) {
+            for (var unsupported : new String[]{"/10/", "/11/", "/12/", "/13/", "/14/", "/16/"}) {
                 var out = new java.io.ByteArrayOutputStream();
-                new java.io.DataOutputStream(out).writeUTF(version.replace("/14/", unsupported));
+                new java.io.DataOutputStream(out).writeUTF(version.replace("/15/", unsupported));
                 out.write(body);
                 assertThrows(IOException.class, () -> StepProgram.load(out.toByteArray()));
             }

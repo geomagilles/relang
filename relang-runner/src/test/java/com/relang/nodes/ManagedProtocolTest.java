@@ -317,7 +317,7 @@ class ManagedProtocolTest {
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
-    void verdictKeepsSiblingCleanupWhenTheGuestFails(String format) throws Exception {
+    void verdictPreservesLosersWhenTheGuestFails(String format) throws Exception {
         for (var sibling : List.of("request(\"b\", 5, 1, 10s)", "timer(1s)", "receive<Go>()")) {
             var code = """
                     signal Go { n: Int }
@@ -339,18 +339,17 @@ class ManagedProtocolTest {
             var reopened = worker(code, store);
             var saved = snapshot(reopened.load());
             assertEquals(intent.getAwaitablesMap().keySet(), saved.getAwaitablesMap().keySet());
-            var timer = sibling.startsWith("timer");
-            assertEquals(!timer, saved.getAwaitablesOrThrow(loser).getCancellationRequested());
+            assertFalse(saved.getAwaitablesOrThrow(loser).getCancellationRequested());
             Command cleanup = sibling.startsWith("request") ? new RequestCancellation(loser) : new Release(loser);
             var input = new Envelope(saved.getHeader().getExecutionId(), "receipt", time.get(), event);
             var projected = ManagedProtocol.guestError(intent, input, saved, error.getMessage());
-            assertEquals(new EvidenceCommitted<>(saved, error.getMessage(), timer ? List.of() : List.of(cleanup)), projected);
-            assertEquals(timer ? List.of() : List.of(new Issued(new CommandId(input.executionId(), "receipt", 0), cleanup)),
+            assertEquals(new EvidenceCommitted<>(saved, error.getMessage(), List.of()), projected);
+            assertEquals(List.of(),
                     com.relang.execution.ExecutionProtocol.commands(input, projected));
             var foreign = new Envelope("other", "receipt", time.get(), event);
             assertInstanceOf(Rejected.class, ManagedProtocol.guestError(intent, foreign, saved, error.getMessage()));
             var canceled = snapshot(reopened.cancel());
-            assertEquals(new Applied<>(canceled, timer ? List.of(new Release(loser)) : List.of()), project(saved, new Cancel(), canceled));
+            assertEquals(new Applied<>(canceled, List.of(cleanup)), project(saved, new Cancel(), canceled));
         }
     }
 
@@ -432,9 +431,8 @@ class ManagedProtocolTest {
         time.set(1100);
         var waiting = host.fireTimers();
         var id = waiting.state().getAwaitedHandleId();
-        assertTrue(waiting.state().getAwaitableTable().get(id).cancellationRequested());
+        assertFalse(waiting.state().getAwaitableTable().get(id).cancellationRequested());
         var reopened = worker(code, new CheckpointStore(file, format));
-        assertThrows(IllegalStateException.class, () -> reopened.dispatch(id, req -> fail("sent")));
         time.set(2100);
         var done = reopened.fireTimers();
         assertEquals("ActionTimedOut", assertInstanceOf(ReLangFailure.class, done.state().terminalResult()).getMessage());
@@ -452,6 +450,7 @@ class ManagedProtocolTest {
                     let ready = timer(0ms);
                     await ready;
                     await (k or ready);
+                    k.cancel();
                     42;
                     """.formatted(child, child);
             var store = new CheckpointStore(Files.createTempDirectory(temp, "resume").resolve("state"), format);
@@ -464,12 +463,10 @@ class ManagedProtocolTest {
             var done = worker(code, store).resume(id);
             assertEquals(42L, worker(code, store).load().state().terminalResult());
             assertInstanceOf(Applied.class, project(snapshot(prior), new Resume(), snapshot(done)));
-            if (child.startsWith("receive")) {
-                var groups = done.state().getAwaitableTable().getAll().values().stream()
-                        .filter(h -> h.isFailed() && !h.operation().children().isEmpty())
-                        .map(h -> ((ReLangFailure) h.getResult()).getMessage()).toList();
-                assertEquals(List.of("OrFailed", "AndFailed"), groups);
-            }
+            var groups = done.state().getAwaitableTable().getAll().values().stream()
+                    .filter(h -> h.isFailed() && !h.operation().children().isEmpty())
+                    .map(h -> ((ReLangFailure) h.getResult()).getMessage()).toList();
+            assertEquals(List.of("OrFailed", "AndFailed"), groups);
         }
     }
 

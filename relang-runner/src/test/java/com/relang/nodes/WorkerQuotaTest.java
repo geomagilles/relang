@@ -582,11 +582,12 @@ class WorkerQuotaTest {
     }
 
     @ParameterizedTest @ValueSource(strings = {"protobuf", "json"})
-    void siblingCancellationRemainsASiblingDecisionAfterPanic(String format) throws Exception {
+    void explicitCancellationSurvivesPanic(String format) throws Exception {
         var store = store(format, IntegerLimits.defaults());
         var host = worker(store, """
                 let a = request("a", 3, 1, 1h);
                 await (a or timer(0ms));
+                a.cancel();
                 await timer(0ms);
                 let n = 0;
                 1 / n;
@@ -595,7 +596,7 @@ class WorkerQuotaTest {
         var cancel = store.manifest().getAsJsonArray("ledger").get(0).getAsJsonObject();
         assertEquals("cancel", cancel.get("kind").getAsString());
         var digest = cancel.getAsJsonObject("body").get("sha256").getAsString();
-        assertEquals("sibling", java.nio.file.Files.readString(temp.resolve("state.blobs").resolve(digest)));
+        assertEquals("requested", java.nio.file.Files.readString(temp.resolve("state.blobs").resolve(digest)));
         assertEquals("PANICKED", host.run(next).state().header().getLifecycle());
         assertEquals(cancel, store.manifest().getAsJsonArray("ledger").get(0));
     }

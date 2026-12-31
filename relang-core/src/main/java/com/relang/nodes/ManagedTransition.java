@@ -262,7 +262,7 @@ public final class ManagedTransition {
                 return new Decision(ManagedProtocol.project(before, input, terminal.toProto()), null, true);
             }
             if (!verified) throw error;
-            // Keep the verified verdict and sibling cleanup, never speculative guest effects.
+            // Keep the verified verdict, never speculative guest effects.
             var restored = ResumableState.fromProto(evidence);
             restored.getAwaitableTable().beginManaged(input.executionId(), input.timestamp(), before.getHeader().getStateVersion());
             restored.advanceRevision(false);

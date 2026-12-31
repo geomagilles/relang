@@ -2,7 +2,7 @@
 
 The same program can use different persistence protocols depending on its host.
 
-## Worker snapshot version 6
+## Worker snapshot version 7
 
 The file launcher, compiled executable and `DurableWorker` use a worker snapshot.
 JSON and Protobuf encode the same logical state. The file extension has no effect on the
@@ -99,9 +99,8 @@ The worker stores the effective request reason in `AwaitableHandleProto`
 field 11, `cancellation_reason` (`cancellationReason` in JSON).
 The step protocol uses `StepOperation` field 9. The string is empty
 when the request flag is clear. A program request records `requested`
-and owner closure records `owner`. The worker also uses `sibling` for
-automatic race cleanup. An explicit call replaces that provisional
-mark only while the sibling remains pending. A later success can coexist with a request.
+and owner closure records `owner`. A group decision leaves other
+operations eligible. A later success can coexist with a request.
 Use the operation result to determine whether cancellation took effect.
 
 The step host supplies [withdrawal evidence](reference-step.md#withdrawing-a-command)
@@ -132,7 +131,7 @@ After a successful `catch` with an infallible fallback, a saved opaque
 reply can contain nested failures, but a top-level failure is invalid.
 The compiled slot descriptor `SuccessfulUnknown` preserves this check.
 
-The compiled module tag is `ReLang-step/14`. The compiled module carries
+The compiled module tag is `ReLang-step/15`. The compiled module carries
 the result type and linked declarations for checking data after restart.
 The reference runner uses
 `ReLang-runner/7` and `snapshotFormat` 6. Each product in a step value
@@ -153,15 +152,26 @@ history grows with each operation and can exhaust the snapshot budget, which def
 owner finishes. The terminal result remains fixed.
 
 `StepState.joins` (field 14) records [joins](reference-step.md#joining-commands)
-in creation order. Keep the join ID, ordinal, creation time and direct child
-IDs, including repetitions. A zero resolution order means the join is
-pending. Once the owner closes, the step host freezes pending joins.
+and [races](reference-step.md#racing-commands) in creation order.
+Keep each group's ID, ordinal, creation time and direct child IDs,
+including repetitions. A zero resolution order means the group is
+pending. Once the owner closes, the step host freezes pending groups.
 Later replies still settle individual commands. A managed worker may
-also settle a discarded join. Neither host restarts the closed program.
+also settle a discarded group. Neither host restarts the closed program.
+
+`StepState.resolution_count` (field 7) counts distinct resolution orders.
+A successful command and the groups it resolves successfully in the
+same transition share one order. A group created later from settled
+children gets a fresh order. For [a tie](reference-coordination.md#identifying-the-winner-after-restart),
+the first successful operand in source order wins.
+
+In `StepJoin`, field 8 (`race`) distinguishes the two operators.
 A failed join records the decisive child ID and failure digest.
+A successful race stores the winning direct child ID in field 6.
+A failed race has no winner and retains its failure digest in field 7.
 Keep these records even when the program no longer holds a separate name
 for each child. A terminal panic can exceed the snapshot budget.
-When replaying settlements against a prior join graph, preserve
+When replaying settlements against a prior operation graph, preserve
 `StepResponse.join_resolution_time` (field 10) with the panic.
 The host can then recover the decisions without running guest code.
 

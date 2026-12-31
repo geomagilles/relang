@@ -52,7 +52,12 @@ order. `await (a and b)` collects the values. A chain has one direct
 edge per position. A nested group contributes its own handle.
 [Try both shapes](../conformance/durability/direct-join/program.re).
 The first failure decides the join without canceling its siblings.
-Explicitly cancel unwanted work before awaiting anything else.
+In a [race](../conformance/events/direct-race/program.re), `wait (a or b)`
+selects the original winning handle and `await (a or b)` collects its
+value. All failures produce `OrFailed` with one cause per operand in
+source order, including repeated positions. Keep the operands if you
+need to inspect them later. Explicitly cancel unwanted work before
+awaiting anything else. A loser can satisfy another wait in the meantime.
 
 ## Fallible values
 
@@ -371,7 +376,7 @@ The artifact includes the selected function, qualified declarations and exact
 source texts with relative paths. Rebuilding with a changed dependency invalidates
 the checkpoint before dispatch. Restore with the original artifact.
 
-`ReLang-step/14` stores the compiler's language identity after the format tag.
+`ReLang-step/15` stores the compiler's language identity after the format tag.
 A different runtime identity rejects the module before reading any instructions.
 The [transfer contract](../development/decisions/013-transfer-contract.md)
 also stores the linked declarations and the result type. A transmitted
@@ -394,14 +399,18 @@ Encode `(a & b & c)` as `((a & b) & c)`. The reference runner uses
 `ReLang-runner/7` and `snapshotFormat` 6. Use ABI 3 with RLS3 frames. LocalValue field 18 carries the key type and ordered map entries.
 See [ordered products](../development/decisions/012-ordered-products.md).
 
-Keep `StepState` separate from [version 6 worker snapshots](#durable-execution). A step resumes
+Keep `StepState` separate from [version 7 worker snapshots](#durable-execution). A step resumes
 against the original module digest. The worker checks the source, compiler build, backend and host
 bindings. The two formats cannot be exchanged. Use the worker for `timer`, `request`, signal
-reception and races. The step compiler accepts joins on dispatch handles.
+reception and other managed operations. The step compiler accepts joins
+and races on dispatch handles, including mixed graphs.
 A [join](../conformance/events/direct-join/program.re) has its own awaited ID.
 Deliver replies to the dispatched operations. An intermediate reply can
 leave the same join pending. StepState field 14 retains the direct edges
-and recorded decisions under [RFC 017](../development/decisions/017-step-composites.md).
+and recorded decisions under [RFC 017](../development/decisions/017-step-composites.md)
+and [RFC 018](../development/decisions/018-direct-races.md). A race
+stores its winning child ID. A successful child and the composites
+it resolves in the same transition share one order.
 The step compiler rejects known joins deeper than 47 product pairs
 (48 flat scalar operands). Dynamic joins reserve space before the current
 batch is published. Structured replies must fit the remaining depth.
@@ -465,7 +474,7 @@ use an ahead-of-time build of the interpreter without a runtime guest compiler.
 
 ### Durable execution
 
-The [version 6 worker snapshot](../development/decisions/016-explicit-cancellation.md) supports
+The [version 7 worker snapshot](../development/decisions/018-direct-races.md) supports
 JSON and [Protobuf](src/main/proto/resumable_state.proto). Both carry the same header,
 continuation, typed values, operation history, signals and terminal result. Use the same
 source, compiler build and host binding version across restarts. The worker's

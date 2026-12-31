@@ -68,9 +68,17 @@ the worker can still dispatch a pending sibling or match a shared receive.
 Use `b.cancel()` to withdraw a private branch. Calling `group.cancel()` also
 reaches pending leaves shared with other joins, even after the join failed.
 
-A managed `or` still requests cancellation of unshared losing branches.
-For `a or b` alongside a pending `b and c`, the join keeps `b` eligible when
-`a` wins. Compiled step execution currently supports joins only.
+For `a or b`, `wait` selects the original winning handle and `await`
+collects its value. Work that loses a race remains eligible. The first
+recorded success wins. If one input settles multiple branches together,
+the first successful operand in source order wins that tie. A later
+success cannot replace the decision. When every branch fails, `OrFailed`
+keeps one cause per direct operand, including repeated handles.
+
+Keep a reference to any receive you intend to withdraw. Call `cancel()`
+when the race resumes the workflow to prevent another match. If the
+workflow is waiting elsewhere or blocked on an unknown send, the receive
+can still consume a signal before that call.
 
 ## Cancellation and recovery
 
@@ -84,7 +92,7 @@ After successful closure, keep delivering eligible external requests under
 their recorded IDs. Failed, canceled and panicked owners prevent new sends.
 A late receipt never restarts closed workflow code. Check
 `handle.cancellationReason()` for the effective request reason. An empty string
-means no request. The [version 6 snapshot](../development/decisions/016-explicit-cancellation.md)
+means no request. The [version 7 snapshot](../development/decisions/018-direct-races.md)
 and journal retain the evidence together. Keep the two files paired with the same build.
 
 ## Failed actions

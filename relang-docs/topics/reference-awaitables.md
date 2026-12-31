@@ -86,7 +86,9 @@ is unavailable. Neither cancels work. A timer selects itself, so after
 [step commands](reference-step.md) expose their own handles as sources.
 For a [join](reference-coordination.md#selecting-the-original-handles),
 `wait` selects a product of the original handles and `await` collects
-their values. A race or an explicitly annotated `*T` has no visible
+their values. For a [race](reference-coordination.md#racing-for-the-first-success),
+`wait` selects the original winner and `await` collects its value.
+An explicitly annotated `*T` has no visible
 source for `wait`. The checker reports `RL2008` here. Remove the annotation to keep
 the full timer type, or read the timestamp with `await alarm`.
 
@@ -288,7 +290,8 @@ issuing a second request. A successful business decline would leave
 <code-block lang="text" src="../examples/awaitables/failed-request.re"/>
 
 `*Timestamp` tells you about a result. It does not establish whether the
-handle came from one timer or a race. Keep the original inferred binding
-if you need to inspect the [children of a group](reference-coordination.md#racing-for-the-first-success).
+handle came from one timer or a race. Keep the inferred binding to
+[select the winner](reference-coordination.md#racing-for-the-first-success).
+Keep the operands themselves to inspect the other branches.
 Handles stay local to the execution. Send their results
 across a [host boundary](reference-operations.md#sending-data-across-a-boundary).

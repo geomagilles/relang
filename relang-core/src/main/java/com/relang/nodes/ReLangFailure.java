@@ -105,7 +105,7 @@ public final class ReLangFailure implements TruffleObject, Serializable {
             case "ExecutionRef" -> fields.size() == 3 && text(fields.get("executionId"))
                     && optionalText(fields.get("functionName")) && optionalText(fields.get("parentExecutionId"));
             case "CancellationReason" -> fields.size() == 1 && fields.get("code") instanceof String code
-                    && Set.of("requested", "parent", "sibling", "owner", "compensation").contains(code);
+                    && Set.of("requested", "parent", "owner", "compensation").contains(code);
             case "HostError", "DispatchError" -> fields.size() == 1 && fields.get("reason") instanceof String;
             case "CompensationError" -> fields.size() == 2 && text(fields.get("operationId"))
                     && fields.get("cause") instanceof ReLangFailure;
@@ -126,7 +126,7 @@ public final class ReLangFailure implements TruffleObject, Serializable {
 
     public static ReLangFailure create(String variant, String execution, String source, long time, Map<String, Object> fields) {
         // Each operation can settle only once. Keep its failure identity across replay,
-        // even when a sibling cancellation or composite failure propagates recursively.
+        // even when a cancellation or composite failure propagates recursively.
         require(text(execution) && text(source) && !fields.containsKey("meta"));
         var key = execution.length() + ":" + execution + source + "/" + variant + "/operation-failure";
         var id = UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString();

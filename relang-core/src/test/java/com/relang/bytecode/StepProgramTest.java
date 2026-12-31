@@ -622,8 +622,8 @@ class StepProgramTest {
     void checksCompilerIdentityBeforeLoadingInstructions() throws IOException {
         var bytes = StepProgram.compile("42");
         try (var header = new java.io.DataInputStream(new java.io.ByteArrayInputStream(bytes))) {
-            assertEquals("ReLang-step/14/truffle-25.6.5.1", header.readUTF());
-            for (var tag : List.of("ReLang-step/13", "ReLang-step/15")) {
+            assertEquals("ReLang-step/15/truffle-25.6.5.1", header.readUTF());
+            for (var tag : List.of("ReLang-step/14", "ReLang-step/16")) {
                 var altered = bytes.clone();
                 var version = tag.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
                 System.arraycopy(version, 0, altered, Short.BYTES, version.length);
@@ -1167,17 +1167,24 @@ class StepProgramTest {
     }
 
     @Test
-    void refusesToRaceHandlesHiddenBehindUnknownTypes() {
-        var error = assertThrows(ReLangTypeCheckException.class, () -> StepProgram.compile("""
-                var a = await dispatch("input", 1);
-                var b = a;
-                a = dispatch("a", 1);
-                b = dispatch("b", 2);
-                await (a or b);
-                """)).getErrors().getFirst();
-        assertEquals(5, error.line());
-        assertTrue(error.help().contains("Bool"));
-        assertTrue(error.help().contains("durable worker"));
+    void racesHandlesHiddenBehindUnknownTypes() throws IOException {
+        var program = program("""
+                var a = await dispatch("input", 1)
+                var b = a
+                a = dispatch("a", 1)
+                b = dispatch("b", 2)
+                await (a or b or a)
+                """);
+        var first = program.step(START);
+        var waiting = program.step(reply(first.getState(), first.getCommands(0).getOperationId(), number(1)));
+        var a = waiting.getCommands(0).getOperationId();
+        var b = waiting.getCommands(1).getOperationId();
+        assertEquals(1, waiting.getState().getJoinsCount());
+        assertEquals(List.of(a, b, a), waiting.getState().getJoins(0).getChildrenList());
+        var done = program.step(reply(waiting.getState(), b, number(2)));
+        assertEquals(number(2), done.getState().getResult());
+        assertEquals(b, done.getState().getJoins(0).getWinner());
+        assertFalse(done.getState().getOperations(0).getCancellationRequested());
     }
 
     @Test
@@ -2072,12 +2079,11 @@ class StepProgramTest {
     @Test
     void rejectsManagedOperationsWithoutAStepEvent() {
         assertThrows(IllegalArgumentException.class, () -> StepProgram.compile("await timer(1s);"));
-        assertThrows(IllegalArgumentException.class, () -> StepProgram.compile("await (dispatch(\"load\", 1) or dispatch(\"load\", 1));"));
     }
 
     @Test
     void rejectsManagedOperationsInsideLoops() {
-        for (var operation : List.of("timer(1s)", "request(\"a\", 1, 1, 1s)", "(dispatch(\"load\", 1) or dispatch(\"load\", 1))")) {
+        for (var operation : List.of("timer(1s)", "request(\"a\", 1, 1, 1s)")) {
             for (var loop : List.of("for i in 0..3 { %s }", "while (true) { %s }",
                     "for i in 0..3 { for j in 0..3 { if (j == 1) { %s } } }")) {
                 var source = loop.formatted("let x = await " + operation + ";") + "; 1;";

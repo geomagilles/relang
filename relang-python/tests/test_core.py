@@ -126,6 +126,23 @@ class ValuesTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             values.encode(values.Failure(wrong))
 
+    def test_only_current_cancellation_reasons_round_trip(self):
+        meta = values.Failure.dispatch("job", "op", 1, "read", "offline").message.fields["meta"]
+        for reason in ("requested", "parent", "owner", "compensation", "sibling"):
+            canceled = values.Failure(values.Record("ActionCanceled", {
+                "meta": meta, "actionType": "dispatch", "actionName": "read", "canceledAt": values.Timestamp(1),
+                "reason": values.Record("CancellationReason", {"code": reason}),
+            }))
+            if reason == "sibling":
+                with self.assertRaises(ValueError):
+                    values.encode(canceled)
+                wire = LocalValue(failure=values._record(canceled.message, 90)).SerializeToString()
+                for read in (values.decode, values._decode_managed):
+                    with self.assertRaises(ValueError):
+                        read(wire)
+            else:
+                self.assertEqual(values.decode(values.encode(canceled)), canceled)
+
     def test_shared_race_causes_are_preserved_by_identity(self):
         value = values.Failure.dispatch("job", "leaf", 0, "load", "offline")
         for i in range(35):
@@ -570,6 +587,24 @@ class NativeModuleTest(unittest.TestCase):
     def setUp(self):
         self.directory = Path(os.environ["RELANG_FIXTURES"])
         self.artifact = (self.directory / "queued.rbc").read_bytes()
+
+    def test_race_selects_the_first_success_and_keeps_the_other_command(self):
+        module_bytes = (self.directory / "direct-race.rbc").read_bytes()
+        for index in (0, 1):
+            with core.Module(module_bytes) as module:
+                start = module.start(f"race-{index}")
+                first, second = start.commands[index], start.commands[1 - index]
+                waiting = module.complete(start.state, first.operation_id, first.argument)
+                self.assertNotEqual(waiting.awaited_handle_id, start.awaited_handle_id)
+                state = step.StepState.FromString(waiting.state)
+                self.assertTrue(state.joins[0].race)
+                self.assertEqual(state.joins[0].winner, first.operation_id)
+                self.assertFalse(any(op.cancellation_requested for op in state.operations))
+            with core.Module(module_bytes) as module:
+                module.validate(waiting.state)
+                done = module.complete(waiting.state, second.operation_id, second.argument)
+                self.assertEqual(done.result, 42)
+                self.assertEqual(step.StepState.FromString(done.state).joins[0].winner, first.operation_id)
 
     def test_join_wakes_only_after_both_dispatches(self):
         module_bytes = (self.directory / "direct-join.rbc").read_bytes()

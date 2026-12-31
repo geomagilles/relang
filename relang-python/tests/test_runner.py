@@ -493,6 +493,9 @@ class InstalledRunnerTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await runner.status(), done)
         self.assertEqual(sent, [7])
 
+    async def test_losing_reply_still_completes_shared_join(self):
+        await self.check_reply_orders(Path(FIXTURES) / "direct-race", 2, 42)
+
     async def test_direct_join_after_either_reply(self):
         await self.check_reply_orders(Path(FIXTURES) / "direct-join", 2, 42)
 

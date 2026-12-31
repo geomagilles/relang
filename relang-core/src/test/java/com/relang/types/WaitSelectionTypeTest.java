@@ -48,9 +48,23 @@ class WaitSelectionTypeTest {
     }
 
     @Test
+    void raceSelectionKeepsDirectHiddenHandlesAndGroups() {
+        var checked = check("""
+                fn choose(a: *Int, b: *String) = wait (a or b)
+                fn nested(a: *Int, b: *String, c: *Bool) = wait (a or (b and c))
+                fn repeat(a: *Int) = wait (a or a)
+                fn collect(a: *Int, b: *String) = await a or b catch return
+                """);
+        assertEquals("*Int | *String | Failure", checked.functions().get("choose").returnType().displayName());
+        assertEquals("*(String & Bool) | *Int | Failure", checked.functions().get("nested").returnType().displayName());
+        assertEquals("*Int | Failure", checked.functions().get("repeat").returnType().displayName());
+        assertEquals("Failure | Int | String", checked.functions().get("collect").returnType().displayName());
+    }
+
+    @Test
     void rejectsHiddenSourcesIncludingThroughAliasesAndSelections() {
         for (var expression : List.of("hidden", "wait timer(1ms)", "[timer(1ms), hidden][0]",
-                "if flag { hidden } else { timer(1ms) }", "timer(1ms) or timer(2ms)")) {
+                "if flag { hidden } else { timer(1ms) }", "wait (timer(1ms) or timer(2ms))")) {
             var code = "fn choose(hidden: *Timestamp, flag: Bool) = wait " + expression;
             var failure = assertThrows(ReLangTypeCheckException.class, () -> check(code), code);
             var error = failure.getErrors().getFirst();

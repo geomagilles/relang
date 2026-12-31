@@ -323,8 +323,8 @@ class WorkerJournalReviewTest {
         assertEquals(2, completed.state().getAwaitableTable().get(id).operation().attempts().size());
     }
 
-    @ParameterizedTest @ValueSource(strings = {"protobuf", "json"})
-    void siblingVerdictCannotInvalidateAnAdmittedWithdrawal(String format) throws Exception {
+    @ParameterizedTest @CsvSource({"protobuf,true", "protobuf,false", "json,true", "json,false"})
+    void independentWinnerKeepsAnAdmittedWithdrawalReplayable(String format, boolean oversized) throws Exception {
         var program = """
                 let a = request("first", 1, 1, 10s);
                 let b = request("second", 2, 1, 10s);
@@ -350,13 +350,26 @@ class WorkerJournalReviewTest {
         var event = new Envelope(revision.executionId(), "withdraw", 1200, new Withdrawn(a.getId(), "a"));
         var ticket = new CheckpointStore.Ticket("sender", 1200, event, state.header().getCodeVersion(), false);
         store.admit(revision, ticket);
-        assertThrows(IllegalStateException.class, () -> host.confirm(b.getId(), "b", 2L, "receipt"));
-        assertThrows(IllegalStateException.class, () -> host.confirm(b.getId(), "b", 128L, "receipt"));
         assertThrows(IllegalStateException.class, () -> host.confirm(a.getId(), "a", 128L, "receipt"));
-        assertEquals(ticket, store.pending(revision, ticket.build()));
-        var recovered = host.run(host.load());
-        assertTrue(recovered.state().getAwaitableTable().get(a.getId()).operation().attempts().isEmpty());
-        assertEquals(42L, host.confirm(b.getId(), "b", 2L, "receipt").state().terminalResult());
+        if (oversized) {
+            assertThrows(IntegerLimits.Breach.class, () -> host.confirm(b.getId(), "b", 128L, "receipt"));
+            assertEquals(ticket, store.pending(revision, ticket.build()));
+        } else {
+            var won = host.confirm(b.getId(), "b", 2L, "receipt");
+            assertEquals(ticket, store.pending(won.revision(), ticket.build()));
+        }
+        var restarted = worker(store, program, ignored -> {});
+        var recovered = restarted.run(restarted.load());
+        if (oversized) {
+            store.migrateProfile(revision.executionId(), store.manifest().get("generation").getAsLong(), IntegerLimits.defaults());
+            var repaired = worker(new CheckpointStore(directory.resolve("state"), format), program, ignored -> {});
+            recovered = repaired.run(repaired.load());
+        }
+        assertEquals(b.getId(), recovered.state().getAwaitableTable().get(state.getAwaitedHandleId()).operation().winner());
+        var loser = recovered.state().getAwaitableTable().get(a.getId());
+        assertTrue(loser.operation().attempts().isEmpty());
+        assertFalse(loser.cancellationRequested());
+        assertEquals(42L, recovered.state().terminalResult());
     }
 
     @ParameterizedTest @ValueSource(longs = {1500, 2001})

@@ -62,6 +62,9 @@ recovers from a timeout in an imported function.
 [Direct joins](durability/direct-join) compare chains, nested and named
 groups, hidden source operands and duplicate positions across restarts.
 The [two-command trace](events/direct-join) checks both reply orders.
+[Direct races](durability/direct-race) preserve the winning handle across
+three suspensions. The [shared race and join](events/direct-race) checks
+both reply orders and uses the late success to complete the join.
 
 [Explicit cancellation](durability/explicit-cancel) checks repeated withdrawals
 through aliases and a graph across suspension. Reject [lists of ordinary values](diagnostics/invalid-cancel).

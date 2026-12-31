@@ -74,7 +74,7 @@ class CompositeFailureTest {
         var inputs = table.get(waiting.getAwaitedHandleId()).operation().children();
         var request = table.get(inputs.getFirst());
         var receive = table.get(inputs.getLast());
-        assertTrue(request.cancellationRequested());
+        assertFalse(request.cancellationRequested());
         assertTrue(receive.isPending());
         assertFalse(receive.cancellationRequested());
         for (var copy : List.of(waiting, ResumableState.fromJson(waiting.toJson()),
@@ -179,7 +179,7 @@ class CompositeFailureTest {
     }
 
     @Test
-    void annotatedRaceKeepsItsOwnIdentityAfterSiblingCancellation() {
+    void annotatedRaceKeepsItsOwnIdentityAfterExplicitCancellation() {
         var source = """
                 signal Go { n: Int }
                 let a = receive<Go>();
@@ -187,6 +187,8 @@ class CompositeFailureTest {
                 let winner = timer(1ms);
                 await winner;
                 await (a or b or winner);
+                a.cancel();
+                b.cancel();
                 let r: *Go = a or b;
                 await (r or a)
                 """;

@@ -348,6 +348,7 @@ if __name__ == "__main__":
     replay_orders(QUEUED.with_name("handle-identity"), 2, 42)
     replay_orders(QUEUED.with_name("wait-await"), 2, 42)
     replay_orders(QUEUED.with_name("direct-join"), 2, 42)
+    replay_orders(QUEUED.with_name("direct-race"), 2, 42)
     replay_orders(QUEUED.with_name("transitive-calls"), 2, 42)
     withdraw_unsent()
     lazy_backup()

@@ -40,9 +40,8 @@ public class AwaitableTable implements Serializable {
     private transient long triggeringOrder;
 
     long nextResolutionOrder(boolean failed) {
-        // Managed successes from one input tie in a race. The step ledger
-        // assigns a distinct resolution position to each direct join.
-        if (settling != null && !failed && nextOperation < 0) return triggeringOrder;
+        // Successes propagated from one input tie. Failures retain their own decisive order.
+        if (settling != null && !failed) return triggeringOrder;
         return resolutionSequence = Math.incrementExact(resolutionSequence);
     }
 
@@ -268,7 +267,6 @@ public class AwaitableTable implements Serializable {
     /** Operands are direct edges, including each repeated reference. */
     @TruffleBoundary
     public AwaitableHandle combine(boolean all, List<AwaitableHandle> children) {
-        if (!all && nextOperation >= 0) throw new UnsupportedOperationException("Races require a durable worker");
         if (children.size() < 2) throw new IllegalArgumentException("Expected at least two operands");
         var kind = all ? AND : OR;
         var ids = new ArrayList<String>(children.size());
@@ -310,16 +308,10 @@ public class AwaitableTable implements Serializable {
         var op = composite.operation();
         var children = op.children().stream().map(this::get).toList();
         if (op.kind() == OR) {
-            AwaitableHandle winner = null;
-            for (var child : children) {
-                if (child.isResolved() && (winner == null || child.resolutionOrder() < winner.resolutionOrder())) {
-                    winner = child;
-                }
-            }
+            var winner = firstSuccess(children);
             if (winner != null) {
                 op.winner(winner.getId());
                 composite.resolve(winner.getResult());
-                cancelRaceLosers(composite);
                 return;
             }
             if (children.stream().allMatch(AwaitableHandle::isFailed)) {
@@ -336,6 +328,17 @@ public class AwaitableTable implements Serializable {
         } else if (children.stream().allMatch(AwaitableHandle::isResolved)) {
             composite.resolve(ReLangProduct.fold(children.stream().map(AwaitableHandle::getResult).toList()));
         }
+    }
+
+    /** A strict comparison retains source order when a shared transition settles multiple branches. */
+    static AwaitableHandle firstSuccess(List<AwaitableHandle> children) {
+        AwaitableHandle winner = null;
+        for (var child : children) {
+            if (child.isResolved() && (winner == null || child.resolutionOrder() < winner.resolutionOrder())) {
+                winner = child;
+            }
+        }
+        return winner;
     }
 
     private static ReLangList causes(List<AwaitableHandle> children) {
@@ -391,32 +394,6 @@ public class AwaitableTable implements Serializable {
             };
             if (effective) handle.fail(handle.canceledFailure(now()));
         }
-    }
-
-    // A reference to a losing branch observes its cancellation. An independent pending
-    // composite still owns its children until it settles or is itself canceled.
-    private void cancelRaceLosers(AwaitableHandle composite) {
-        var pending = new ArrayDeque<AwaitableHandle>();
-        pending.add(composite);
-        while (!pending.isEmpty()) {
-            var parent = pending.removeFirst();
-            for (var id : parent.operation().children()) {
-                var child = get(id);
-                if (!child.isPending() || child.cancellationRequested()) continue;
-                if (parents.get(id).stream().anyMatch(other -> stillNeeded(other, parent))) continue;
-                var kind = child.operation().kind();
-                // A timer stays live through composite propagation, including a failed
-                // join nested in a losing branch. Explicit cancellation can still withdraw it.
-                if (kind == TIMER) continue;
-                child.requestCancellation("sibling");
-                if (kind == RECEIVE) child.fail(child.canceledFailure(now()));
-                if (!child.operation().children().isEmpty()) pending.add(child);
-            }
-        }
-    }
-
-    private boolean stillNeeded(AwaitableHandle other, AwaitableHandle parent) {
-        return other != parent && other.isPending() && !other.cancellationRequested();
     }
 
     void close(boolean cancelExternal) {

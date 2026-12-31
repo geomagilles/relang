@@ -30,9 +30,9 @@ has finished.
 
 Consider a provider that confirms a charge. If the code awakened by that
 confirmation fails, the managed worker can keep the receipt and the earlier
-continuation. A winning race may release a losing wait or request cancellation
-of a sibling. A [failed join](reference-coordination.md#inspecting-a-failed-group)
-leaves its other operands eligible. A withdrawal of an unsent attempt instead records its removal and
+continuation. A [winning race](reference-coordination.md#identifying-the-winner-after-restart)
+or a [failed join](reference-coordination.md#inspecting-a-failed-group)
+leaves its other operands eligible. Withdrawing an unsent attempt records its removal and
 creates no provider verdict.
 
 When the program [requests cancellation](reference-cancellation.md),

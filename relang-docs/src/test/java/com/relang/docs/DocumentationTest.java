@@ -220,7 +220,8 @@ class DocumentationTest {
                 var join = state.getJoinsList().stream().filter(j -> j.getId().equals(awaited)).findFirst();
                 if (join.isPresent()) {
                     assertEquals(0, join.get().getResolutionOrder());
-                    trace.add("wait=join(" + String.join(",", join.get().getChildrenList().stream()
+                    var kind = join.get().getRace() ? "race" : "join";
+                    trace.add("wait=" + kind + "(" + String.join(",", join.get().getChildrenList().stream()
                             .map(id -> commandIndex(commands, id)).toList()) + ")");
                 } else {
                     trace.add("wait=" + commandIndex(commands, awaited));

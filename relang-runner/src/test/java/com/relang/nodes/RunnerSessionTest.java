@@ -471,7 +471,7 @@ class RunnerSessionTest {
     }
 
     @Test
-    void deepestSupportedJoinAfterSuccessfulClosureStillCancelsLosingRequests() {
+    void deepestSupportedJoinAfterSuccessfulClosurePreservesLosingRequests() {
         var config = bytes(options("""
                 let a = request("a", 1, 1, 1h);
                 let b = request("b", 2, 1, 1h);
@@ -489,13 +489,13 @@ class RunnerSessionTest {
         assertEquals(second.get("revision"), call(RunnerSession.open(config), op("status", null)).get("revision"));
         success.addProperty("value", nested(47));
         var late = call(session, success);
-        assertTrue(late.getAsJsonArray("requests").isEmpty(), late.toString());
+        assertEquals(2, late.getAsJsonArray("requests").size());
         assertEquals(second.get("result"), late.get("result"));
         var reopened = RunnerSession.open(config);
         assertEquals(late, call(reopened, op("status", null)));
         var losingPoll = poll(second, 1);
         losingPoll.add("revision", late.get("revision"));
-        fault(-4, () -> call(reopened, losingPoll));
+        assertEquals("c", call(reopened, losingPoll).getAsJsonObject("work").get("name").getAsString());
     }
 
     @Test
@@ -543,11 +543,11 @@ class RunnerSessionTest {
         call(session, success);
         var reopened = RunnerSession.open(config);
         var waiting = call(reopened, op("status", null));
-        assertEquals(3, waiting.getAsJsonArray("requests").size());
+        assertEquals(4, waiting.getAsJsonArray("requests").size());
         var c = call(reopened, poll(waiting, 1));
         assertEquals("c", c.getAsJsonObject("work").get("name").getAsString());
         var after = call(reopened, reply("success", c));
-        assertEquals(1, after.getAsJsonArray("requests").size());
+        assertEquals(3, after.getAsJsonArray("requests").size());
         assertEquals("a", after.getAsJsonArray("requests").get(0).getAsJsonObject().get("name").getAsString());
     }
 

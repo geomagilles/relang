@@ -117,6 +117,20 @@ class ReLangEditorTest : BasePlatformTestCase() {
         assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
     }
 
+    fun testRace() {
+        val source = Path.of(System.getProperty("relang.grammar"), "test/race.re").readText().trim()
+            .replace("😀", "ok")
+        myFixture.configureByText("race.re", source)
+        assertScope(source.indexOf("or b"), "or", "keyword.operator.logical")
+        assertScope(source.indexOf("wait race"), "wait", "keyword.control")
+        assertScope(source.indexOf("await hidden"), "await", "keyword.control")
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+        myFixture.configureByText("partial.re", source.take(source.indexOf("a or b")) + "(a or b<caret>")
+        assertEquals("Missing closing delimiter ')'", myFixture.doHighlighting(HighlightSeverity.ERROR).single().description)
+        myFixture.type(")")
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+    }
+
     fun testJoin() {
         val source = Path.of(System.getProperty("relang.grammar"), "test/join.re").readText().trim()
             .replace("😀", "ok")

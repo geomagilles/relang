@@ -58,6 +58,10 @@ hover over `selected` to see `*Timestamp` and `fired` to see `Timestamp`.
 Replacing `wait alarm` with `wait hidden` produces `RL2008` because
 `hidden` exposes only the result type.
 
+In the [race example](https://github.com/geomagilles/relang/blob/main/relang-textmate/test/race.re),
+hover over `winner` to see `*Timestamp` and `fired` to see `Timestamp`.
+Replacing `wait race` with `wait hidden` produces `RL2008`.
+
 In the [join example](https://github.com/geomagilles/relang/blob/main/relang-textmate/test/join.re),
 hover over `selected` to see `*Timestamp & *Timestamp` and `values` to see
 `Timestamp & Timestamp`. Replacing `wait pair` with `wait hidden` produces `RL2008`.

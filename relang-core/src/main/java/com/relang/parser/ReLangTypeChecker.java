@@ -137,20 +137,9 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     private final Set<String> expanding = new HashSet<>();
     private final Set<String> typeNames = new HashSet<>();
 
-    // Shape is a property of the expression and its unmodified aliases, never of *T alone.
-    private record Shape(String kind, List<ReLangType> children, List<SourceRange> aliases) {
-        static Shape primitive() { return new Shape("primitive", List.of(), List.of()); }
-        Shape alias(SourceRange declaration) {
-            var path = new ArrayList<>(aliases);
-            path.add(declaration);
-            return new Shape(kind, children, List.copyOf(path));
-        }
-    }
+    // Only contiguous operators share an identity. A binding or parentheses end the chain.
     private final Map<ReLangParser.ExprContext, String> flattenedJoins = new IdentityHashMap<>();
-    private final Map<ReLangParser.ExprContext, Shape> shapes = new IdentityHashMap<>();
-    private final Map<SourceRange, Shape> inferredShapes = new HashMap<>();
-    private final Set<SourceRange> reassigned = new HashSet<>();
-    private final Map<ReLangParser.ExprContext, Shape> inspected = new IdentityHashMap<>();
+    private final Map<ReLangParser.ExprContext, List<ReLangType>> chains = new IdentityHashMap<>();
 
     /** Tracks which functions are currently being inferred, to detect recursion. */
     private final Set<String> inferring = new HashSet<>();
@@ -758,11 +747,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         }
 
         checkListContexts();
-        inspected.forEach((expr, shape) -> {
-            if (shape.aliases().stream().anyMatch(reassigned::contains)) {
-                addError(expr, TypeDiagnostics.unknownFieldOnType(expr.getText(), ReLangType.UnknownType.INSTANCE));
-            }
-        });
         var written = new HashSet<ReLangParser.StatementLetContext>();
         for (var range : firstBindingWrites.keySet()) {
             var local = locals.get(range);
@@ -1116,10 +1100,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         types.clear();
         bindingAlternativesBySource.clear();
         initialReadTypes.clear();
-        shapes.clear();
-        inferredShapes.clear();
-        inspected.clear();
-        reassigned.clear();
+        chains.clear();
         callSignatures.clear();
         flattenedJoins.clear();
         argumentIndices.clear();
@@ -1728,7 +1709,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         var result = safe ? optional(castType) : castType;
         // An optional union need not have an OptionalType wrapper after normalization.
         if (operand.equals(castType) || safe && operand.equals(result)) {
-            if (shapes.containsKey(ctx.expr())) shapes.put(ctx, shapes.get(ctx.expr()));
             return result;
         }
         var sourceType = safe ? operand.unwrapOptional() : operand;
@@ -2726,7 +2706,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             case "cancel" -> cancellationTarget(receiver) ? 0 : -1;
             case "put" -> receiver instanceof ReLangType.MapType ? 2 : -1;
             case "append" -> choices(receiver).stream().allMatch(ReLangType.ListType.class::isInstance) ? 1 : -1;
-            case "isResolved", "hasSucceeded", "hasFailed", "resolvedAt", "value", "failure", "awaitables" ->
+            case "isResolved", "hasSucceeded", "hasFailed", "resolvedAt", "value", "failure" ->
                     receiver instanceof ReLangType.AwaitableType ? 0 : -1;
             default -> -1;
         };
@@ -2880,24 +2860,21 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         appendOperand(children, kind, right, b);
         // An or-join can have many direct handles even when all result types normalize to one.
         TypeExpansionLimit.check(children);
-        shapes.put(ctx, new Shape(kind, List.copyOf(children), List.of()));
+        chains.put(ctx, List.copyOf(children));
         var results = children.stream().map(t -> ((ReLangType.AwaitableType) t).inner()).toList();
-        if (kind.equals("and")) {
-            var sources = results.stream().map(ReLangType.AwaitableType::new).toList();
-            return new ReLangType.AwaitableType(ReLangType.product(results), ReLangType.product(sources));
-        }
-        return new ReLangType.AwaitableType(ReLangType.union(results));
+        var sources = results.stream().map(ReLangType.AwaitableType::new).toList();
+        return kind.equals("and")
+                ? new ReLangType.AwaitableType(ReLangType.product(results), ReLangType.product(sources))
+                : new ReLangType.AwaitableType(ReLangType.union(results), ReLangType.union(sources));
     }
 
     private void appendOperand(List<ReLangType> children, String kind, ReLangParser.ExprContext operand,
                                ReLangType.AwaitableType type) {
-        var shape = shapes.get(operand);
-        // A grouped or named operation has its own identity, even with an identical payload type.
+        var direct = chains.get(operand);
         boolean chain = kind.equals("and") ? operand instanceof ReLangParser.ExprAndContext
                 : operand instanceof ReLangParser.ExprOrContext;
-        if (chain && shape != null && kind.equals(shape.kind())
-                && shape.aliases().stream().noneMatch(firstBindingWrites::containsKey)) {
-            children.addAll(shape.children());
+        if (chain && direct != null) {
+            children.addAll(direct);
             flattenedJoins.put(operand, kind);
         } else {
             children.add(type);
@@ -2911,7 +2888,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
     @Override
     public ReLangType visitExprReceive(ReLangParser.ExprReceiveContext ctx) {
-        shapes.put(ctx, Shape.primitive());
         var name = nominalName(ctx.ID().getText());
         var declaration = userTypes.get(name);
         if (declaration == null || declaration.kind() != DeclarationKind.SIGNAL) {
@@ -2975,11 +2951,8 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 case "value" -> { return optional(handle.inner()); }
                 case "failure" -> { return new ReLangType.OptionalType(ReLangType.FailureType.INSTANCE); }
                 case "awaitables" -> {
-                    var shape = shapes.get(ctx.expr());
-                    if (shape != null && !shape.children().isEmpty()) {
-                        inspected.put(ctx, shape);
-                        return navigationResult(ctx.op, ReLangType.product(shape.children()));
-                    }
+                    memberError(ctx, ctx.op, ctx.ID().getSymbol(), TypeDiagnostics.removedAwaitables());
+                    return ReLangType.UnknownType.INSTANCE;
                 }
             }
         }
@@ -3021,8 +2994,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         if (constant != null && !invalid.contains(constant)) {
             constantReads.put(ctx, constant.expr());
         }
-        var shape = inferredShapes.get(declaration);
-        if (shape != null) shapes.put(ctx, shape);
         return readType(declaration, type, readsInitial);
     }
 
@@ -3039,9 +3010,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
     @Override
     public ReLangType visitExprParen(ReLangParser.ExprParenContext ctx) {
-        var type = visit(ctx.expr());
-        if (shapes.containsKey(ctx.expr())) shapes.put(ctx, shapes.get(ctx.expr()));
-        return type;
+        return visit(ctx.expr());
     }
 
     // ---- Visitor overrides: Function call ----
@@ -3155,9 +3124,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         checkArguments(binding);
         if (signature.declarationRange() != null && unresolvedBindings.contains(signature.declarationRange())) {
             markInvalid(ctx);
-        }
-        if (signature.declarationRange() == null && signature.returnType() instanceof ReLangType.AwaitableType) {
-            shapes.put(ctx, Shape.primitive());
         }
         if (hasUnknownValue(result)) {
             if (signature.declarationRange() == null || inferred != null && inferred.provenance() == ReturnProvenance.DEFERRED_CHECK) {
@@ -3628,8 +3594,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                     : rhsType;
             types.put(ctx, bindingType);
             currentScope.define(varName, bindingType, range);
-            var shape = shapes.get(ctx.expr());
-            if (shape != null) inferredShapes.put(range, shape.alias(range));
         }
         var declaration = currentScope.lookupDeclaration(varName);
         if (legacyDynamicValues.contains(ctx.expr())) legacyDynamicBindings.add(declaration);
@@ -3696,7 +3660,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 types.put(operator, rhsType);
             }
             currentScope.invalidate(declarationRange);
-            reassigned.add(declarationRange);
             var binding = locals.get(declarationRange);
             var local = binding == null ? null : binding.owner();
             var compatible = local != null && local.typeRef() != null

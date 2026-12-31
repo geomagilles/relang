@@ -58,7 +58,7 @@ class ProtocolBlockerTest {
         clock.set(1100);
         var fired = host.fireTimer(alarm);
         var won = fired.state().toProto();
-        assertEquals(new Applied<>(won, List.of(new RequestCancellation(charge))),
+        assertEquals(new Applied<>(won, List.of()),
                 project(before, new TimerFired(alarm, 1100), won));
         assertEquals(before.getFramesList(), won.getFramesList());
         assertEquals(before.getAwaitablesMap().keySet(), won.getAwaitablesMap().keySet());
@@ -97,7 +97,7 @@ class ProtocolBlockerTest {
         assertEquals(expired.revision(), host.resume(race.execution()).revision());
 
         var canceled = host.cancel(race.execution());
-        assertEquals(new Applied<>(canceled.state().toProto(), List.of()), project(after, new Cancel(), canceled.state().toProto()));
+        assertEquals(new Applied<>(canceled.state().toProto(), List.of(new RequestCancellation(race.charge()))), project(after, new Cancel(), canceled.state().toProto()));
         var reopened = worker(store);
         assertEquals("OutcomeUnknown", reopened.describe(race.execution()).outstanding().getFirst().outcome());
         var late = reopened.confirm(race.charge(), race.attempt(), 7L, "receipt");

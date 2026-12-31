@@ -23,6 +23,8 @@ a missing closing parenthesis. The language server checks source types.
 The [selection example](../relang-textmate/test/wait-await.re) checks
 both control keywords in `await wait alarm` and the local diagnostic for an
 unfinished `wait (alarm`.
+The [race example](../relang-textmate/test/race.re) checks `or`, `wait` and
+`await` and recovery after closing the parentheses around a race.
 The [join example](../relang-textmate/test/join.re) checks highlighting
 for `and`, `wait` and `await` and recovery from an unfinished pair.
 The [cancellation example](../relang-textmate/test/cancel.re) checks that

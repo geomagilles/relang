@@ -402,6 +402,25 @@ exports.run = async () => {
         const text = await executionHover(selection.indexOf(name));
         assert.ok(text.some(value => value.includes('let ' + name + ': ' + type)), JSON.stringify(text));
     }
+    const race = syntaxFixture('race.re');
+    await replace(race.slice(0, race.indexOf('or b') + 2));
+    await expectDiagnostics(/^RL1/);
+    const selectWinner = race.indexOf('wait race');
+    await replace(race.replace('wait race', 'wait hidden'));
+    await expectDiagnostics(/^RL2008$/, new vscode.Range(0, selectWinner, 0, selectWinner + 'wait hidden'.length));
+    const removed = 'race.awaitables()';
+    await replace(race.slice(0, selectWinner) + removed);
+    const removedDiagnostic = await expectDiagnostics(/^RL2010$/,
+        new vscode.Range(0, selectWinner, 0, selectWinner + removed.length));
+    assert.match(removedDiagnostic.message, /Cannot inspect operands/);
+    await checkScopes('race.re', {
+        'keyword.operator.logical': ['or'],
+        'keyword.control': ['wait', 'catch', 'return', 'await', 'catch', 'return'],
+    });
+    for (const [name, type] of [['winner', '*Timestamp'], ['fired', 'Timestamp']]) {
+        const text = await executionHover(race.indexOf(name));
+        assert.ok(text.some(value => value.includes('let ' + name + ': ' + type)), JSON.stringify(text));
+    }
     const join = syntaxFixture('join.re');
     await replace(join.slice(0, join.indexOf('and b') + 3));
     await expectDiagnostics(/^RL1/);

@@ -80,6 +80,9 @@ Connecting an external LSP client there requires separate setup.
   the prefixes `wait` and `await` yield a handle and its result respectively.
   After `catch return`, hover shows `*Timestamp` for `selected` and `Timestamp`
   for `fired`. The server reports `RL2008` on `wait hidden`.
+- In the [race example](../relang-textmate/test/race.re), hover shows
+  `*Timestamp` for `winner` and `Timestamp` for `fired`. Trying `wait hidden`
+  produces `RL2008` because that alias hides the source.
 - In the [join example](../relang-textmate/test/join.re), hover shows
   `*Timestamp & *Timestamp` for `selected` and `Timestamp & Timestamp`
   for `values`. Only `pair` retains the source needed for `wait`.

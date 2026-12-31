@@ -1,3 +1,53 @@
 # 035 — Verification
 
-Not run. Record the date, implementation revision, environment, commands, results, skips and artifacts for the [plan](plan.md).
+## 2026-12-31 UTC — Starting point
+
+On main 0ae42b5 after PR 106, the JVM checker rejected a visible timer
+race under wait with RL2008 and accepted operand enumeration. The
+first core run after the change exposed four expectations of hidden
+sources or automatic cancellation. Updated them for direct selection,
+live losers and explicit withdrawal. [RFC 018](../../decisions/018-direct-races.md)
+covers worker snapshot 7, step tag 15 and the ordered ledger. Canonical
+updates to contracts 08 and 10 remain separate maintainer work.
+
+## Pending native qualification
+
+UNVERIFIED until the combined run on merged 036. Include conformanceNative,
+the direct-race executable and three restarts, removed-awaitables compiler
+diagnostics, step and worker reply orders, CheckReference.raceRecovery,
+C recovery and the installed SDK tests. No native probe ran.
+
+## 2026-12-31 UTC — Focused verification and independent review
+
+- On macOS arm64 with GraalVM 25, the installed JVM launcher passed
+  handles/race, durability/direct-race and diagnostics/removed-awaitables.
+  EventScenario returned 42 in both orders. The JVM reference adapter
+  passed all eight event fixtures, joinRecovery, raceRecovery and
+  explicitCancellation. RunnerFixtures generated both composite modules.
+- Gradle with --no-daemon --continue passed :relang-core:test (2,371),
+  :relang-runner:installDist and 190 selected runner tests across
+  DurableWorkerTest, ManagedProtocolTest, LauncherProcessTest and
+  GoldenRecoveryTest.replaysEveryQueuedEchoOrder. pythonTest passed 57.
+  After adding more cases, 2,373 core and 43 focused runner tests passed,
+  including WorkerJournalReviewTest and the nested race in fresh JVMs.
+- :relang-docs:checkExamples, :relang-lsp:test, :relang-intellij:test
+  and testVSCodeHost passed. Both unpacked and installed VS Code
+  extensions ran. The host logged unrelated marketplace lookup failures.
+- Independent review found an impossible tie between separate timer
+  firings could change a future winner. Reproduced the case, checked
+  distinct primitive positions and verified valid shared orders in
+  both codecs. Added the shared-order example and host field guidance,
+  the native compiler diagnostic case and corrected the historical
+  cancellation record. All five perspectives and affected rechecks
+  cleared. The archived and current JVM runners each rejected the
+  other's checkpoint, preserved its bytes and resumed their own file.
+  See [RFC 018 evidence](../../decisions/018-direct-races.md#2026-12-31-jvm-evidence).
+
+## 2026-12-31 UTC — Fast verification
+
+`./gradlew --no-daemon --continue verifyFast` passed in 11m 24s.
+All 2,375 core, 669 runner, 63 LSP and 330 documentation tests
+passed without JUnit skips. All 270 JVM cases, 13 adapter checks,
+57 Python tests, grammar and client checks passed. Both local audits
+and 24 audit tests passed. PR review and full standard verification
+remain pending at publication.

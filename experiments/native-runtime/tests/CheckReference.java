@@ -303,6 +303,51 @@ public record CheckReference(Path store, String library) {
         return Completion.newBuilder().setOperationId(action.getOperationId()).setValue(action.getArgument()).build();
     }
 
+    private void raceRecovery() throws Throwable {
+        var id = "mixed-race";
+        var first = start(id, """
+                let a = dispatch("echo", 1)
+                let b = dispatch("echo", 2)
+                let c = dispatch("echo", 3)
+                let d = dispatch("echo", 4)
+                let inner = c or d
+                let pair = b and inner
+                let outer = a or pair
+                let direct = wait outer catch return
+                let source = wait inner catch return
+                if direct == pair and source == c { await outer } else { 0 }
+                """);
+        var c = first.getCommands(2).getOperationId();
+        var early = cli(id, "next", c);
+        pending(early, List.of(1L, 2L, 4L));
+        check(early.getState().getJoins(0).getWinner().equals(c), early);
+        var won = cli(id, "next", first.getCommands(1).getOperationId());
+        var state = won.getState();
+        check(state.getJoinsCount() == 3 && state.getJoins(2).getWinner().equals(state.getJoins(1).getId())
+                && state.getResolutionCount() == 2, state);
+        check(StateValueCodec.fromProto(state.getResult(), null).toString().equals("(2 & 3)"), state);
+        pending(won, List.of(1L, 4L));
+        for (int i = 0; i < 2; i++) {
+            var late = cli(id, "next");
+            check(late.getState().getResult().equals(state.getResult())
+                    && late.getState().getJoinsList().equals(state.getJoinsList()), late);
+            check(late.getCommandsCount() == 1 - i, late);
+        }
+
+        var cancel = start("cancel-loser", """
+                let a = dispatch("echo", 1)
+                let b = dispatch("echo", 2)
+                let race = a or b
+                let result = await race
+                race.cancel()
+                result
+                """);
+        var withdrawn = cli("cancel-loser", "next", cancel.getCommands(1).getOperationId());
+        check(withdrawn.getCommandsCount() == 0 && withdrawn.getState().getResult().getLongValue() == 2
+                && withdrawn.getState().getOperations(0).getCancellationReason().equals("requested"), withdrawn);
+        check(next("cancel-loser").equals(withdrawn), "Republished canceled loser");
+    }
+
     private void joinRecovery() throws Throwable {
         var queued = start("later-join", """
                 let a = dispatch("remote", 1)
@@ -661,6 +706,7 @@ public record CheckReference(Path store, String library) {
         host.lateBeforeAck();
         host.explicitCancellation();
         host.joinRecovery();
+        host.raceRecovery();
         new CheckIdentity(host.store().resolve("identity"), host.library()).verify(args[1]);
         host.fixture("types/optional-navigation", LocalValue.ValueCase.STRING_VALUE);
         host.fixture("durability/optional-navigation", LocalValue.ValueCase.STRING_VALUE);
