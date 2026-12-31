@@ -160,11 +160,15 @@ and refresh only affected compliance findings. Reassess the whole scope if it ch
 
 ## Follow the PR through review
 
-On opening, updating or resuming a PR, immediately read and follow the
-[complete review procedure](references/review.md). Honor an explicit stop at
-creation. Keep this loop active through fixes and evidence pushes. Require
-current-head Claude review, all applicable checks and resolution of every point
-before handoff. Follow the interruption and completion rules below.
+On opening, updating or resuming the PR, immediately run
+[`$pr-review-loop`](../pr-review-loop/SKILL.md) in full monitoring mode unless
+the user requested an earlier stop. Pass the PR, ID, pin, scope, fingerprint,
+verification evidence, native holds and existing authorization. Keep the same
+loop active through final verification and evidence pushes.
+
+Use its reviewed head and base for [final verification](#verify-the-final-candidate).
+If review remains pending, report the loop's blockers and keep delivery open.
+If the PR closed or merged, stop PR work and check integration before continuing.
 
 ## Verify the final candidate
 
@@ -263,21 +267,11 @@ Refresh affected `$compliance` findings with final evidence before updating reco
 Record commands, environment, revision, inputs, skips and results in `verification.md`.
 Update LANGUAGE, both COMPLIANCE tables, changelog, roadmap and dashboard together.
 Combine evidence-only edits in one commit if needed. Follow the [protected push procedure](#protected-push).
-Repeat review and inspect applicable checks on the new head. Reuse matching local
-results without creating another evidence commit for the same inputs.
+Reuse matching local results without creating another evidence commit for the same inputs.
 
-Finish only after two complete reads at least a minute apart show the same verified
-head and base, unchanged discussion, all applicable checks passing and confirmed conflict-free
-mergeability. Require Claude review of that head, no pending requested reviews or
-outstanding change requests, no unresolved threads and no unaddressed feedback.
-The first complete clear read after the last change starts that interval.
-Reset it on new activity or a partial read. If another contributor pushes, inspect
-their changes and verify the combined revision before proceeding. Never overwrite
-their work.
-
-If monitoring is interrupted or access is unavailable, report review as pending with
-the PR link, last checked head and remaining items so the same loop can resume.
-If someone closes or merges the PR, stop mutating it and report its actual state.
+Require [`$pr-review-loop` clearance](../pr-review-loop/SKILL.md#review-outcome)
+for the final verified head and base, including any evidence push. If inputs
+changed, repeat the affected delivery checks before handoff.
 At completion repeat the protection checks. Report the ID, behavior, verification,
 PR link, final commit, fixes, no-change decisions and remaining blockers.
 

@@ -154,7 +154,7 @@ log_build() {
 }
 run_check python3 -B .claude/skills/skill-audit/scripts/check.py
 run_check python3 -B .claude/skills/roadmap-audit/scripts/check.py
-for suite in roadmap-audit skill-audit spec-diff; do
+for suite in roadmap-audit skill-audit spec-diff pr-review-loop; do
     run_check python3 -B -m unittest discover -s ".claude/skills/$suite/scripts"
 done
 run_check node --version

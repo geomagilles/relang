@@ -12,7 +12,7 @@ and [relang-designer](relang-docs/.claude/skills/relang-designer/SKILL.md) for l
 Use `$dev-status` (chat alias `$status`) for progress, `$spec-diff` for target changes and
 `$compliance` for a read-only audit. Use `$roadmap`, `$feature-plan` and `$feature` to sequence,
 plan and implement increments. Use `$deliver` for end-to-end delivery. After opening or updating
-a PR, follow its [review loop](.claude/skills/deliver/SKILL.md#follow-the-pr-through-review).
+a PR, follow [`$pr-review-loop`](.claude/skills/pr-review-loop/SKILL.md).
 Stop before merging.
 
 Use the current session by default. Honor an explicit environment request and stop
