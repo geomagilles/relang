@@ -215,6 +215,9 @@ exports.run = async () => {
     });
     const origin = await executionHover(doc.getText().indexOf('sourceId'));
     assert.ok(origin.some(value => value.includes('let sourceId: String')), JSON.stringify(origin));
+    await checkScopes('http-errors.re', {
+        'support.type': ['HttpStatus', 'InvalidResponse', 'String', 'Int'],
+    });
     await checkScopes('payment-errors.re', {
         'support.type': ['ProviderUnavailable', 'InvalidRequest', 'String'],
     });
@@ -758,6 +761,15 @@ exports.run = async () => {
     await editPrice(original);
     await expectHints(cost, []);
     assert.ok(await imported.save());
+    assert.ok(await doc.save());
+    await switchFile('fetch.relang');
+    const fetchSource = doc.getText();
+    await replace(fetchSource.replace('http.get(url)', 'http.get(42)'));
+    const urlError = await expectDiagnostics(/^RL2001$/);
+    assert.equal(doc.getText(urlError.range), '42');
+    assert.match(urlError.message, /expected String but got Int/);
+    await replace(fetchSource);
+    await expectDiagnostics(null);
     assert.ok(await doc.save());
     await switchFile('transfer.relang');
     const transferSource = doc.getText();

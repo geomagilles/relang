@@ -53,6 +53,28 @@ ready reply, or the one selected by `next OPERATION_ID`, then commits its remova
 new state and commands. The example returns 705 in either [delivery order](../../conformance/events/queued/scenario.json).
 `-Drelang.nowMillis=0` on the Java command line fixes the clock for repeatable tests.
 
+For a typed GET, use a fresh store and the [fetch module](../../examples/bindings/fetch.relang)
+with its [HTTP binding](../../examples/bindings/http.relang). These commands reuse the
+`reference_runner` function and library path above.
+
+```sh
+store=$(mktemp -d)
+reference_runner start ../../examples/bindings/fetch.relang "$library" \
+    ../../examples/bindings fetch.load '["https://example.test/ok"]'
+reference_runner describe
+reference_runner next
+reference_runner next
+```
+
+The first `next` supplies the deterministic fixture response and commits the
+`http.HttpResponse` with status 200, text `OK`, headers and the bytes of `hello`.
+The second reads that result without another GET. The fixture never contacts a
+server. A fresh run with `https://example.test/missing` returns `ActionFailed`
+with `HttpStatus` (404), while `https://example.test/invalid` gives
+`InvalidResponse`. A malformed URL produces `InvalidRequest` before dispatch.
+At the captured deadline, `next` expires an unsent GET before calling the
+handler. An interrupted external send instead requires [reconciliation](#reconcile-interrupted-sends).
+
 Use `create` with the same arguments as `start` to commit a checked entry
 before running any code. Use `describe` for a payload-free JSON summary.
 Restrict `status` and the other raw command outputs to trusted callers.
@@ -228,8 +250,8 @@ to verify provider evidence.
   `WorkflowRunner.Fence` with that attempt ID and the provider evidence.
   A negative lookup, missing receipt or elapsed deadline is insufficient.
   The runner chooses cancellation before timeout and timeout before exhausted
-  policy. Supply the verified payment failure in `exhausted` for an exhausted
-  payment, or `null` otherwise. A remaining attempt can run only under the
+  policy. Supply the verified family failure in `exhausted` for an exhausted
+  payment or HTTP action, or `null` otherwise. A remaining attempt can run only under the
   captured delay, deadline and budget. If the saved continuation is ready,
   call `resume` first so it can withdraw the command.
 

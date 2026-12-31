@@ -64,10 +64,13 @@ class Command:
             raise ValueError("Invalid dispatch deadline")
         attempts = dispatch.max_attempts if dispatch.HasField("max_attempts") else None
         delay = dispatch.delay_millis if dispatch.HasField("delay_millis") else None
-        if dispatch.action in values._PAYMENT_ACTIONS:
-            if (dispatch.binding_version != "payments-v1" or timeout is None or attempts is None or attempts < 1
+        if dispatch.action == "http.get" and (type(argument) is not str or not argument.strip()):
+            raise ValueError("Invalid GET argument")
+        if dispatch.action in values._PAYMENT_ACTIONS or dispatch.action == "http.get":
+            binding = "http-v1" if dispatch.action == "http.get" else "payments-v1"
+            if (dispatch.binding_version != binding or timeout is None or attempts is None or attempts < 1
                     or delay is None or delay < 0 or (delay > 0 and not 2 <= attempts <= 1024)):
-                raise ValueError("Invalid payment policy")
+                raise ValueError("Invalid action binding or policy")
         elif dispatch.binding_version or attempts is not None or delay is not None:
             raise ValueError("Unknown action binding")
         return cls(values._text(dispatch.operation_id, name=True), values._text(dispatch.action, name=True),

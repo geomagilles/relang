@@ -40,6 +40,8 @@ public final class ReLangFailure implements TruffleObject, Serializable {
                     case "payments" -> fields.get("actionName") instanceof String name
                             && PaymentBinding.supports(name)
                             && Set.of("InvalidRequest", "ProviderUnavailable").contains(error.getTypeName());
+                    case "http" -> "http.get".equals(fields.get("actionName"))
+                            && Set.of("InvalidRequest", "HttpStatus", "InvalidResponse").contains(error.getTypeName());
                     case "host" -> error.getTypeName().equals("HostError");
                     case "dispatch" -> error.getTypeName().equals("DispatchError");
                     default -> false;
@@ -109,6 +111,7 @@ public final class ReLangFailure implements TruffleObject, Serializable {
                     && optionalText(fields.get("functionName")) && optionalText(fields.get("parentExecutionId"));
             case "CancellationReason" -> fields.size() == 1 && fields.get("code") instanceof String code
                     && Set.of("requested", "parent", "owner", "compensation").contains(code);
+            case "HttpStatus", "InvalidResponse" -> HttpBinding.validError(member);
             case "HostError", "DispatchError", "InvalidRequest", "ProviderUnavailable" -> fields.size() == 1 && fields.get("reason") instanceof String;
             case "CompensationError" -> fields.size() == 2 && text(fields.get("operationId"))
                     && fields.get("cause") instanceof ReLangFailure;

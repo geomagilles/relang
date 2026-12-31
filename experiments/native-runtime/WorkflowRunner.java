@@ -1,7 +1,7 @@
 import com.relang.RuntimeIdentity;
 import com.google.protobuf.ByteString;
 import com.relang.nodes.IntegerLimits;
-import com.relang.nodes.PaymentBinding;
+import com.relang.nodes.ActionBinding;
 import com.relang.nodes.ReLangFailure;
 import com.relang.proto.StepProtos.NoEffect;
 import com.relang.proto.RunnerProtos.DeliveryAttempt;
@@ -50,7 +50,7 @@ import java.util.function.Consumer;
 public final class WorkflowRunner implements AutoCloseable {
     static final int SNAPSHOT_FORMAT = 6;
     private static final String DEFAULT_BINDINGS = "echo(T):T@1;fail(String):Failure@1;external(String,T):T@1;"
-            + PaymentBinding.VERSION;
+            + ActionBinding.version("payments.charge") + ";" + ActionBinding.version("http.get");
 
     /** The caller supplies the complete canonical signature and version manifest for its handlers. */
     public record Identity(int snapshotFormat, String semantics, String bindings, String codeVersion) {
@@ -279,7 +279,7 @@ public final class WorkflowRunner implements AutoCloseable {
             if (!entry.getUnknownFields().asMap().isEmpty() || attempts < 1
                     || !StepProgram.validDelay(attempts, entry.getDelayMillis())
                     || (entry.hasMaxAttempts() || entry.hasDelayMillis())
-                    && !PaymentBinding.supports(entry.getActionName()) && !entry.getActionName().equals("payments")) {
+                    && !ActionBinding.policyKey(entry.getActionName())) {
                 throw new IllegalArgumentException("Invalid delivery policy");
             }
         }
@@ -311,7 +311,7 @@ public final class WorkflowRunner implements AutoCloseable {
         var saved = admitted.saved();
         var previous = admitted.response();
         var operation = operation(previous, completion.getOperationId());
-        if (local && !locallyEligible(id, completion.getOperationId())) {
+        if (local && !locallyEligible(id, completion.getOperationId(), nowMillis)) {
             throw new IllegalStateException("Local command is no longer available");
         }
         var attempts = attempts(saved.journal(), completion.getOperationId());
@@ -416,10 +416,10 @@ public final class WorkflowRunner implements AutoCloseable {
             var reserved = java.util.stream.Stream.concat(saved.journal().getConsumedList().stream(),
                     saved.journal().getInboxList().stream()).filter(item -> item.getAttemptId().equals(proof.attemptId()))
                     .findFirst();
-            // Only payment exhaustion takes its terminal failure from the provider.
+            // Only bound action exhaustion takes its terminal failure from the provider.
             var failure = reserved.map(item -> item.getCompletion().getValue())
                     .filter(value -> value.getFailure().getTypeName().equals("ActionFailed"));
-            if (PaymentBinding.supports(op.getCommand().getAction()) && failure.isPresent()
+            if (ActionBinding.supports(op.getCommand().getAction()) && failure.isPresent()
                     && (exhausted == null || !failure.get().equals(StateValueCodec.toProto(exhausted)))) {
                 throw new IllegalArgumentException("Conflicting verdict");
             }
@@ -438,8 +438,8 @@ public final class WorkflowRunner implements AutoCloseable {
             journal.putPublication(key, Publication.UNSENT);
         } else {
             var failure = StepProgram.noEffectFailure(id, op, now, exhausted);
-            if (PaymentBinding.supports(command.getAction()) && failure.getMessage().equals("ActionFailed")) {
-                if (!failure.equals(exhausted)) throw new IllegalArgumentException("Conflicting payment proof");
+            if (ActionBinding.supports(command.getAction()) && failure.getMessage().equals("ActionFailed")) {
+                if (!failure.equals(exhausted)) throw new IllegalArgumentException("Conflicting action proof");
                 moduleValidator(saved.moduleId()).validateReply(Completion.newBuilder().setOperationId(key)
                         .setValue(StateValueCodec.toProto(failure)).build(), admitted.response().getState(), command);
             }
@@ -668,9 +668,9 @@ public final class WorkflowRunner implements AutoCloseable {
         return store.read(id).journal().getInboxCount() != 0;
     }
 
-    boolean locallyEligible(String id, String key) throws Throwable {
+    boolean locallyEligible(String id, String key, long nowMillis) throws Throwable {
         var admitted = admit(id);
-        var candidate = delivery(admitted, operation(admitted.response(), key));
+        var candidate = delivery(admitted, operation(admitted.response(), key), nowMillis);
         // A replayable local handler commits its result in the guest transition itself.
         return admitted.response().getState().getBlockersCount() == 0
                 && candidate.eligible() && candidate.publication() == Publication.UNSENT
@@ -945,9 +945,10 @@ public final class WorkflowRunner implements AutoCloseable {
     public record CapturedPolicy(String family, String action, String binding, int maxAttempts, long delayMillis,
                                  long deadline, String repeat) {
         static CapturedPolicy from(Dispatch command) {
-            if (!PaymentBinding.supports(command.getAction())) return null;
-            return new CapturedPolicy("payments", command.getAction(), command.getBindingVersion(),
-                    command.getMaxAttempts(), command.getDelayMillis(), command.getDeadlineMillis(), "proof");
+            if (!ActionBinding.supports(command.getAction())) return null;
+            return new CapturedPolicy(ActionBinding.family(command.getAction(), "dispatch"), command.getAction(),
+                    command.getBindingVersion(), command.getMaxAttempts(), command.getDelayMillis(),
+                    command.getDeadlineMillis(), "proof");
         }
     }
 
@@ -1270,7 +1271,7 @@ public final class WorkflowRunner implements AutoCloseable {
         for (int i = 0; i < next.getState().getOperationsCount(); i++) {
             var op = next.getState().getOperations(i);
             boolean localError = i >= state.getOperationsCount() && op.getFailed()
-                    && PaymentBinding.supports(op.getCommand().getAction());
+                    && ActionBinding.supports(op.getCommand().getAction());
             boolean withdrawn = op.getCancellationReason().equals("requested")
                     && (i >= state.getOperationsCount() || !state.getOperations(i).getCancellationRequested());
             if ((localError || withdrawn) && !op.getReplyDigest().isEmpty()) {

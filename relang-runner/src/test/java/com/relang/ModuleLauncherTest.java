@@ -7,6 +7,7 @@ import com.relang.module.ModuleLaunch;
 import com.relang.nodes.CheckpointStore;
 import com.relang.nodes.DurableWorker;
 import com.relang.nodes.IntegerLimits;
+import com.relang.nodes.ReLangBytes;
 import com.relang.nodes.ReLangFailure;
 import com.relang.nodes.ReLangRecord;
 import com.relang.nodes.ResumableState;
@@ -14,6 +15,7 @@ import com.relang.nodes.StateInspection;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
@@ -28,6 +30,66 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ModuleLauncherTest {
     @TempDir Path root;
+
+    @Test
+    void cliRejectsIncorrectHttpArgumentAtCallSiteBeforeStarting() throws Exception {
+        var examples = Path.of("../examples/bindings");
+        Files.copy(examples.resolve("http.relang"), root.resolve("http.relang"));
+        var fetch = Files.readString(examples.resolve("fetch.relang")).replace("get(url)", "get(42)");
+        var file = Files.writeString(root.resolve("fetch.relang"), fetch);
+        var diagnostic = launch(1, file, "--entry", "fetch.load", "--args", "[\"https://example.test/ok\"]",
+                "--state-out", root.resolve("state").toString());
+        assertTrue(diagnostic.contains("RL2001"), diagnostic);
+        assertTrue(diagnostic.contains("String"), diagnostic);
+        assertFalse(Files.exists(root.resolve("state.inbox")));
+        assertFalse(Files.exists(root.resolve("state")));
+    }
+
+    @ParameterizedTest @CsvSource({"json,true", "json,false", "protobuf,true", "protobuf,false"})
+    void cliBindsConfirmedHttpRepliesAcrossProcesses(String format, boolean success) throws Exception {
+        var examples = Path.of("../examples/bindings").toAbsolutePath().normalize();
+        var file = examples.resolve("fetch.relang");
+        var path = root.resolve("state");
+        var args = "[\"https://example.test/ok\"]";
+        launch(75, file, "--entry", "fetch.load", "--args", args, "--state-format", format,
+                "--state-out", path.toString(), "--input", CliEvents.START);
+        var source = ModuleLaunch.prepare(ModuleBundle.load(examples, file, Map.of()), "fetch.load", args);
+        var worker = new DurableWorker(new CheckpointStore(path, format), source,
+                ResumableState.DEFAULT_BINDINGS, () -> 1100, ignored -> {});
+        var id = worker.load().state().getAwaitedHandleId();
+        assertThrows(IOException.class, () -> worker.dispatch(id, request -> { throw new IOException("lost"); }));
+        var attempt = worker.load().state().getAwaitableTable().get(id).operation().attempts().getFirst().id();
+        var event = CliEvents.envelope(CliEvents.EXECUTION, "reply", 1200, "Confirmed");
+        event.addProperty("operationId", id);
+        event.addProperty("attemptId", attempt);
+        if (success) {
+            event.add("value", JsonParser.parseString("""
+                    {"$type":"http.HttpResponse","status":200,"statusText":"OK",
+                     "headers":{"$type":"$json","value":"{}"},"body":{"$type":"$bytes","value":"aGVsbG8="}}
+                    """));
+        } else {
+            event.addProperty("reason", "truncated response");
+        }
+        event.addProperty("receipt", "provider evidence");
+        var options = new String[]{"--entry", "fetch.load", "--args", args, "--state-format", format,
+                "--state-in", path.toString(), "--state-out", path.toString(), "--event", event.toString()};
+        launch(0, file, options);
+        var done = worker.load();
+        if (success) {
+            var response = assertInstanceOf(ReLangRecord.class, done.state().terminalResult());
+            assertEquals("http.HttpResponse", response.getTypeName());
+            var body = assertInstanceOf(ReLangBytes.class, response.getField("body"));
+            assertEquals("hello", new String(body.getData(), java.nio.charset.StandardCharsets.UTF_8));
+        } else {
+            var failure = assertInstanceOf(ReLangFailure.class, done.state().terminalResult());
+            assertEquals("http", failure.member("actionType"));
+            var error = assertInstanceOf(ReLangRecord.class, failure.member("actionError"));
+            assertEquals("InvalidResponse", error.getTypeName());
+            assertEquals("truncated response", error.getField("message"));
+        }
+        launch(0, file, options);
+        assertEquals(done.revision(), worker.load().revision());
+    }
 
     @Test
     void reloadsPaymentSignatureAndRejectsAnUnchangedCallerBeforeDispatch() throws Exception {

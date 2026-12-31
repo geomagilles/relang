@@ -304,21 +304,22 @@ final class TypeDiagnostics {
     }
 
     static Spec reservedAction(String action) {
+        var module = action.substring(0, action.indexOf('.'));
         return new Spec(DiagnosticCodes.TYPE_NO_MATCHING_SIGNATURE,
-                "Only the payments adapter can bind '" + action + "'",
-                "Import the payments module and call its typed function.");
+                "Only the " + module + " adapter can bind '" + action + "'",
+                "Import the " + module + " module and call its typed function.");
     }
 
-    static Spec paymentAction(String expected) {
+    static Spec boundAction(String expected) {
         return new Spec(DiagnosticCodes.TYPE_NO_MATCHING_SIGNATURE,
                 "This argument requires the literal action name \"" + expected + "\"",
-                "Use the action that accepts this record.");
+                "Use the action that accepts this argument.");
     }
 
-    static Spec paymentRecord(String action, String name) {
+    static Spec bindingRecord(String action, String name) {
         return new Spec(DiagnosticCodes.TYPE_INVALID_DECLARATION,
                 "Missing or incompatible record '" + name + "' for '" + action + "'",
-                "Check the record's fields and their declared types against the payments binding.");
+                "Check the record's fields and their declared types against the binding.");
     }
 
     static Spec methodArity(String method, int expected, int actual) {

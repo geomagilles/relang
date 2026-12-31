@@ -11,6 +11,38 @@ from relang._proto.resumable_state_pb2 import LocalValue, PanicRecord
 
 
 class ValuesTest(unittest.TestCase):
+    def test_http_failure_requires_the_get_error_shape(self):
+        status = {"status": 404, "statusText": "Not Found", "body": b"missing",
+                  "headers": values.Json('{"type":"text/plain","vary":["a","b"]}')}
+        for error in (values.Record("HttpStatus", status), values.Record("HttpStatus", dict(status, body=None)),
+                      values.Record("InvalidResponse", {"message": "short", "partialData": b"part"}),
+                      values.Record("InvalidResponse", {"message": "empty", "partialData": None}),
+                      values.Record("InvalidRequest", {"reason": "Invalid URL"})):
+            failure = values.Failure.http("job", "op", 200, error)
+            fields = failure.message.fields
+            self.assertEqual((fields["actionType"], fields["actionName"], fields["actionError"]),
+                             ("http", "http.get", error))
+            for read in (values.decode, values._decode_managed):
+                self.assertEqual(read(values.encode(failure)), failure)
+        invalid = [values.Record("HttpStatus", dict(status, **change)) for change in (
+            {"status": 200}, {"status": 600}, {"status": 404.0}, {"body": "missing"}, {"extra": True},
+            {"headers": values.Json('{"x":1,"x":"ok"}')}, {"headers": values.Json('{"x":{}}')},
+            {"headers": "{}"}, {"headers": values.Json("[]")}, {"headers": values.Json('{"x":["a",1]}')})]
+        invalid += [values.Record("InvalidResponse", {"message": "oops", "partialData": 1}),
+                    values.Record("ProviderUnavailable", {"reason": "offline"})]
+        for error in invalid:
+            with self.subTest(error=error), self.assertRaises(ValueError):
+                values.Failure.http("job", "op", 200, error)
+        for name, error in [("http.post", values.Record("HttpStatus", status))] + [
+                ("http.get", error) for error in invalid]:
+            fields.update(actionName=name, actionError=error)
+            with self.assertRaises(ValueError):
+                values.encode(failure)
+            wire = LocalValue(failure=values._record(failure.message, 90)).SerializeToString()
+            for read in (values.decode, values._decode_managed):
+                with self.assertRaises(ValueError):
+                    read(wire)
+
     def test_payment_failures_are_closed_by_family_name_and_reason(self):
         for action in ("payments.charge", "payments.transfer"):
             failure = values.Failure.payment("job", "op", 200, action, "offline")
@@ -320,6 +352,22 @@ class ModuleTest(unittest.TestCase):
         response.withdrawn_timer_ids.append("op")
         with self.assertRaises(core.LibraryError):
             core._response(core._frame(response), profile, "job")
+
+    def test_http_command_requires_get_url_and_captured_policy(self):
+        url = "https://example.test/ok"
+        request = step.Dispatch(operation_id="op", action="http.get", binding_version="http-v1",
+                                max_attempts=1, delay_millis=0, timeout_millis=20, deadline_millis=120)
+        self.assertEqual(core.Command._from_dispatch(request, url),
+                         core.Command("op", "http.get", url, "http-v1", 1, 0, 20, 120))
+        with self.assertRaises(ValueError):
+            core.Command._from_dispatch(request, 42)
+        for key, value in (("binding_version", "payments-v1"), ("action", "http.post"),
+                           ("max_attempts", 0), ("delay_millis", 3), ("timeout_millis", 0)):
+            invalid = step.Dispatch()
+            invalid.CopyFrom(request)
+            setattr(invalid, key, value)
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                core.Command._from_dispatch(invalid, url)
 
     def test_payment_command_requires_complete_captured_policy(self):
         profile = core.IntegerProfile()
@@ -678,6 +726,33 @@ class NativeModuleTest(unittest.TestCase):
             self.assertEqual(waiting.state, module.resume(waiting.state, now_millis=100).state)
             done = module.fire_timer(waiting.state, timer.operation_id, 0, now_millis=100)
             self.assertEqual(values.Timestamp(0), done.result)
+
+    def test_linked_http_results_replay_after_reopen(self):
+        artifact = (self.directory / "http.rbc").read_bytes()
+        headers = values.Json('{"content-type":"text/plain"}')
+        for path in ("ok", "missing"):
+            url = "https://example.test/" + path
+            with core.Module(artifact) as module:
+                waiting = module.start("job", [url], now_millis=100)
+                command, = waiting.commands
+                op = command.operation_id
+                self.assertEqual(command, core.Command(op, "http.get", url, "http-v1", 1, 0, 60_000, 60_100))
+            if path == "ok":
+                outcome = values.Record("http.HttpResponse", {
+                    "status": 200, "statusText": "OK", "headers": headers, "body": b"hello"})
+            else:
+                outcome = values.Failure.http("job", op, 200, values.Record("HttpStatus", {
+                    "status": 404, "statusText": "Not Found", "headers": headers, "body": b"missing"}))
+            with core.Module(artifact) as module:
+                module.validate(waiting.state)
+                done = module.complete(waiting.state, op, outcome, now_millis=200)
+                self.assertEqual(done.result, outcome)
+                self.assertFalse(done.commands)
+            with core.Module(artifact) as module:
+                replay = module.complete(done.state, op, outcome, now_millis=200)
+                self.assertEqual(replay.state, done.state)
+                self.assertEqual(replay.result, outcome)
+                self.assertFalse(replay.commands)
 
     def test_linked_payment_outcomes_after_reopen(self):
         artifact = (self.directory / "payments.rbc").read_bytes()

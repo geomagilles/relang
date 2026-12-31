@@ -1,0 +1,4 @@
+// File: http.relang
+type HttpResponse { status: Int, statusText: String, headers: Json, body: Bytes }
+
+fn get(url: String): *HttpResponse = boundAction(name: "http.get", argument: url)

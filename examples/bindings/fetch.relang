@@ -1,0 +1,7 @@
+// Step module: fetch.load ["https://example.test/ok"]
+import * as http from http
+import HttpResponse from http
+
+fn load(url: String): HttpResponse | Failure = await http.get(url)
+// Event: 100 start http.get(https://example.test/ok) wait=0
+// Event: 200 0={"$type":"http.HttpResponse","status":200,"statusText":"OK","headers":{"$type":"$json","value":"{\"content-type\":\"text/plain\"}"},"body":{"$type":"$bytes","value":"aGVsbG8="}} result=http.HttpResponse { status: 200, statusText: OK, headers: {"content-type":"text/plain"}, body: b"\x68\x65\x6c\x6c\x6f" }

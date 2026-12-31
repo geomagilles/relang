@@ -6,7 +6,11 @@ import com.google.protobuf.TextFormat;
 import com.relang.bytecode.StepProgram;
 import com.relang.bytecode.StepException;
 import com.relang.module.ModuleBundle;
+import com.relang.nodes.HttpBinding;
 import com.relang.nodes.PaymentBinding;
+import com.relang.nodes.ReLangBytes;
+import com.relang.nodes.ReLangFailure;
+import com.relang.nodes.ReLangJson;
 import com.relang.nodes.ReLangList;
 import com.relang.nodes.ReLangRecord;
 import com.relang.nodes.StateValueCodec;
@@ -1128,6 +1132,88 @@ public record CheckReference(Path store, String library) {
         check(cli("decimal", "next").getState().getResult().getDoubleValue() == 42.0, echo);
     }
 
+    private static ReLangRecord httpError(StepResponse response) {
+        var failure = (ReLangFailure) StateValueCodec.fromProto(response.getState().getResult(), null);
+        check(failure.getMessage().equals("ActionFailed") && failure.member("actionType").equals("http")
+                && failure.member("actionName").equals("http.get"), response);
+        return (ReLangRecord) failure.member("actionError");
+    }
+
+    private void httpGet() throws Throwable {
+        var root = Path.of("../../examples/bindings");
+        var source = root.resolve("fetch.relang");
+        var url = "https://example.test/ok";
+        var id = "http-ok";
+        var pending = cli(id, "start", source.toString(), library, root.toString(), "fetch.load", JSON.toJson(List.of(url)));
+        var get = pending.getCommands(0);
+        check(get.getAction().equals("http.get") && get.getArgument().getStringValue().equals(url)
+                && get.getBindingVersion().equals("http-v1"), get);
+        var action = CheckManifest.readManifest(store, id).getAsJsonArray("actions").get(0).getAsJsonObject();
+        check(action.get("actionType").getAsString().equals("http")
+                && action.get("bindingId").getAsString().equals("http-v1/http.get"), action);
+        var contract = action.getAsJsonObject("resultContract").get("sha256").getAsString();
+        check(Files.readString(store.resolve("executions/blobs").resolve(contract)).equals("http-v1/HttpResponse"), action);
+        var result = cli(id, "next");
+        var response = (ReLangRecord) StateValueCodec.fromProto(result.getState().getResult(), null);
+        check(response.getTypeName().equals("http.HttpResponse") && response.getField("status").equals(200L)
+                && response.getField("statusText").equals("OK") && response.getField("headers") instanceof ReLangJson
+                && response.getField("body") instanceof ReLangBytes body
+                && new String(body.getData(), java.nio.charset.StandardCharsets.UTF_8).equals("hello"), result);
+        check(result.equals(cli(id, "next")), "Changed GET after restart");
+        try (var host = new WorkflowRunner(store)) {
+            check(!host.publish(id, get.getOperationId(), command -> { throw new AssertionError(command); }), id);
+        }
+
+        var module = Files.write(store.resolve("fetch.rbc"), StepProgram.compileModule(
+                ModuleBundle.load(root, source, Map.of()), "fetch.load"));
+        var arguments = List.of(StateValueCodec.toProto(url));
+        var lost = "http-lost";
+        String key;
+        try (var host = new WorkflowRunner(store)) {
+            host.setDefaultRuntime(Path.of(library));
+            var bad = host.start("http-bad", module, 0, List.of(StateValueCodec.toProto("not a URL"))).response();
+            check(bad.getCommandsCount() == 0 && httpError(bad).getTypeName().equals("InvalidRequest")
+                    && host.deliveries("http-bad").getFirst().publication() == Publication.LOCAL, bad);
+            for (var path : List.of("missing", "invalid")) {
+                var name = "http-" + path;
+                host.start(name, module, 0, List.of(StateValueCodec.toProto("https://example.test/" + path)));
+                var error = httpError(ReferenceRunner.next(host, name, null, 1));
+                check(path.equals("missing") ? error.getTypeName().equals("HttpStatus") && error.getField("status").equals(404L)
+                        : error.getTypeName().equals("InvalidResponse"), error);
+            }
+
+            host.setDeadlines(List.of(ActionTimeout.newBuilder().setActionName("http").setTimeoutMillis(0).build()));
+            var blocked = host.start(lost, module, 0, arguments).response();
+            check(blocked.getState().hasStart() && host.describe(lost).policy().family().equals("http"), blocked);
+            host.revalidatePolicy(lost, List.of(ActionTimeout.newBuilder().setActionName("http")
+                    .setTimeoutMillis(Long.MAX_VALUE).setMaxAttempts(2).setDelayMillis(9).build()));
+            key = host.resume(lost, 1).response().getCommands(0).getOperationId();
+            loseReply(host, lost, key);
+
+            host.setDeadlines(List.of(ActionTimeout.newBuilder().setActionName("http.get").setTimeoutMillis(5).build()));
+            host.start("http-expired", module, 0, arguments);
+            var expired = ReferenceRunner.next(host, "http-expired", null, 5, command -> {
+                throw new AssertionError("Called handler at deadline");
+            });
+            check(expired.getState().getResult().getFailure().getTypeName().equals("ActionTimedOut"), expired);
+        }
+        check(cli(lost, "next").getState().hasCheckpoint(), "Repeated an uncertain GET");
+        try (var host = new WorkflowRunner(store)) {
+            var info = host.describe(lost);
+            var policy = info.outstanding().getFirst().policy();
+            check(info.reasons().contains("OutcomeUnknown") && policy.family().equals("http")
+                    && policy.maxAttempts() == 2 && policy.delayMillis() == 9 && policy.deadline() == Long.MAX_VALUE, info);
+            check(!host.publish(lost, key, command -> { throw new AssertionError(command); }), key);
+            var reply = Completion.newBuilder().setOperationId(key)
+                    .setValue(StateValueCodec.toProto(HttpBinding.fixture(lost, key, 10, url))).build();
+            host.confirm(lost, attempt(host, lost, key), reply, "receipt", 10);
+            host.confirm(lost, attempt(host, lost, key), reply, "receipt", 11);
+        }
+        var restored = cli(lost, "next");
+        check(response.equals(StateValueCodec.fromProto(restored.getState().getResult(), null)), restored);
+        check(restored.equals(cli(lost, "next")), "Changed reconciled GET after restart");
+    }
+
     private void linkedActions() throws Throwable {
         var id = "linked-payments";
         var payments = Files.readString(Path.of("../../examples/bindings/payments.relang"));
@@ -1206,6 +1292,7 @@ public record CheckReference(Path store, String library) {
         host.boundaries();
         host.namedEntry();
         host.linkedActions();
+        host.httpGet();
         host.reconciliation();
         host.fencedVerdicts();
         host.retryAfterFence();

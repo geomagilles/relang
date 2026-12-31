@@ -23,7 +23,7 @@ public final class PaymentBinding {
         var previous = POLICIES.get();
         var copy = Map.copyOf(policies);
         for (var key : copy.keySet()) {
-            if (!key.equals(FAMILY) && !supports(key)) throw new IllegalArgumentException("Unknown payment policy");
+            if (!ActionBinding.policyKey(key)) throw new IllegalArgumentException("Unknown action policy");
         }
         POLICIES.set(copy);
         try {
@@ -36,7 +36,7 @@ public final class PaymentBinding {
 
     public static final class InvalidPolicy extends RuntimeException {
         private final String action;
-        private InvalidPolicy(String action) {
+        InvalidPolicy(String action) {
             super("InvalidPolicy for " + action);
             this.action = action;
         }
@@ -104,19 +104,9 @@ public final class PaymentBinding {
                 "actionError", new ReLangRecord(variant, Map.of("reason", reason))));
     }
 
-    public static AwaitableHandle create(AwaitableTable table, String action, Object argument, ReLangDuration caller) {
-        checkArgument(action, argument);
+    static Policy policy(String action) {
         var policies = POLICIES.get();
-        var policy = policies == null ? DEFAULT : policies.getOrDefault(action, policies.getOrDefault(FAMILY, DEFAULT));
-        var now = table.now();
-        var timeout = policy.timeoutMillis();
-        if (policy.maxAttempts() <= 0 || timeout <= 0 || now > Long.MAX_VALUE - timeout) {
-            throw new InvalidPolicy(action);
-        }
-        var invalid = caller != null && (caller.toMillis() <= 0 || now > Long.MAX_VALUE - caller.toMillis());
-        if (!invalid && caller != null) timeout = Math.min(timeout, caller.toMillis());
-        var handle = table.payment(action, argument, now, timeout, policy.maxAttempts());
-        if (invalid) handle.fail(invalid(table.executionId(), handle.getId(), now, action));
-        return handle;
+        return policies == null ? DEFAULT : policies.getOrDefault(action,
+                policies.getOrDefault(ActionBinding.family(action, FAMILY), DEFAULT));
     }
 }

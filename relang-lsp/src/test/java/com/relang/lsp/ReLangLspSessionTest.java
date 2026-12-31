@@ -786,11 +786,28 @@ class ReLangLspSessionTest {
             assertFalse(diagnostics(uri, 6).isEmpty());
             assertEquals(java.util.List.of("Declined"), completions(uri, 3, qualified + 2));
             checkPaymentSignatureReload(root, uri);
+            checkHttpArgument(root, uri);
             send("shutdown", 3, Map.of());
             assertTrue(receive().get("result").isJsonNull());
             send("exit", null, Map.of());
             server.get(5, TimeUnit.SECONDS);
         }
+    }
+
+    private void checkHttpArgument(Path root, String uri) throws IOException {
+        var examples = Path.of("../examples/bindings");
+        var binding = Files.copy(examples.resolve("http.relang"), root.resolve("http.relang"));
+        var caller = Files.readString(examples.resolve("fetch.relang"));
+        var call = caller.lines().filter(line -> line.contains("http.get(url)")).findFirst().orElseThrow();
+        int line = caller.lines().toList().indexOf(call);
+        change(uri, 9, caller.replace("http.get(url)", "http.get(42)"));
+        var error = diagnostics(uri, 9).getFirst();
+        assertEquals("RL2001", error.get("code").getAsString());
+        assertEquals(range(line, call.indexOf("get(") + 4, 2), error.get("range"));
+        assertTrue(error.get("message").getAsString().contains("expected String but got Int"));
+        change(uri, 10, caller);
+        assertTrue(diagnostics(uri, 10).isEmpty());
+        assertEquals(binding.toUri().toString(), definition(uri, line, call.indexOf("get(") + 1).get("uri").getAsString());
     }
 
     private void checkPaymentSignatureReload(Path root, String uri) throws IOException {

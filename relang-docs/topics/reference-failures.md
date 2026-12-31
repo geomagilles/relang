@@ -211,7 +211,7 @@ Use a typed match arm to bind the variant.
 
 | Variant | Details in addition to `meta` |
 | --- | --- |
-| `ActionFailed` | `actionType`, optional `actionName` and `actionError` with a string `reason` |
+| `ActionFailed` | `actionType`, optional `actionName` and a family-specific `actionError` |
 | `ActionTimedOut` | `actionType`, optional `actionName` and positive `timeout` |
 | `ActionCanceled` | `actionType`, optional `actionName`, `canceledAt` and cancellation `reason` |
 | `AndFailed` | The decisive `cause` of a failed join |
@@ -228,6 +228,16 @@ step dispatch uses `DispatchError` for `dispatch`. For
 hosts use the `payments` family. An `InvalidRequest` describes an invalid
 caller deadline. A `ProviderUnavailable` describes a provider failure.
 A `Declined` record is a successful value and bypasses `catch`.
+
+Match `actionError` before reading a field such as `reason`. For
+[HTTP GET](reference-operations.md#http-get), `actionType` is `"http"`
+and `actionName` is `"http.get"`. The error determines which fields exist.
+
+| Error | Fields | Example |
+| --- | --- | --- |
+| `InvalidRequest` | `reason: String` | A relative URL |
+| `HttpStatus` | `status: Int`, `statusText: String`, `headers: Json`, `body: Bytes?` | A final 404 with or without a body |
+| `InvalidResponse` | `message: String`, `partialData: Bytes?` | The provider could not decode a reply |
 
 See [failed groups](reference-coordination.md#inspecting-a-failed-group)
 for cause order. The schema also describes child and compensation failures.

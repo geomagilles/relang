@@ -8,7 +8,7 @@ import com.relang.nodes.PanicRecords;
 import com.relang.proto.ResumableStateProtos.AttemptProto;
 import com.relang.proto.ResumableStateProtos.IntegerProfile;
 import com.relang.proto.RunnerProtos.Publication;
-import com.relang.nodes.PaymentBinding;
+import com.relang.nodes.ActionBinding;
 import com.relang.proto.RunnerProtos.QueuedReply;
 import com.relang.proto.StepProtos.Completion;
 import com.relang.proto.StepProtos.Dispatch;
@@ -634,7 +634,7 @@ final class WorkflowStore {
             if (command.hasTimeoutMillis()) {
                 check(command.getTimeoutMillis() > 0 && Math.addExact(created, command.getTimeoutMillis()) == command.getDeadlineMillis());
             }
-            var bound = PaymentBinding.supports(command.getAction());
+            var bound = ActionBinding.supports(command.getAction());
             int attempts = bound ? command.getMaxAttempts() : 1;
             var delay = command.getDelayMillis();
             check(attempts > 0 && StepProgram.validDelay(attempts, delay));
@@ -649,7 +649,7 @@ final class WorkflowStore {
             policy.add("guarantee", null);
             var entry = new JsonObject();
             entry.addProperty("operationId", command.getOperationId());
-            entry.addProperty("actionType", bound ? "payments" : "dispatch");
+            entry.addProperty("actionType", ActionBinding.family(command.getAction(), "dispatch"));
             entry.addProperty("actionName", command.getAction());
             entry.addProperty("timeout", command.hasTimeoutMillis() ? Long.toString(command.getTimeoutMillis()) : null);
             entry.addProperty("createdAt", Long.toString(created));
@@ -657,7 +657,8 @@ final class WorkflowStore {
             entry.add("policy", policy);
             entry.add("intent", intent);
             var version = bound ? command.getBindingVersion() : "dispatch";
-            entry.add("resultContract", blob((bound ? version + "/ChargeResult" : "ReLang-dispatch-result/1").getBytes(UTF_8)));
+            var contract = bound ? version + "/" + ActionBinding.resultType(command.getAction()) : "ReLang-dispatch-result/1";
+            entry.add("resultContract", blob(contract.getBytes(UTF_8)));
             entry.addProperty("bindingId", version + "/" + command.getAction());
             return entry;
         }
@@ -724,9 +725,9 @@ final class WorkflowStore {
             var old = index < prior("outbox").size() ? prior("outbox").get(index).getAsJsonObject() : null;
             var command = old == null ? operation.getCommand()
                     : Dispatch.parseFrom(fetch(Ref.parse(old.getAsJsonObject("body"))));
-            // Same-step withdrawals and invalid caller deadlines never had a publishable command.
+            // Same-step withdrawals and invalid requests never had a publishable command.
             boolean compact = publication == Publication.LOCAL && operation.getFailed()
-                    && (operation.getCancellationReason().equals("requested") || PaymentBinding.supports(command.getAction()))
+                    && (operation.getCancellationReason().equals("requested") || ActionBinding.supports(command.getAction()))
                     && !command.hasArgument();
             check(compact ? operation.getCommand().equals(command) : StepProgram.matchesCommand(operation, command));
             var body = blob(command.toByteArray());

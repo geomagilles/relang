@@ -1,6 +1,7 @@
 import com.relang.bytecode.StepProgram;
 import com.relang.module.ModuleBundle;
 import com.relang.module.ModuleLaunch;
+import com.relang.nodes.HttpBinding;
 import com.relang.nodes.StateValueCodec;
 import com.relang.proto.ResumableStateProtos.LocalValue;
 import com.relang.proto.RunnerProtos.Publication;
@@ -19,6 +20,8 @@ public final class ReferenceRunner {
             case "echo" -> command.getArgument();
             case "fail" -> StateValueCodec.toProto(com.relang.nodes.ReLangFailure.dispatch(execution,
                     command.getOperationId(), now, command.getAction(), command.getArgument().getStringValue()));
+            case "http.get" -> StateValueCodec.toProto(HttpBinding.fixture(execution, command.getOperationId(),
+                    now, command.getArgument().getStringValue()));
             default -> null; // No local handler. Leave the command in the outbox.
         };
         return Optional.ofNullable(value).map(reply -> Completion.newBuilder()
@@ -37,9 +40,10 @@ public final class ReferenceRunner {
             if (operation != null) throw new IllegalStateException("Process the oldest queued reply first");
             return host.processNext(id).response();
         }
-        // A completed owner cannot run again, but its unsent work still expires.
-        // Deliver one clock event and let the journal exclude uncertain attempts.
-        if (previous.getState().hasResult() && !previous.getState().getResult().hasFailure()
+        // Expire unsent work before calling a local handler. A completed owner stays closed.
+        // The journal excludes uncertain attempts from this clock event.
+        var state = previous.getState();
+        if ((state.hasCheckpoint() || state.hasResult() && !state.getResult().hasFailure())
                 && host.deliveries(id).stream().anyMatch(d -> !d.resolved()
                 && !d.cancellationRequested() && d.publication() == Publication.UNSENT
                 && d.command().hasDeadlineMillis() && d.command().getDeadlineMillis() <= now
@@ -50,7 +54,7 @@ public final class ReferenceRunner {
         for (var command : previous.getCommandsList()) {
             var key = command.getOperationId();
             if (operation != null && !operation.equals(key)) continue;
-            if (!host.locallyEligible(id, key)) continue;
+            if (!host.locallyEligible(id, key, now)) continue;
             var reply = handler.apply(command);
             if (reply.isEmpty()) continue;
             if (!reply.get().getOperationId().equals(key)) throw new IllegalArgumentException("Uncorrelated reply");

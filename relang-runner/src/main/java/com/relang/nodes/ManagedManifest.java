@@ -228,17 +228,18 @@ final class ManagedManifest {
         policy.add("guarantee", null);
         var action = new JsonObject();
         action.addProperty("operationId", handle.getId());
-        var payment = PaymentBinding.supports(op.name());
-        action.addProperty("actionType", PaymentBinding.family(op.name(), "host"));
+        var linked = ActionBinding.supports(op.name());
+        var binding = linked ? ActionBinding.version(op.name()) : "host";
+        action.addProperty("actionType", ActionBinding.family(op.name(), "host"));
         action.addProperty("actionName", op.name());
         action.addProperty("timeout", Long.toString(op.timeoutMillis()));
         action.addProperty("createdAt", Long.toString(handle.getCreatedAt()));
         action.addProperty("deadline", Long.toString(op.deadline()));
         action.add("policy", policy);
         action.add("intent", ref(SnapshotCodec.canonical(intent)));
-        var result = payment ? PaymentBinding.VERSION + "/ChargeResult" : "ReLang-request-result/1";
+        var result = linked ? binding + "/" + ActionBinding.resultType(op.name()) : "ReLang-request-result/1";
         action.add("resultContract", ref(result.getBytes(UTF_8)));
-        action.addProperty("bindingId", (payment ? PaymentBinding.VERSION : "host") + "/" + op.name());
+        action.addProperty("bindingId", binding + "/" + op.name());
         return action;
     }
 
@@ -343,7 +344,7 @@ final class ManagedManifest {
             var block = blocker("InvalidPolicy", target(input.event()),
                     input.event() instanceof Start ? "start" : pending.getSourceId(), null);
             var policy = block.getAsJsonObject("policy");
-            policy.addProperty("family", "payments");
+            policy.addProperty("family", ActionBinding.family(previous.getInvalidPolicyAction(), "host"));
             policy.addProperty("operation", previous.getInvalidPolicyAction());
             blockers.add(block);
         }

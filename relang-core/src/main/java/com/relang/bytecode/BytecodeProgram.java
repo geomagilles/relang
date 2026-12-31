@@ -17,6 +17,7 @@ import com.relang.nodes.GuestPanic;
 import com.relang.nodes.IntegerLimits;
 import com.relang.nodes.NumericRequirements;
 import com.relang.nodes.PaymentBinding;
+import com.relang.nodes.ActionBinding;
 import com.relang.nodes.ReLangBytes;
 import com.relang.nodes.ReLangDuration;
 import com.relang.nodes.ReLangJson;
@@ -151,7 +152,7 @@ public final class BytecodeProgram {
             var deadline = args.length == 5 ? (ReLangDuration) args[4] : null;
             if (actions != null) return actions.boundAction(action, argument, deadline);
             checkWorkerDepth(argument, 4);
-            return PaymentBinding.create(handles, action, argument, deadline);
+            return ActionBinding.create(handles, action, argument, deadline);
         }
         if (actions != null) {
             if (name.equals("dispatch")) return actions.dispatch((String) args[2], args[3]);

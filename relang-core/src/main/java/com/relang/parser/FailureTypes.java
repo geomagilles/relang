@@ -11,6 +11,7 @@ public final class FailureTypes {
 
     private static final ReLangType TEXT = StringType.INSTANCE;
     private static final ReLangType OPTIONAL_TEXT = new OptionalType(TEXT);
+    private static final ReLangType OPTIONAL_BYTES = new OptionalType(BytesType.INSTANCE);
     private static final ReLangType TIME = TimestampType.INSTANCE;
     private static final ReLangType FAILURE = FailureType.INSTANCE;
     private static final ReLangType META = new UserType("FailureMeta");
@@ -22,11 +23,14 @@ public final class FailureTypes {
             "HostError", Map.of("reason", TEXT),
             "ProviderUnavailable", Map.of("reason", TEXT),
             "InvalidRequest", Map.of("reason", TEXT),
+            "HttpStatus", Map.of("status", IntType.INSTANCE, "statusText", TEXT, "body", OPTIONAL_BYTES, "headers", JsonType.INSTANCE),
+            "InvalidResponse", Map.of("message", TEXT, "partialData", OPTIONAL_BYTES),
             "DispatchError", Map.of("reason", TEXT));
     private static final Map<String, Map<String, ReLangType>> VARIANTS = Map.of(
             "ActionFailed", Map.of("meta", META, "actionType", TEXT, "actionName", OPTIONAL_TEXT,
                     "actionError", ReLangType.union(List.of(new UserType("HostError"), new UserType("DispatchError"),
-                            new UserType("ProviderUnavailable"), new UserType("InvalidRequest")))),
+                            new UserType("ProviderUnavailable"), new UserType("InvalidRequest"),
+                            new UserType("HttpStatus"), new UserType("InvalidResponse")))),
             "ActionTimedOut", Map.of("meta", META, "actionType", TEXT, "actionName", OPTIONAL_TEXT,
                     "timeout", DurationType.INSTANCE),
             "ActionCanceled", Map.of("meta", META, "actionType", TEXT, "actionName", OPTIONAL_TEXT,

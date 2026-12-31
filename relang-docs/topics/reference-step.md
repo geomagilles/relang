@@ -47,6 +47,27 @@ Apply `withdrawn_timer_ids` to the scheduler when committing a response.
 Cancellation and closure can release timers. Persist the
 [timer history](reference-state-format.md#step-protocol) across restarts.
 
+## HTTP commands
+
+A [linked GET](reference-operations.md#http-get) dispatch carries the
+action `http.get`, the URL string and `binding_version` equal to `http-v1`.
+Configure the [same limits as payments](reference-step.md#payment-commands)
+using the family key `http` or the more specific key `http.get`.
+
+Return a record named `http.HttpResponse` for a 2xx reply. For a final
+404, deliver an `ActionFailed` with the [typed status error](reference-failures.md#failure-variants).
+Sending a 404 in a success record invalidates the reply. A JVM host can
+use `HttpBinding.fixture(executionId, operationId, observedAt, url)` for
+[deterministic replies](reference-runner.md#local-http-replies).
+Pass the observation time in UTC milliseconds. For a malformed response,
+`HttpBinding.failure(executionId, operationId, observedAt, reason)` builds
+an `InvalidResponse` error inside `ActionFailed`.
+
+Persist the reply with the command identity before delivering it.
+Replay the saved reply unchanged after a crash. If the outcome is
+unknown, [reconcile it](reference-step.md#reconciling-lost-replies)
+before concluding that a deadline expired or starting another attempt.
+
 ## Payment commands
 
 A [linked payment action](reference-operations.md#typed-payment-actions)
@@ -73,7 +94,7 @@ settings and `deadline_millis`. The external host enforces the delay
 and [delivery conditions](reference-recovery.md#retrying-a-command-safely).
 A larger budget alone never authorizes a second send.
 When the budget runs out before cancellation or timeout, include the
-verified payment `ActionFailed` in `NoEffect.failure` with the original
+verified family-specific `ActionFailed` in `NoEffect.failure` with the original
 operation ID, decision time and complete family error. Keep the attempt
 outstanding if that evidence is missing.
 
@@ -238,7 +259,9 @@ send a dependent command.
 
 A step host encodes an `ActionFailed` reply in the `failure` field of
 `LocalValue`. For [payments](reference-step.md#payment-commands), use
-`PaymentBinding.failure`. Only the runtime can enforce a payment timeout.
+`PaymentBinding.failure`. For [HTTP](reference-step.md#http-commands),
+choose the error that describes the reply. Only the runtime can enforce
+an action timeout.
 For generic `dispatch`, use `ReLangFailure.dispatch` on the JVM with the execution ID,
 command operation ID, observation time in milliseconds, action name and reason.
 This produces the `dispatch` family with a `DispatchError`. Keep the same
@@ -262,7 +285,7 @@ values after the reply.
 
 ## Choosing a host
 
-The step interface supports linked payments and joins and races of dispatches.
+The step interface supports linked payments, HTTP GET, joins and races of dispatches.
 Both step and worker hosts support timers. For generic `request` calls and signals, use a [worker](reference-operations.md). To try individual replies locally, use the [reference runner](reference-runner.md).
 To supply events yourself, see [the CLI protocol](reference-cli.md#one-event-per-process),
 [native embedding](reference-native-builds.md) or [Python](reference-python.md).

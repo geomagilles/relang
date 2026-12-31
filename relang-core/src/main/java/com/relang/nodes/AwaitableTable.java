@@ -157,7 +157,7 @@ public class AwaitableTable implements Serializable {
     public AwaitableHandle request(String name, Object argument, Object attempts, ReLangDuration timeout,
                                    SourceSection location) {
         // A non-compact Int cannot fit the positive int32 domain. Never narrow it to inspect the low bits.
-        if (PaymentBinding.supports(name) || name.isBlank() || !(attempts instanceof Long count) || count <= 0 || count > Integer.MAX_VALUE
+        if (ActionBinding.supports(name) || name.isBlank() || !(attempts instanceof Long count) || count <= 0 || count > Integer.MAX_VALUE
                 || timeout.toMillis() <= 0) {
             if (location != null) throw GuestPanic.at(location, GuestPanic.Code.INVALID_REQUEST);
             throw new IllegalArgumentException("Invalid request policy");
@@ -169,7 +169,7 @@ public class AwaitableTable implements Serializable {
         return create(operation, createdAt);
     }
 
-    AwaitableHandle payment(String name, Object argument, long createdAt, long timeout, int attempts) {
+    AwaitableHandle boundAction(String name, Object argument, long createdAt, long timeout, int attempts) {
         var operation = new Operation(REQUEST, name, argument, Math.addExact(createdAt, timeout), attempts, List.of());
         operation.timeoutMillis(timeout);
         return create(operation, createdAt);
@@ -235,7 +235,7 @@ public class AwaitableTable implements Serializable {
                 handle.resolve(new ReLangTimestamp(time));
             } else if (op.kind() == REQUEST && op.timeoutMillis() != null) {
                 handle.fail(ReLangFailure.create("ActionTimedOut", executionId(), handle.getId(), time, Map.of(
-                        "actionType", PaymentBinding.family(op.name(), nextOperation < 0 ? "host" : "dispatch"), "actionName", op.name(),
+                        "actionType", ActionBinding.family(op.name(), nextOperation < 0 ? "host" : "dispatch"), "actionName", op.name(),
                         "timeout", new ReLangDuration(op.timeoutMillis()))));
             } else return false;
         } finally {

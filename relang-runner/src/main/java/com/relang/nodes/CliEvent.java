@@ -45,8 +45,8 @@ public final class CliEvent {
                 throw new IllegalArgumentException("Expected a request operationId in --event");
             }
             var action = handle.operation().name();
-            var failure = PaymentBinding.supports(action)
-                    ? PaymentBinding.failure(executionId, operationId, timestamp, action, reason)
+            var failure = ActionBinding.supports(action)
+                    ? ActionBinding.failure(executionId, operationId, timestamp, action, reason)
                     : ReLangFailure.host(executionId, operationId, timestamp, action, reason);
             return new Envelope(executionId, eventId, timestamp,
                     new Confirmed(operationId, attemptId, StateValueCodec.toProto(failure), receipt));

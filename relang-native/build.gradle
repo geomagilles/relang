@@ -26,6 +26,7 @@ sourceSets {
         java.setSrcDirs(['src/test/java', rootProject.file('conformance/src')])
         java.include '**/EventScenario.java'
         java.include '**/PaymentScenario.java'
+        java.include '**/HttpScenario.java'
         java.include '**/TimerScenario.java'
         java.include '**/StepProcess.java'
         java.include '**/CliEvents.java'

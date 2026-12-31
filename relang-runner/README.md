@@ -155,6 +155,12 @@ Use `PaymentBinding.failure(executionId, request.operationId(), observedAt, requ
 for a provider failure. See [payment recovery](../relang-docs/topics/reference-recovery.md#recovering-a-payment)
 for policy configuration, repair and retained replies.
 
+For a [linked GET](../examples/bindings/fetch.relang), use
+`HttpBinding.fixture(executionId, request.operationId(), observedAt, (String) request.argument())`
+for [local replies](../relang-docs/topics/reference-runner.md#local-http-replies).
+Preserve the operation ID, observation time, headers and body for replay.
+A lost reply requires reconciliation even after the deadline.
+
 For a definitive infrastructure failure in a generic request, return
 `ReLangFailure.host(executionId, request.operationId(), observedAt, request.name(), reason)`
 from a provider. Record `observedAt` in UTC milliseconds. A business refusal can

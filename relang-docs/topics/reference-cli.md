@@ -91,8 +91,12 @@ business outcome such as a declined payment in `value`. For the
 [checkout example](reference-operations.md#typed-payment-actions), use
 a record such as `{"$type":"payments.Declined","reason":"refused"}`.
 A `reason` on the event itself creates an `ActionFailed` failure with
-`ProviderUnavailable` for linked payments or `HostError` for a generic
-request. The launcher uses the saved action name and the event's
+`ProviderUnavailable` for linked payments, `InvalidResponse` for
+[HTTP GET](reference-operations.md#http-get) or `HostError` for a generic
+request. For a successful GET, supply `value` as a record with
+`"$type":"http.HttpResponse"`, integer `status`, string `statusText`,
+`headers` tagged as `$json` and `body` tagged as `$bytes`.
+Use a typed host to deliver a final 404 as `HttpStatus`. The launcher uses the saved action name and the event's
 `timestamp` for `failedAt`. You cannot supply a raw `$failure` value.
 
 Each numeric token must fit the input byte limit. If an admitted
@@ -146,14 +150,14 @@ with 0, even for a suspended or failed execution.
 | `outstanding`, `history` | Pending work and past operations. Match each `operationId` to the [live trace](reference-cli.md#tracing-a-saved-execution). Timers and requests include the absolute `deadline` in UTC milliseconds, even if the trace was lost. Check `kind`, `status`, `cancellationRequested` and the `attemptId` and `outcome` of each entry in `attempts`. |
 | `failure` | Only for a [top-level failure](reference-failures.md#root-outcomes). Shows `category` and `id`. A list containing a failure still gives `Completed`. |
 
-For a linked payment, find the `Dispatch` in the `commands` array of
+For a linked payment or GET, find the `Dispatch` in the `commands` array of
 the `commit` trace record. Compare that command with the entry
 in `outstanding` or `history`. Both expose `family`, `action`, `binding`,
 `maxAttempts`, `deadline`, `delayMillis` and `repeat`. The managed host
 uses zero delay. With one attempt, `repeat` is `never`. With a larger
 budget, `fencedNoEffect` requires proof that earlier attempts had no
 effect and cannot take effect later. The summary adds `startedAt` in
-UTC milliseconds to each payment attempt.
+UTC milliseconds to each attempt.
 
 The summary omits values, provider payloads, messages and nested causes.
 As in the trace, execution IDs outside the lowercase UUID format appear
@@ -204,7 +208,7 @@ and timestamp. The command list is empty. Revision zero means the start
 was retained before the first checkpoint. Resolve the resource limit
 before resubmitting the original input.
 
-For a payment blocked by deployment policy, check `policyError` in the
+For a payment or GET blocked by deployment policy, check `policyError` in the
 trace or committed checkpoint summary. It identifies the family, operation
 and setting. [Repair the policy](reference-recovery.md#recovering-a-payment)
 and resubmit the original input. If the first start is still pending,

@@ -81,7 +81,7 @@ execution. Call `payments.charge(order)`, `payments.chargeWithin(order, deadline
 or `payments.transfer(sender, amount, recipient)` from your module.
 Each returns a handle whose successful value is `Receipt | Declined`.
 
-Only the `payments` module can call `boundAction`. Pass the literal
+In the `payments` module, call `boundAction` with the literal
 `"payments.charge"` followed by an `Order` and an optional `Duration`,
 or the literal `"payments.transfer"` followed by a `Transfer` record.
 The names `payments.charge` and `payments.transfer` are reserved.
@@ -119,6 +119,46 @@ The host commits evaluated arguments, binding identity and effective
 policy together. A [restart](reference-recovery.md#recovering-a-payment)
 keeps the original deadline and attempt budget. A lost reply leaves the
 outcome uncertain. The host needs evidence before it can repeat the work.
+
+## HTTP GET
+
+Use the linked `http.get(url: String): *HttpResponse` to check two pages.
+Put `pages.relang` and `http.relang` in the same source root. Run
+`pages.check` with the base URL in the first comment. The
+[local host](reference-runner.md#local-http-replies) supplies the replies
+without making network requests.
+
+<code-block lang="text" src="../examples/bindings/pages.relang"/>
+
+The other file defines the response fields and binds the operation.
+
+<code-block lang="text" src="../examples/bindings/http.relang"/>
+
+The first call evaluates the URL and creates a handle. The `await`
+suspends until the host delivers the reply for command 0 at 200 ms.
+The first page returns 200, so `describe` reads `statusText` and returns
+`"OK"`. Only then does the second call start. At 300 ms command 1
+returns a final 404. The `ActionFailed` arm matches `HttpStatus` and reads
+its integer status. The result is `"OK, HTTP 404"`.
+
+A 2xx reply carries a byte body and a JSON object of headers. Each header
+value is a string or an array of strings. Checking for 404 in the
+`HttpResponse` arm would miss the error. This GET binding treats a final
+non-2xx status as a [family error](reference-failures.md#failure-variants).
+The [payment adapter](reference-operations.md#typed-payment-actions)
+chooses to return a known decline as data.
+
+Pass an absolute HTTP or HTTPS URL with a host. An integer argument
+fails type checking. An invalid URL string resolves the handle locally
+with `InvalidRequest`, without a provider command. Calling `request` or
+`dispatch` with the reserved name `http.get` also fails. Import the linked
+module so the compiler can check the signature.
+
+The [step host](reference-step.md#http-commands) allows one attempt
+and 60 seconds by default. A confirmed timeout produces `ActionTimedOut`.
+A lost reply keeps the outcome uncertain. After a restart the host can
+deliver the recorded answer with the original operation ID. The program
+continues from the saved wait without issuing another GET.
 
 ## Requests
 

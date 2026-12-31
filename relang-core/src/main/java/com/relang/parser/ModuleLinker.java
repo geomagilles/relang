@@ -378,7 +378,11 @@ public final class ModuleLinker {
 
     boolean inModule(Token token, String name) { return locations.module(token.getLine()).equals(name); }
 
-    boolean qualifiedNames() { return locations.sources.size() > 1; }
+    boolean qualifiedNames() {
+        // GET carries a String, so the provider cannot infer a local nominal prefix from its argument.
+        // Use one wire name for the HTTP adapter whether imported or invoked directly.
+        return locations.sources.size() > 1 || locations.sources.containsKey("http");
+    }
 
     private static SourceRange range(Token token) {
         return SourceRange.fromSnippet(token.getLine(), token.getCharPositionInLine(), token.getText());

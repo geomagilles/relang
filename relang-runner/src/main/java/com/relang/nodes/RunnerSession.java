@@ -177,8 +177,8 @@ public final class RunnerSession {
                 }
                 if (input.op().equals("failure")) {
                     var time = failureTime(view, input, handle);
-                    var failure = PaymentBinding.supports(op.name())
-                            ? PaymentBinding.failure(input.execution(), input.operation(), time, op.name(), input.failureMessage())
+                    var failure = ActionBinding.supports(op.name())
+                            ? ActionBinding.failure(input.execution(), input.operation(), time, op.name(), input.failureMessage())
                             : ReLangFailure.host(input.execution(), input.operation(), time, op.name(), input.failureMessage());
                     event = new Confirmed(input.operation(), input.attempt(), StateValueCodec.toProto(failure), input.evidence());
                 }

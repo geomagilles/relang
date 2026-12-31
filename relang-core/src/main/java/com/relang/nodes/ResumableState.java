@@ -344,10 +344,16 @@ public class ResumableState implements Serializable {
             }
             if (op.kind() != Operation.Kind.REQUEST) require(op.timeoutMillis() == null, "Unexpected request timeout");
             if (op.kind() == Operation.Kind.REQUEST) {
-                if (PaymentBinding.supports(op.name())) {
+                if (ActionBinding.supports(op.name())) {
                     try {
-                        PaymentBinding.checkArgument(op.name(), op.argument());
-                        if (!handle.isPending()) PaymentBinding.checkReply(op.name(), op.argument(), handle.getResult());
+                        ActionBinding.checkArgument(op.name(), op.argument());
+                        if (ActionBinding.invalidUrl(op.name(), op.argument())) {
+                            var expected = ActionBinding.invalid(header.getExecutionId(), handle.getId(),
+                                    handle.getCreatedAt(), op.name(), op.argument());
+                            require(op.attempts().isEmpty() && handle.getResult() instanceof ReLangFailure failed
+                                    && expected.detail().equals(failed.detail()), "Invalid URL outcome");
+                        }
+                        if (!handle.isPending()) ActionBinding.checkReply(op.name(), op.argument(), handle.getResult());
                     } catch (IllegalArgumentException invalid) {
                         throw new SnapshotException(header, invalid.getMessage());
                     }

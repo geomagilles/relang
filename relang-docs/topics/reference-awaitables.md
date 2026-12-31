@@ -285,8 +285,9 @@ To stop pending work, [call `cancel()`](reference-cancellation.md) on the handle
 For `h: *T`, `value()` returns `T?`, `failure()` returns `Failure?`
 and `resolvedAt()` returns `Timestamp?`. The three status tests return
 `Bool`. The example worker reports an unavailable inventory service.
-The program matches `ActionFailed` to read `actionError.reason` without
-issuing a second request. A successful business decline would leave
+The program matches `ActionFailed`, then narrows `actionError` to
+`HostError` before reading `reason`. Other families can have different
+fields. Inspecting the handle issues no second request. A successful business decline would leave
 `failure()` empty. See [root outcomes](reference-failures.md#root-outcomes).
 
 <code-block lang="text" src="../examples/awaitables/failed-request.re"/>
