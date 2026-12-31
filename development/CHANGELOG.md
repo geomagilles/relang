@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### 2026-12-31 — Inspect a saved execution
+
+[073](versions/073-state-inspection/verification.md) adds `--inspect-state`
+to the JVM launcher and native interpreter. Match outstanding operations
+and delivery history to trace IDs without resuming the execution or
+repairing the store. A failed root exposes only its failure category and ID.
+JSON and Protobuf checkpoints use the same JSON summary.
+
 ### 2026-12-31 — Trace managed execution
 
 [072](versions/072-execution-trace/verification.md) adds `--trace` with `--state-out` on the JVM. Follow ordered

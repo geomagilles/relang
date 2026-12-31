@@ -138,3 +138,23 @@ TextMate and VS Code client checks passed.
   external C clients, managed runner recovery and ABI checks passed.
   The reference runner matched JVM steps in both event orders across restart.
   See [native builds](../../../relang-docs/topics/reference-native-builds.md).
+
+## 2026-12-31 UTC — Final documentation and verification
+
+Claude flagged stale native status in the inventory after qualification.
+Updated the dashboard, changelog, language inventory and both compliance
+tables. Independent review, Claude and Codex cleared the changes on
+`aa23c568d9ed42a9e86fbedc035bcf785e454385`. No open findings.
+
+The revised reference pages required a fresh
+`./gradlew --no-daemon --continue verifyAll` on that revision.
+It passed in 6m (19 executed, 76 up-to-date). All 341 documentation
+tests and 181 Writerside checks passed, with no warnings or errors in
+the Writerside report. Both VS Code host runs exited 0. Other test
+counts and optional task exclusions match the reviewed implementation.
+The diff since `660b8a0` contains only development records, two Writerside
+pages and the runner README. Native sources, tests, fixtures, build
+configuration, toolchain and environment were unchanged. SHA-256 values
+for the interpreter, compiler, production library and wheel still matched.
+The final status update changes only development records. Local structure,
+history and specification protection checks passed.
