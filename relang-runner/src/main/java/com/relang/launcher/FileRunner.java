@@ -148,6 +148,7 @@ public final class FileRunner {
                     }
                     saved.state().verify(source.getCharacters().toString(), com.relang.nodes.ResumableState.DEFAULT_BINDINGS);
                 });
+                var envelope = event.bind(loaded);
                 var destination = stateOutput(Path.of(output));
                 var inPlace = loaded != null && Path.of(input).toAbsolutePath().normalize().equals(destination);
                 // An acknowledged Start can be retried after a crash between publication and stdout.
@@ -163,7 +164,7 @@ public final class FileRunner {
                 if (loaded != null && !inPlace) {
                     sourceStore.copyTo(loaded.revision(), store);
                 }
-                var state = worker.runExplicit(loaded, event, builder).state();
+                var state = worker.runExplicit(loaded, envelope, builder).state();
                 if (!state.closed()) {
                     System.out.println("State saved to: " + output);
                     return ExitCodes.SUSPENDED;

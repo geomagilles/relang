@@ -4,6 +4,7 @@ import com.google.gson.JsonParser;
 import com.google.gson.stream.JsonToken;
 import com.relang.execution.ExecutionProtocol.*;
 import com.relang.module.ModuleLaunch;
+import com.relang.proto.ResumableStateProtos.IntegerProfile;
 import com.relang.proto.ResumableStateProtos.LocalValue;
 
 import java.io.IOException;
@@ -25,7 +26,31 @@ public final class CliEvent {
         this.option = option;
     }
 
-    public static Envelope read(String argument, boolean start) throws IOException {
+    /** Parse before opening the store. A failure binds its action name from the verified request. */
+    public sealed interface Input {
+        String executionId();
+        Envelope bind(CheckpointStore.Loaded saved);
+    }
+
+    private record Ready(Envelope envelope) implements Input {
+        public String executionId() { return envelope.executionId(); }
+        public Envelope bind(CheckpointStore.Loaded saved) { return envelope; }
+    }
+
+    private record ProviderFailure(String executionId, String eventId, long timestamp, String operationId,
+                                   String attemptId, String receipt, String reason) implements Input {
+        public Envelope bind(CheckpointStore.Loaded saved) {
+            var handle = saved.state().getAwaitableTable().get(operationId);
+            if (handle == null || handle.operation().kind() != Operation.Kind.REQUEST) {
+                throw new IllegalArgumentException("Expected a request operationId in --event");
+            }
+            var failure = ReLangFailure.host(executionId, operationId, timestamp, handle.operation().name(), reason);
+            return new Envelope(executionId, eventId, timestamp,
+                    new Confirmed(operationId, attemptId, StateValueCodec.toProto(failure), receipt));
+        }
+    }
+
+    public static Input read(String argument, boolean start) throws IOException {
         var option = start ? "--input" : "--event";
         String json;
         try {
@@ -35,7 +60,9 @@ public final class CliEvent {
         }
         var input = new CliEvent(option);
         input.readFields(json);
-        return input.envelope(start);
+        var parsed = input.envelope(start);
+        if (!input.fields.isEmpty()) throw new IOException("Unexpected field in " + option);
+        return parsed;
     }
 
     private void readFields(String json) throws IOException {
@@ -57,12 +84,17 @@ public final class CliEvent {
         }
     }
 
-    private Envelope envelope(boolean start) throws IOException {
+    private Input envelope(boolean start) throws IOException {
         var id = text("executionId");
         var eventId = text("eventId");
         var timestamp = millis("timestamp");
         var type = text("type");
         if (start != type.equals("Start")) throw invalid("type");
+        if (type.equals("Confirmed") && fields.containsKey("reason")) {
+            if (fields.containsKey("value")) throw new IOException("Expected either value or reason in --event");
+            return new ProviderFailure(id, eventId, timestamp, text("operationId"), text("attemptId"),
+                    text("receipt"), text("reason"));
+        }
         Event event = switch (type) {
             case "Start" -> {
                 var deferred = fields.containsKey("deferred") && flag("deferred");
@@ -74,10 +106,10 @@ public final class CliEvent {
             case "Cancel" -> new Cancel();
             case "SetBlockers" -> new SetBlockers(blockers());
             case "TimerFired" -> new TimerFired(text("operationId"), millis("firedAt"));
-            case "Completion" -> new Completion(text("operationId"), value());
+            case "Completion" -> new Completion(text("operationId"), reply());
             case "SignalAccepted" -> new SignalAccepted(text("signalId"), text("signalType"), value());
             case "SignalMatched" -> new SignalMatched(text("operationId"), text("signalId"));
-            case "Confirmed" -> new Confirmed(text("operationId"), text("attemptId"), value(), text("receipt"));
+            case "Confirmed" -> new Confirmed(text("operationId"), text("attemptId"), reply(), text("receipt"));
             case "Invalidated" -> {
                 if (!flag("noEffect")) throw invalid("noEffect");
                 if (!flag("fenced")) throw invalid("fenced");
@@ -86,8 +118,7 @@ public final class CliEvent {
             // Tick and NoEffect belong to the step host. Only the sender can withdraw an unsent attempt.
             default -> throw invalid("type");
         };
-        if (!fields.isEmpty()) throw new IOException("Unexpected field in " + option);
-        return new Envelope(id, eventId, timestamp, event);
+        return new Ready(new Envelope(id, eventId, timestamp, event));
     }
 
     private IOException invalid(String field) {
@@ -139,10 +170,23 @@ public final class CliEvent {
         return blockers;
     }
 
+    private LocalValue reply() throws IOException {
+        // Keep the numeric token bound at ingress. Only the worker may charge a reply's
+        // Int magnitude, after correlation and durable admission so it can retain the input.
+        return value(IntegerLimits.current().toBuilder().setMagnitudeBits(Integer.MAX_VALUE).build());
+    }
+
     private LocalValue value() throws IOException {
+        return value(IntegerLimits.current());
+    }
+
+    private LocalValue value(IntegerProfile profile) throws IOException {
         var raw = take("value");
         try {
-            return StateValueCodec.toProto(ModuleLaunch.arguments("[" + raw + "]").getFirst());
+            return IntegerLimits.evaluate(profile, () ->
+                    StateValueCodec.toProto(ModuleLaunch.arguments("[" + raw + "]").getFirst()));
+        } catch (IntegerLimits.Breach breach) {
+            throw new IOException("ResourceLimit: " + breach.diagnostic().getKind() + " at " + option + " value");
         } catch (RuntimeException malformed) {
             throw invalid("value");
         }

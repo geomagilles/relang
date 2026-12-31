@@ -76,7 +76,7 @@ Each envelope requires four fields. Use nonblank string IDs and signed
 | `SignalAccepted` | Enqueue a signal with `signalId`, `signalType` and `value`. |
 | `SignalMatched` | Match a pending receive by `operationId` with the eligible `signalId`. |
 | `Completion` | Supply `operationId` and `value` for a local operation. |
-| `Confirmed` | Supply `operationId`, `attemptId`, `value` and `receipt` for a recorded provider attempt. |
+| `Confirmed` | Supply `operationId`, `attemptId` and `receipt` for a recorded provider attempt. Include exactly one of `value` or `reason`. |
 | `Invalidated` | Supply `operationId`, `attemptId`, `evidence`, `noEffect` and `fenced` for a recorded attempt. |
 
 In `blockers`, list each of `InvalidPolicy` and `ResourceLimit` at most
@@ -84,6 +84,17 @@ once. Clearing a resource limit requires a compatible profile change.
 Use `Resume` when a deferred entry is ready. Set `value` using the
 [module argument conventions](reference-cli.md#module-arguments) for
 one value. For a signal, supply a record matching its declaration.
+
+For a successful `Confirmed` reply, send `value`. For a provider failure,
+send a nonblank `reason` string such as `"provider-offline"`. Report a
+business outcome such as a declined payment in `value`. The launcher
+constructs an `ActionFailed` failure with a `HostError`, using the action
+name from the saved request and the event's `timestamp` for `failedAt`.
+You cannot supply a raw `$failure` value.
+
+Each numeric token must fit the input byte limit. If an admitted
+`Completion` or `Confirmed` reply exceeds the execution's integer magnitude
+limit, the worker retains the reply and blocks execution with `ResourceLimit`.
 
 The file launcher never calls a provider. A local completion cannot
 confirm a provider request. To invalidate an attempt you must have proof

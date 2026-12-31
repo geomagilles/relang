@@ -60,3 +60,23 @@ skips. All 275 JVM conformance cases, 13 adapter checks, 57 Python tests,
 TextMate and VS Code client checks passed. Both local audits and 37
 Python audit tests passed. At publication Claude review, verifyAll with
 Writerside and packaged hosts, and final verifyNative remain pending.
+
+## 2026-12-31 UTC — Provider replies after review of 8b98cfd
+
+Reproduced both findings in LauncherProcessTest. Both initially returned
+`Missing or invalid value in --event`. Confirmed now accepts exactly one
+of value and reason. A failure binds the saved action name and supplied
+timestamp. Valid reply magnitudes are checked by the worker after admission.
+The numeric token byte limit remains in force.
+
+After correcting a test that defaulted to Protobuf for a JSON store,
+97 tests passed with `./gradlew --continue :relang-runner:test --tests '*CliEventTest' --tests '*WorkerQuotaTest' --tests '*LauncherProcessTest.explicitEvent*'`.
+Both codecs cover failure metadata, duplicate delivery and retained input.
+CliEventTest covers Completion at and above the bit limit and refusal of
+an overlong token. Independent rechecks cleared all five perspectives.
+Updated the [CLI reference](../../../relang-docs/topics/reference-cli.md#managed-events).
+
+On the same isolated setup with the revised inputs, `verifyFast` passed
+in 12m 19s (18 executed, 30 up-to-date). Reports show 770 runner,
+2,384 core, 341 docs, 63 LSP, 275 JVM conformance, 13 adapter and 57
+Python cases with no failures or skips. Full and native checks remain pending.

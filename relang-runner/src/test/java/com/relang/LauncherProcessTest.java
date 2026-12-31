@@ -11,6 +11,8 @@ import com.relang.module.ModuleBundle;
 import com.relang.module.ModuleLaunch;
 import com.relang.nodes.CheckpointStore;
 import com.relang.nodes.DurableWorker;
+import com.relang.nodes.ReLangFailure;
+import com.relang.nodes.StateValueCodec;
 import com.relang.nodes.SuspendedResult;
 import com.relang.nodes.ResumableState;
 import com.relang.proto.ResumableStateProtos.ResumableStateProto;
@@ -20,6 +22,7 @@ import org.graalvm.polyglot.Source;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.net.InetAddress;
@@ -222,6 +225,46 @@ class LauncherProcessTest {
         assertTrue(deliver(0, file, path, format, reply).contains("duplicate"));
         assertEquals(done, store.read().revision());
         assertEquals(1, sends.size());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"json,true", "protobuf,true", "json,false", "protobuf,false"})
+    void explicitEventRetainsOversizedReplyOrConfirmsProviderFailure(String format, boolean failure) throws Exception {
+        var file = Files.writeString(temp.resolve("pay.re"), "await request(\"pay\", 1, 1, 1h);");
+        var source = Source.newBuilder("relang", file.toFile()).build();
+        var path = temp.resolve("state");
+        var store = new CheckpointStore(path, format);
+        var worker = new DurableWorker(store, source, ResumableState.DEFAULT_BINDINGS, () -> 1000, ignored -> {});
+        var root = worker.run(null);
+        var operation = root.state().getAwaitedHandleId();
+        var attempts = new ArrayList<DurableWorker.Request>();
+        assertThrows(java.io.IOException.class, () -> worker.dispatch(operation, request -> {
+            attempts.add(request);
+            throw new java.io.IOException("uncertain");
+        }));
+        var id = root.revision().executionId();
+        var reply = CliEvents.envelope(id, "confirmation", 1500, "Confirmed");
+        reply.addProperty("operationId", operation);
+        reply.addProperty("attemptId", attempts.getFirst().attemptId());
+        reply.addProperty("receipt", "private-receipt");
+        var previous = store.read().revision();
+        if (failure) {
+            reply.addProperty("reason", "provider-offline");
+            var log = deliver(0, file, path, format, reply);
+            assertTrue(log.contains("ActionFailed"), log);
+            var expected = ReLangFailure.host(id, operation, 1500, "pay", "provider-offline");
+            assertEquals(StateValueCodec.toProto(expected), StateValueCodec.toProto(store.read().state().terminalResult()));
+            assertTrue(deliver(0, file, path, format, reply).contains("duplicate"));
+        } else {
+            var json = reply.toString().replace("}", ",\"value\":1" + "0".repeat(316000) + "}");
+            var envelope = Files.writeString(temp.resolve("large.json"), json);
+            var log = launch(1, file, "--state-in", path.toString(), "--state-out", path.toString(),
+                    "--state-format", format, "--event", envelope.toString());
+            assertTrue(log.contains("ResourceLimit"), log);
+            assertEquals(previous, store.read().revision());
+            assertTrue(worker.describe(id).blockers().contains("ResourceLimit"));
+            assertEquals("confirmation", store.pending(previous, root.state().header().getCodeVersion()).input().eventId());
+        }
     }
 
     @Test

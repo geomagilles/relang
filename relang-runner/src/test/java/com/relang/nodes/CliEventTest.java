@@ -19,8 +19,12 @@ class CliEventTest {
         return "{\"executionId\":\"order-1\",\"eventId\":\"e1\",\"timestamp\":2500," + fields + "}";
     }
 
+    private static Envelope read(String json, boolean start) throws IOException {
+        return CliEvent.read(json, start).bind(null);
+    }
+
     private static Event event(String fields) throws IOException {
-        return CliEvent.read(json(fields), false).event();
+        return read(json(fields), false).event();
     }
 
     @Test
@@ -28,21 +32,21 @@ class CliEventTest {
         var path = temp.resolve("{request.json");
         var start = json("\"type\":\"Start\"");
         var startInput = new Envelope("order-1", "e1", 2500, new Start("order-1", List.of(), List.of(), false));
-        assertEquals(startInput, CliEvent.read(" \n\t" + start, true));
-        assertEquals(startInput, CliEvent.read(Files.writeString(path, start).toString(), true));
+        assertEquals(startInput, read(" \n\t" + start, true));
+        assertEquals(startInput, read(Files.writeString(path, start).toString(), true));
 
         var timer = json("\"firedAt\":2000,\"type\":\"TimerFired\",\"operationId\":\"t\"");
         var timerInput = new Envelope("order-1", "e1", 2500, new TimerFired("t", 2000));
-        assertEquals(timerInput, CliEvent.read(timer, false));
-        assertEquals(timerInput, CliEvent.read(Files.writeString(path, timer).toString(), false));
-        assertThrows(IOException.class, () -> CliEvent.read(timer, true));
-        assertThrows(IOException.class, () -> CliEvent.read(start, false));
+        assertEquals(timerInput, read(timer, false));
+        assertEquals(timerInput, read(Files.writeString(path, timer).toString(), false));
+        assertThrows(IOException.class, () -> read(timer, true));
+        assertThrows(IOException.class, () -> read(start, false));
     }
 
     @Test
     void preservesLifecycleAndBlockerInputs() throws IOException {
         assertEquals(new Start("order-1", List.of(), List.of("InvalidPolicy"), true),
-                CliEvent.read(json("\"type\":\"Start\",\"deferred\":true,\"blockers\":[\"InvalidPolicy\"]"), true).event());
+                read(json("\"type\":\"Start\",\"deferred\":true,\"blockers\":[\"InvalidPolicy\"]"), true).event());
         assertEquals(new Resume(), event("\"type\":\"Resume\""));
         assertEquals(new Cancel(), event("\"type\":\"Cancel\""));
         assertEquals(new SetBlockers(List.of("ResourceLimit")),
@@ -76,13 +80,33 @@ class CliEventTest {
     }
 
     @Test
+    void replyMagnitudeIsChargedAfterAdmission() throws IOException {
+        var prefix = "\"type\":\"Completion\",\"operationId\":\"op\",\"value\":";
+        var large = java.math.BigInteger.ONE.shiftLeft((int) IntegerLimits.defaults().getMagnitudeBits());
+        var allowed = (Completion) event(prefix + large.subtract(java.math.BigInteger.ONE));
+        IntegerLimits.checkValue(allowed.value(), IntegerLimits.defaults(), "reply", "retain");
+        var completion = (Completion) event(prefix + large);
+        var breach = assertThrows(IntegerLimits.Breach.class, () ->
+                IntegerLimits.checkValue(completion.value(), IntegerLimits.defaults(), "reply", "retain"));
+        assertEquals("bits", breach.diagnostic().getKind());
+        var tooLong = assertThrows(IOException.class, () -> event(prefix + "1" + "0".repeat(1 << 20)));
+        assertEquals("ResourceLimit: input at --event value", tooLong.getMessage());
+    }
+
+    @Test
+    void confirmationCannotReportBothSuccessAndFailure() {
+        var invalid = "\"type\":\"Confirmed\",\"operationId\":\"op\",\"attemptId\":\"a\",\"receipt\":\"r\",\"reason\":\"hidden\",\"value\":1";
+        assertThrows(IOException.class, () -> event(invalid));
+    }
+
+    @Test
     void requiresExactSignedMillisecondIntegers() throws IOException {
         var source = json("\"type\":\"TimerFired\",\"operationId\":\"t\",\"firedAt\":-9223372036854775808");
         assertEquals(new Envelope("order-1", "e1", Long.MAX_VALUE, new TimerFired("t", Long.MIN_VALUE)),
-                CliEvent.read(source.replace("2500", Long.toString(Long.MAX_VALUE)), false));
+                read(source.replace("2500", Long.toString(Long.MAX_VALUE)), false));
         for (var bad : List.of("01", "1.0", "1e2", "null", "\"1000\"", "9223372036854775808", "-9223372036854775809")) {
-            assertThrows(IOException.class, () -> CliEvent.read(source.replace("2500", bad), false));
-            assertThrows(IOException.class, () -> CliEvent.read(source.replace("-9223372036854775808", bad), false));
+            assertThrows(IOException.class, () -> read(source.replace("2500", bad), false));
+            assertThrows(IOException.class, () -> read(source.replace("-9223372036854775808", bad), false));
         }
     }
 
@@ -109,15 +133,15 @@ class CliEventTest {
         for (var bad : List.of("{", "{}", "{secret}", "{\"type\":\"Start\"}",
                 json("\"type\":\"Start\",\"arguments\":[]"), json("\"type\":\"Start\",\"deferred\":\"true\""),
                 json("\"type\":\"Start\",\"blockers\":[\"InvalidPolicy\"]"), json("\"type\":\"Start\"") + "{}")) {
-            var failure = assertThrows(IOException.class, () -> CliEvent.read(bad, true));
+            var failure = assertThrows(IOException.class, () -> read(bad, true));
             assertTrue(failure.getMessage().contains("--input"));
             assertFalse(failure.getMessage().contains("secret"));
             assertFalse(failure.getMessage().contains("file"));
         }
         var path = temp.resolve("private.json");
-        var missing = assertThrows(IOException.class, () -> CliEvent.read(path.toString(), false));
+        var missing = assertThrows(IOException.class, () -> read(path.toString(), false));
         assertFalse(missing.getMessage().contains("private"));
         Files.write(path, new byte[]{(byte) 0xff});
-        assertThrows(IOException.class, () -> CliEvent.read(path.toString(), false));
+        assertThrows(IOException.class, () -> read(path.toString(), false));
     }
 }
