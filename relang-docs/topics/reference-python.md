@@ -33,6 +33,19 @@ on every step. For durable execution, save the state, commands and settled
 actions together before sending work. Validate restored state with the
 matching module before continuing.
 
+## Firing a compiled timer
+
+Commit `Response.timers` with the returned state. Each new timer has
+an `operation_id` and an absolute UTC `deadline_millis`. Remove each
+ID in `withdrawn_timer_ids` from the schedule.
+
+When a timer fires, call
+`module.fire_timer(state, operation_id, fired_at, now_millis=event_time)`
+with the latest state. Supply both times in UTC milliseconds. The
+[clock example](reference-time.md#reading-the-clock-after-a-restart)
+shows why these readings can differ. Keep `settled_timer` when a
+terminal panic reports the firing separately.
+
 ## Run a script with actions
 
 ```bash

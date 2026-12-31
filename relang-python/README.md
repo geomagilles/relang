@@ -109,9 +109,17 @@ already succeeded. An explicit cancellation can still request withdrawal.
 Commit `response.state`, the ordered `commands` and `settled_actions` together
 before publishing work. Retain the operation IDs and pending work across
 restarts. Reload the matching bytecode, call `module.validate(state)`, then
-supply one completion or resume per call. `state` holds raw StepState bytes.
+supply one completion, timer firing or resume per call. `state` holds raw StepState bytes.
 `wire` holds the entire RLS3-framed response. [Restart tests](tests/test_restart.py)
 show recovery in another process.
+
+For [step timers](../relang-docs/topics/reference-step.md#delivering-a-timer),
+commit `response.timers` and `response.withdrawn_timer_ids` with the
+state. Schedule each `operation_id` at its original `deadline_millis`.
+Call `module.fire_timer(state, operation_id, fired_at, now_millis=event_time)`
+for one due timer. Use UTC milliseconds for both the observed firing and
+the emission time. Retain `response.settled_timer` if a terminal panic
+reports the firing separately.
 
 Inspect `response.position` before using the returned state.
 

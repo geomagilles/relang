@@ -27,6 +27,21 @@ the wait observes its initial state.
 
 <code-block lang="text" src="../examples/operations/due-timer.re"/>
 
+Both the worker and the [step host](reference-step.md#delivering-a-timer)
+commit the absolute deadline once. Recovery keeps that instant, even
+when a relative delay has already elapsed. The scheduler supplies each
+firing separately. Two timers with the same deadline can arrive in
+either order. A [race](reference-coordination.md) uses the first
+successful delivery, even when both firing timestamps are equal.
+
+For a relative timer, adding the delay to the creation time must fit
+in a signed 64-bit millisecond timestamp. At 1 ms past the epoch,
+`timer(9223372036854775806ms)` reaches the maximum instant. Adding one
+more millisecond causes a terminal `TIME_OVERFLOW` panic before the
+runtime allocates a handle or registers a timer. A representable deadline
+in the past is valid. See [the clock example](reference-time.md#reading-the-clock-after-a-restart)
+for a timer scheduled against an earlier reading.
+
 ## Choosing a timer argument
 
 The checker selects `timer(Duration)` or `timer(Timestamp)` before execution.

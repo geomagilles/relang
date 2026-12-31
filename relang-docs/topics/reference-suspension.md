@@ -74,7 +74,9 @@ delivers its firing.
   operation woke the program, [trace the execution](reference-cli.md#tracing-a-saved-execution)
   across both processes.
 - With a [step host](reference-step.md), save the response and command batch
-  together. Supply one event against the latest state.
+  together. Include new timer registrations and withdrawals. Supply one
+  event against the latest state. Use [an explicit firing](reference-step.md#delivering-a-timer)
+  for each due timer.
 - With either host, keep the same program and compatible runtime identity.
   Follow the [compatibility checks](explanation-runtime-versioning.md) if
   recovery refuses the saved code.

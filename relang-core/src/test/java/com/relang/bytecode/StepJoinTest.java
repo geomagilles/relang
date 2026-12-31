@@ -158,13 +158,14 @@ class StepJoinTest {
         program.validate(done.getState());
     }
 
-    @Test
-    void rejectsJoiningAnAlreadyResolvedDeepValueBeforePublishingNewWork() throws IOException {
+    @ParameterizedTest
+    @ValueSource(strings = {"dispatch(\"other\", 2)", "timer(1ms)"})
+    void rejectsJoiningAnAlreadyResolvedDeepValueBeforePublishingNewWork(String leaf) throws IOException {
         var program = StepProgram.load(StepProgram.compile("""
                 let a = dispatch("first", 1)
                 await a
-                await (a and dispatch("other", 2))
-                """));
+                await (a and %s)
+                """.formatted(leaf)));
         var started = program.step(START);
         var response = Completion.newBuilder().setOperationId(started.getCommands(0).getOperationId())
                 .setValue(nestedLists(47)).build();

@@ -5,6 +5,9 @@ import com.relang.nodes.PaymentBinding;
 import com.relang.proto.ResumableStateProtos.IntegerProfile;
 import com.relang.proto.StepProtos.Control;
 import com.relang.proto.StepProtos.Tick;
+import com.relang.proto.StepProtos.TimerFired;
+import com.relang.proto.StepProtos.StepTimer;
+import com.relang.proto.StepProtos.StepTimerOrBuilder;
 import com.relang.proto.StepProtos.PolicyError;
 import com.relang.proto.StepProtos.ResourceDiagnostic;
 import com.relang.proto.StepProtos.ActionTimeout;
@@ -182,7 +185,7 @@ public final class WorkflowRunner implements AutoCloseable {
 
     private static void archive(Journal.Builder journal, ResourceDiagnostic diagnostic, QueuedReply event) {
         journal.addArchived(diagnostic).addArchivedDeliveryIds(event == null ? "" : event.getEventId())
-                .addArchivedOperationIds(event == null ? "" : event.getCompletion().getOperationId());
+                .addArchivedOperationIds(event == null ? "" : WorkflowStore.operationId(event));
     }
 
     /** Change limits in a fenced revision. A profile increase never executes a reply or sends work. */
@@ -356,6 +359,35 @@ public final class WorkflowRunner implements AutoCloseable {
         return StepWire.response(program.runner().step(program.handle(), StepWire.frame(request)));
     }
 
+    /** Journal a scheduler observation before attempting delivery. Replays keep the original emission clock. */
+    public void enqueueTimer(String id, String operation, long firedAt, long emittedAt) throws Throwable {
+        var admitted = admit(id);
+        var saved = admitted.saved();
+        var timer = admitted.response().getState().getTimersList().stream()
+                .filter(item -> item.getCommand().getOperationId().equals(operation)).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Unknown timer"));
+        if (timer.hasFiredAt() && timer.getFiredAt() == firedAt) return;
+        if (!live(timer) || firedAt < timer.getCommand().getDeadlineMillis()) {
+            throw new IllegalArgumentException("Timer is closed or not due");
+        }
+        var journal = saved.journal().toBuilder();
+        for (var item : journal.getInboxList()) {
+            if (item.hasTimerFired() && item.getTimerFired().getOperationId().equals(operation)) {
+                if (item.getTimerFired().getFiredAt() == firedAt) return;
+                throw new IllegalArgumentException("Conflicting timer observation");
+            }
+        }
+        int ordinal = journal.getConsumedCount() + journal.getInboxCount();
+        journal.addInbox(QueuedReply.newBuilder().setOrdinal(ordinal).setEventId("timer/" + ordinal)
+                .setAcceptedAt(firedAt).setNowMillis(emittedAt)
+                .setTimerFired(TimerFired.newBuilder().setOperationId(operation).setFiredAt(firedAt)));
+        save(id, saved.startedWith(), admitted.pin(), saved.moduleId(), admitted.response(), journal);
+    }
+
+    static boolean live(StepTimerOrBuilder timer) {
+        return !timer.getWithdrawn() && !timer.hasFiredAt() && !timer.hasCanceledAt();
+    }
+
     /** Freeze exclusions at observation, even if a blocked owner evaluates this tick later. */
     public void enqueueTick(String id, long firedAt, long emittedAt) throws Throwable {
         var admitted = admit(id);
@@ -509,6 +541,7 @@ public final class WorkflowRunner implements AutoCloseable {
         }
         var request = StepRequest.newBuilder().setNowMillis(event.getNowMillis());
         if (event.hasCompletion()) request.setCompletion(event.getCompletion());
+        else if (event.hasTimerFired()) request.setTimerFired(event.getTimerFired());
         else if (event.hasTick()) request.setTick(event.getTick());
         else request.setResume(Continue.getDefaultInstance());
         return prepare(id, admitted, request, event.getLocal(), true);
@@ -713,8 +746,13 @@ public final class WorkflowRunner implements AutoCloseable {
         }
     }
 
+    public record Timer(String operationId, long deadlineMillis, boolean queued) {}
+
+    public record TimerDecision(String operationId, long deadlineMillis, long firedAt, long resolutionOrder) {}
+
     public record Description(String executionId, String codeVersion, long createdAt, String state,
-                              List<String> reasons, List<String> diagnostics, List<String> waitIds,
+                              List<String> reasons, List<String> diagnostics, List<String> waitIds, List<Timer> timers,
+                              List<TimerDecision> firedTimers,
                               List<Operation> decisions, List<Operation> outstanding, List<String> causeIds,
                               List<Limit> limits, List<Limit> archived, Policy policy,
                               List<Policy> archivedPolicies, String correction, String panicId) {}
@@ -743,8 +781,19 @@ public final class WorkflowRunner implements AutoCloseable {
                     CapturedPolicy.from(op.getCommand()));
         }).toList();
         var journal = admitted.saved().journal();
+        var queuedTimers = new java.util.HashSet<String>();
+        for (var item : journal.getInboxList()) {
+            if (item.hasTimerFired()) queuedTimers.add(item.getTimerFired().getOperationId());
+        }
+        var timers = admitted.response().getTimersList().stream()
+                .map(t -> new Timer(t.getOperationId(), t.getDeadlineMillis(), queuedTimers.contains(t.getOperationId())))
+                .toList();
+        var firedTimers = state.getTimersList().stream().filter(t -> t.hasFiredAt())
+                .map(t -> new TimerDecision(t.getCommand().getOperationId(), t.getCommand().getDeadlineMillis(),
+                        t.getFiredAt(), t.getResolutionOrder()))
+                .sorted(java.util.Comparator.comparingLong(TimerDecision::resolutionOrder)).toList();
         return new Description(id, admitted.saved().identity().codeVersion(), state.getCreatedAt(), status,
-                List.copyOf(reasons), ExecutionDescription.diagnostics(reasons), waits,
+                List.copyOf(reasons), ExecutionDescription.diagnostics(reasons), waits, timers, firedTimers,
                 operations.stream().filter(op -> op.resolutionOrder() > 0)
                         .sorted(java.util.Comparator.comparingLong(Operation::resolutionOrder)).toList(),
                 operations.stream().filter(op -> op.resolutionOrder() == 0).toList(),
@@ -861,6 +910,9 @@ public final class WorkflowRunner implements AutoCloseable {
             var control = state.toBuilder().clearBlockers();
             if (event.hasCancel()) {
                 control.setCanceled(Continue.getDefaultInstance());
+                for (var timer : control.getTimersBuilderList()) {
+                    if (live(timer)) timer.setWithdrawn(true);
+                }
                 for (var diagnostic : journal.getDiagnosticsList()) archive(journal, diagnostic);
                 for (int i = 0; i < journal.getInboxCount(); i++) {
                     var item = journal.getInbox(i);
@@ -874,7 +926,7 @@ public final class WorkflowRunner implements AutoCloseable {
                 // A canceled owner cannot resume or correct local work. Keep the original input for audit.
                 if (journal.getInboxCount() > 0) {
                     var head = journal.getInbox(0);
-                    if (!head.hasCompletion() && !head.hasTick() || !head.getCorrectable().isEmpty()) {
+                    if (!head.hasCompletion() && !head.hasTick() && !head.hasTimerFired() || !head.getCorrectable().isEmpty()) {
                         journal.addConsumed(head.toBuilder().clearCorrectable().setRejection("CANCELED")).removeInbox(0);
                     }
                 }
@@ -901,7 +953,7 @@ public final class WorkflowRunner implements AutoCloseable {
             next = StepResponse.newBuilder().setState(control).build();
         } else {
             if (state.getBlockersCount() > 0 || !state.hasCanceled() && !journal.getFault().isEmpty()
-                    || closed && !event.hasCompletion() && !event.hasTick()) {
+                    || closed && !event.hasCompletion() && !event.hasTick() && !event.hasTimerFired()) {
                 return () -> new Execution(saved.startedWith(), saved.runtime(), previous);
             }
             var control = stepControl(state, saved.journal(), journal.getRevision(),
@@ -1006,7 +1058,18 @@ public final class WorkflowRunner implements AutoCloseable {
                     journal.getPublicationOrDefault(command.getOperationId(), Publication.UNSENT) != Publication.UNSENT
                             || !operation(terminal, command.getOperationId()).getCancellationRequested()).toList();
         }
-        var batch = next.toBuilder().clearSettledActions().clearCommands().addAllCommands(outstanding)
+        // The core emits deltas. Reconstruct the scheduler's complete set after every commit.
+        var timers = next.getState().getTimersList().stream().filter(WorkflowRunner::live)
+                .map(StepTimer::getCommand).toList();
+        var withdrawn = new java.util.ArrayList<String>();
+        for (int i = 0; i < state.getTimersCount(); i++) {
+            if (live(state.getTimers(i)) && next.getState().getTimers(i).getWithdrawn()) {
+                withdrawn.add(state.getTimers(i).getCommand().getOperationId());
+            }
+        }
+        var batch = next.toBuilder().clearSettledActions().clearSettledTimer()
+                .clearWithdrawnTimerIds().addAllWithdrawnTimerIds(withdrawn)
+                .clearTimers().addAllTimers(timers).clearCommands().addAllCommands(outstanding)
                 .addAllCommands(next.getCommandsList()).build();
         return () -> {
             checkOpen();

@@ -4,6 +4,7 @@ import com.google.gson.JsonParser;
 import com.relang.conformance.CliEvents;
 import com.relang.conformance.EventScenario;
 import com.relang.conformance.PaymentScenario;
+import com.relang.conformance.TimerScenario;
 import com.relang.execution.ExecutionProtocol.Envelope;
 import com.relang.execution.ExecutionProtocol.Start;
 import com.relang.execution.ExecutionProtocol.TimerFired;
@@ -52,6 +53,13 @@ public class NativeInterpreterTest {
 
         samplesDir = Path.of("src/test/resources/samples");
         assertTrue(Files.isDirectory(samplesDir), "Samples directory not found: " + samplesDir);
+    }
+
+    @Test
+    void preservesTimerObservationsAcrossProcesses(@TempDir Path work) throws Exception {
+        var launcher = List.of(nativeBinary.toString(), TimerScenario.source(work).toString());
+        TimerScenario.check(launcher, work);
+        TimerScenario.checkStep(launcher, work);
     }
 
     @Test

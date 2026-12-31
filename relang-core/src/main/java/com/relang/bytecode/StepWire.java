@@ -148,6 +148,19 @@ public final class StepWire {
         return frame(StepResponse.newBuilder().setValidated(true).build());
     }
 
+    private static boolean validTimerCommands(StepResponse response) {
+        if (response.getTimersCount() > 0 && !response.getState().hasCheckpoint()) return false;
+        var ids = new HashSet<String>();
+        for (var timer : response.getTimersList()) {
+            if (timer.getOperationId().isBlank() || !ids.add(timer.getOperationId())
+                    || !timer.getUnknownFields().asMap().isEmpty()) return false;
+        }
+        for (var id : response.getWithdrawnTimerIdsList()) {
+            if (id.isBlank() || !ids.add(id)) return false;
+        }
+        return true;
+    }
+
     public static StepResponse response(byte[] frame) {
         try {
             var bytes = payload(frame);
@@ -165,7 +178,12 @@ public final class StepWire {
                     || !response.getInvalidPolicy().getUnknownFields().asMap().isEmpty()
                     || !response.getTerminalPanic().getUnknownFields().asMap().isEmpty()
                     || response.hasJoinResolutionTime() && (!response.hasTerminalPanic() || response.getSettledActionsCount() == 0)
-                    || !response.hasState() && response.getCommandsCount() != 0
+                    || response.hasSettledTimer() && (!response.hasTerminalPanic() || response.getSettledActionsCount() != 0
+                            || response.getSettledTimer().getOperationId().isBlank() || !response.getSettledTimer().hasFiredAt()
+                            || !response.getSettledTimer().getUnknownFields().asMap().isEmpty())
+                    || !response.hasState() && (response.getCommandsCount() != 0 || response.getTimersCount() != 0
+                            || response.getWithdrawnTimerIdsCount() != 0)
+                    || !validTimerCommands(response)
                     || !response.hasState() && !response.hasTerminalPanic() && response.getSettledActionsCount() != 0) {
                 throw new StepException(INVALID_REQUEST, "Inconsistent step response");
             }

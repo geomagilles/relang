@@ -175,6 +175,17 @@ The outbox keeps the original command until acknowledgement. Even compact
 history grows with each operation and can exhaust the snapshot budget, which defaults to 16 MiB. A late reply can settle a pending operation after the
 owner finishes. The terminal result remains fixed.
 
+`StepState.timers` (field 15) records each timer's operation ID, creation
+order, creation time and absolute deadline. Relative timers also retain
+their duration. Keep the resolution order, firing or cancellation time
+and withdrawal flag. Rebuild the schedule from pending registrations
+after a restart. Avoid scheduling a second firing for a queued event.
+
+If a firing leads to a terminal panic without a replacement state,
+retain `StepResponse.settled_timer` alongside the panic. The host can
+apply the observed firing to the previous timer history without
+repeating guest execution.
+
 `StepState.joins` (field 14) records [joins](reference-step.md#joining-commands)
 and [races](reference-step.md#racing-commands) in creation order.
 Keep each group's ID, ordinal, creation time and direct child IDs,

@@ -15,7 +15,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 
-/** Compact join decisions outlive the last alias. Only dispatches enter the outbox. */
+/** Compact join decisions outlive the last alias. Children share the primitive operation sequence. */
 final class StepJoins {
     private StepJoins() {}
 
@@ -77,6 +77,10 @@ final class StepJoins {
         if (state.getJoinsCount() == 0) return joins;
         var children = new HashMap<String, Child>();
         operations.forEach((id, op) -> children.put(id, new Child(op.getOrdinal(), op.getResolutionOrder(), op.getFailed())));
+        for (var timer : state.getTimersList()) {
+            children.put(timer.getCommand().getOperationId(),
+                    new Child(timer.getOrdinal(), timer.getResolutionOrder(), timer.hasCanceledAt()));
+        }
         var live = state.getCheckpoint().getAwaitablesMap();
         long previous = -1;
         for (var join : state.getJoinsList()) {

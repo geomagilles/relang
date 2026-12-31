@@ -298,8 +298,10 @@ generation and revision, sorted canceled operation IDs, no blockers and no fault
 See the [ABI 3 contract](https://github.com/geomagilles/relang/blob/specs/relang-native/README.md#shared-library).
 
 Supply a unique execution ID and arguments on start. Keep the same source, selected entry,
-profile and build across invocations. Send the previous state with one completion, tick or
-resume event. The host manages owner cancellation and blockers outside this interface.
+profile and build across invocations. Send the previous state with one completion, tick,
+resume, fenced no-effect verdict or [timer firing](reference-step.md#delivering-a-timer).
+For a timer, use the binary `timer_fired` field. The JSON `--event` option
+belongs to managed execution. The host manages owner cancellation and blockers outside this interface.
 For a live continuation, the host can supply [proof of unsent work](reference-step.md#withdrawing-a-command)
 in `withdrawable_operation_ids`.
 Commit the entire response

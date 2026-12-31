@@ -219,16 +219,28 @@ public class AwaitableTable implements Serializable {
         return false;
     }
 
+    /** Resolve at the recorded firing instant, then resume guest code at event emission time. */
+    public boolean fireTimerAt(String id, long firedAt) {
+        var handle = get(id);
+        return handle != null && handle.operation().kind() == TIMER && fireDue(handle, firedAt);
+    }
+
     boolean fireDue(AwaitableHandle handle, long time) {
         var op = handle.operation();
         if (!handle.isPending() || op.uncertain() || op.deadline() > time) return false;
-        if (op.kind() == TIMER) {
-            handle.resolve(new ReLangTimestamp(time));
-        } else if (op.kind() == REQUEST && op.timeoutMillis() != null) {
-            handle.fail(ReLangFailure.create("ActionTimedOut", executionId(), handle.getId(), time, Map.of(
-                    "actionType", PaymentBinding.family(op.name(), nextOperation < 0 ? "host" : "dispatch"), "actionName", op.name(),
-                    "timeout", new ReLangDuration(op.timeoutMillis()))));
-        } else return false;
+        var emissionClock = clock;
+        try {
+            clock = () -> time;
+            if (op.kind() == TIMER) {
+                handle.resolve(new ReLangTimestamp(time));
+            } else if (op.kind() == REQUEST && op.timeoutMillis() != null) {
+                handle.fail(ReLangFailure.create("ActionTimedOut", executionId(), handle.getId(), time, Map.of(
+                        "actionType", PaymentBinding.family(op.name(), nextOperation < 0 ? "host" : "dispatch"), "actionName", op.name(),
+                        "timeout", new ReLangDuration(op.timeoutMillis()))));
+            } else return false;
+        } finally {
+            clock = emissionClock;
+        }
         return true;
     }
 

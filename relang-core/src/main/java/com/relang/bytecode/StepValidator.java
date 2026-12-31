@@ -91,7 +91,7 @@ final class StepValidator {
         };
     }
 
-    // The protocol has no timer or signal events.
+    // The protocol has no signal events.
     private void operation(BytecodePlan.Op op, Set<Integer> payloads) {
         var managed = switch (op) {
             case BytecodePlan.Receive ignored -> true;
@@ -117,7 +117,7 @@ final class StepValidator {
                 yield false;
             }
             case BytecodePlan.Invoke call -> switch (call.function().name()) {
-                case "timer", "request" -> true;
+                case "request" -> true;
                 case "dispatch", "boundAction" -> {
                     if (!TransferRules.transferablePayload(call.arguments().get(1).type(), declarations)) {
                         throw error(call.site().location(), "An action argument cannot contain an awaitable.",

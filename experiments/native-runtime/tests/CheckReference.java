@@ -126,11 +126,6 @@ public record CheckReference(Path store, String library) {
         var directory = Path.of("../../conformance", name);
         var expected = read(directory.resolve("expected.json"), Expected.class);
         var source = directory.resolve("program.re");
-        if (expected.suspensions() > 0) {
-            // The compiled host takes action replies instead of managed timer events.
-            var code = Files.readString(source).replace("await timer(0ms)", "await dispatch(\"echo\", 1)");
-            source = Files.writeString(store.resolve(name.replace('/', '-') + ".re"), code);
-        }
         if (expected.warnings() != null) {
             check(expected.warnings().isEmpty(), expected);
             var warnings = new ArrayList<ReLangDiagnostic>();
@@ -142,7 +137,8 @@ public record CheckReference(Path store, String library) {
         check(expected.suspensions() >= 0, expected);
         for (int i = 0; i < expected.suspensions(); i++) {
             check(current.getState().hasCheckpoint(), current);
-            pending(current, List.of(1L));
+            check(current.getTimersCount() == 1 && current.getTimers(0).getDeadlineMillis() == 0, current);
+            check(cli(id, "fire", current.getTimers(0).getOperationId(), "0").equals(current), current);
             current = cli(id, "next");
         }
         var result = current.getState().getResult();
@@ -210,6 +206,86 @@ public record CheckReference(Path store, String library) {
         check(saved.get("recordError").getAsString().equals(detail), saved);
     }
 
+    private void timers() throws Throwable {
+        var before = start("minute-timer", "let t = timer(1m); ((await t) & now())");
+        var command = before.getTimers(0);
+        var key = command.getOperationId();
+        check(command.getDeadlineMillis() == 60_010, command);
+        check(cli("minute-timer", "status").equals(before), before);
+        var described = JSON.fromJson(output("minute-timer", "describe"), WorkflowRunner.Description.class);
+        check(described.timers().equals(List.of(new WorkflowRunner.Timer(key, 60_010, false))), described);
+        try (var host = new WorkflowRunner(store)) {
+            try {
+                host.enqueueTimer("minute-timer", key, 60_009, 80_000);
+                throw new AssertionError("Early firing accepted");
+            } catch (IllegalArgumentException expected) {
+                check(!host.hasQueuedReply("minute-timer"), expected);
+            }
+        }
+        check(cli("minute-timer", "fire", key, "60011", "80000").equals(before), before);
+        cli("minute-timer", "fire", key, "60011", "90000");
+        check(cli("minute-timer", "status").equals(before), before);
+        try (var host = new WorkflowRunner(store)) {
+            check(host.describe("minute-timer").timers().getFirst().queued(), before);
+            try {
+                host.enqueueTimer("minute-timer", key, 60_012, 90_000);
+                throw new AssertionError("Conflicting firing accepted");
+            } catch (IllegalArgumentException expected) {
+                check(host.hasQueuedReply("minute-timer"), expected);
+            }
+            host.prepareNext("minute-timer"); // Lose the writer after evaluation, before commit.
+        }
+        var disk = new WorkflowStore(store);
+        var original = disk.read("minute-timer");
+        var corrupt = original.journal().toBuilder().setRevision(original.journal().getRevision() + 1);
+        corrupt.getInboxBuilder(0).getTimerFiredBuilder().setFiredAt(60_012);
+        try {
+            disk.save("minute-timer", new WorkflowStore.Saved(original.startedWith(), original.runtime(),
+                    original.moduleId(), original.identity(), corrupt.build()));
+            throw new AssertionError("Mismatched firing body committed");
+        } catch (java.io.IOException expected) {
+            check(disk.read("minute-timer").equals(original), expected);
+        }
+        var done = cli("minute-timer", "next");
+        var pair = done.getState().getResult().getProductValue();
+        check(pair.getComponents(0).getTimestampMillis() == 60_011
+                && pair.getComponents(1).getTimestampMillis() == 80_000 && done.getTimersCount() == 0, done);
+        check(cli("minute-timer", "fire", key, "60011", "100000").equals(done), done);
+        var inputs = CheckManifest.readManifest(store, "minute-timer").getAsJsonArray("inputs");
+        check(inputs.size() == 1 && inputs.get(0).getAsJsonObject().get("kind").getAsString().equals("timer"), inputs);
+
+        for (int first = 0; first < 2; first++) {
+            var id = "timer-order-" + first;
+            var two = start(id, "let a = timer(0ms); let b = timer(at: now()); await a; await b");
+            check(two.getTimersCount() == 2 && next(id).equals(two), two);
+            for (int i : List.of(first, 1 - first)) {
+                cli(id, "fire", two.getTimers(i).getOperationId(), "20", "20");
+            }
+            var one = cli(id, "next");
+            var afterFirst = JSON.fromJson(output(id, "describe"), WorkflowRunner.Description.class);
+            check(afterFirst.firedTimers().equals(List.of(new WorkflowRunner.TimerDecision(
+                    two.getTimers(first).getOperationId(), 10, 20, 1))), afterFirst);
+            check(one.getState().getTimers(first).getResolutionOrder() == 1
+                    && one.getTimersList().equals(List.of(two.getTimers(1 - first))), one);
+            check(cli(id, "status").equals(one), one);
+            var both = cli(id, "next");
+            check(both.getState().getTimers(1 - first).getResolutionOrder() == 2
+                    && both.getState().getResult().getTimestampMillis() == 20, both);
+        }
+
+        var pending = start("timer-withdraw", "await timer(1ms)");
+        cli("timer-withdraw", "fire", pending.getTimers(0).getOperationId(), "12", "13");
+        var canceled = cli("timer-withdraw", "cancel");
+        check(canceled.getTimersCount() == 0 && canceled.getState().getTimers(0).getWithdrawn()
+                && canceled.getWithdrawnTimerIdsList().equals(List.of(pending.getTimers(0).getOperationId())), canceled);
+        check(cli("timer-withdraw", "next").equals(canceled), canceled);
+        check(new WorkflowStore(store).read("timer-withdraw").journal().getInboxCount() == 0, canceled);
+
+        var overflow = start("timer-overflow", "await timer(9223372036854775807ms)");
+        check(overflow.getState().hasPanic() && overflow.getTimersCount() == 0
+                && overflow.getState().getTimersCount() == 0 && cli("timer-overflow", "status").equals(overflow), overflow);
+    }
+
     private void boundaries() throws Throwable {
         check(start("pure", "42;").getState().getResult().getLongValue() == 42, "pure");
         try {
@@ -220,13 +296,7 @@ public record CheckReference(Path store, String library) {
             check(error.code().equals("RL2014") && error.sourceSnippet().equals("@"), error);
             new WorkflowStore(store).requireNew("bad-interpolation");
         }
-        try {
-            start("minute-timer", "await timer(1m);");
-            throw new AssertionError("Step protocol accepted a managed timer");
-        } catch (IllegalArgumentException expected) {
-            check(expected.getMessage().contains("requires a durable worker"), expected);
-            new WorkflowStore(store).requireNew("minute-timer");
-        }
+        timers();
         var waiting = start("payload", """
                 type Packet { items: [Int] }
                 await dispatch("remote", 1)

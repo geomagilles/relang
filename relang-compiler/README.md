@@ -94,7 +94,10 @@ for each event. Frame both protobuf messages with ASCII `RLS3` and a four-byte
 big-endian payload length. Include the integer profile and live control projection
 required by [ABI 3](../relang-native/README.md#shared-library). The [binary protocol](../relang-docs/topics/reference-cli.md#one-event-per-process)
 returns a complete transition with exit code 0, including on suspension.
-Worker state options apply only to ordinary builds.
+Worker state options apply only to ordinary builds. A compiled
+[step timer](../relang-docs/topics/reference-step.md#delivering-a-timer)
+uses a binary `timer_fired` request with the saved operation ID and
+observed UTC firing time.
 
 [JSON record casts](../conformance/types/record-decoding/program.re) carry
 the target declaration in the compiled operation. The [restart example](../conformance/durability/record-decoding/program.re)

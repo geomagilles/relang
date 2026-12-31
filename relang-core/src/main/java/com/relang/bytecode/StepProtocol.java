@@ -18,7 +18,7 @@ public final class StepProtocol {
     public static boolean supports(Event event) {
         return event instanceof Start || event instanceof Resume || event instanceof SetBlockers
                 || event instanceof Cancel || event instanceof Completion
-                || event instanceof Tick || event instanceof NoEffect;
+                || event instanceof TimerFired || event instanceof Tick || event instanceof NoEffect;
     }
 
     /** Project a parsed request without dropping unknown fields or silently accepting misplaced start data.
@@ -30,6 +30,7 @@ public final class StepProtocol {
             case RESUME -> new Resume();
             case CANCEL -> new Cancel();
             case SET_BLOCKERS -> new SetBlockers(request.getSetBlockers().getBlockersList());
+            case TIMER_FIRED -> new TimerFired(request.getTimerFired().getOperationId(), request.getTimerFired().getFiredAt());
             case TICK -> new Tick(request.getTick().getFiredAt(), request.getTick().getExcludedOperationIdsList());
             case NO_EFFECT -> new NoEffect(request.getNoEffect().getOperationId(), request.getNoEffect().getFailure());
             case COMPLETION -> {
@@ -60,6 +61,8 @@ public final class StepProtocol {
             case Cancel ignored -> request.setCancel(Continue.getDefaultInstance());
             case SetBlockers update -> request.setSetBlockers(
                     StepProtos.SetBlockers.newBuilder().addAllBlockers(update.blockers()));
+            case TimerFired firing -> request.setTimerFired(StepProtos.TimerFired.newBuilder()
+                    .setOperationId(firing.operationId()).setFiredAt(firing.firedAt()));
             case Tick tick -> request.setTick(StepProtos.Tick.newBuilder().setFiredAt(tick.firedAt())
                     .addAllExcludedOperationIds(tick.excludedOperationIds()));
             case NoEffect proof -> request.setNoEffect(StepProtos.NoEffect.newBuilder()
@@ -123,6 +126,22 @@ public final class StepProtocol {
                     commands.add(new Dispatch(dispatch.getOperationId(), dispatch.getAction(),
                             dispatch.getArgument(), policy));
                 }
+            }
+            if (next.getTimersCount() != 0) {
+                var ordinals = new java.util.HashMap<String, Long>();
+                next.getOperationsList().forEach(op -> ordinals.put(op.getCommand().getOperationId(), op.getOrdinal()));
+                int priorTimers = previous == null ? 0 : previous.getTimersCount();
+                for (int i = 0; i < next.getTimersCount(); i++) {
+                    var timer = next.getTimers(i);
+                    var id = timer.getCommand().getOperationId();
+                    ordinals.put(id, timer.getOrdinal());
+                    if (i >= priorTimers) {
+                        if (!timer.getWithdrawn()) commands.add(new RegisterTimer(id, timer.getCommand().getDeadlineMillis()));
+                    } else if (timer.getWithdrawn() && !previous.getTimers(i).getWithdrawn()) {
+                        commands.add(new Release(id));
+                    }
+                }
+                commands.sort(java.util.Comparator.comparingLong(command -> ordinals.get(command.operationId())));
             }
             return new Applied<>(next, commands);
         } catch (StepException rejected) {

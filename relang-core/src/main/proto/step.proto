@@ -12,7 +12,7 @@ option java_outer_classname = "StepProtos";
 message StepState {
   string module_id = 1;
   string execution_id = 2;
-  int64 next_operation = 3; // shared ID sequence for dispatches, joins and races
+  int64 next_operation = 3; // shared ID sequence for dispatches, timers, joins and races
   oneof position {
     ResumableStateProto checkpoint = 4;
     LocalValue result = 5;
@@ -29,6 +29,28 @@ message StepState {
   repeated string blockers = 11;
   IntegerProfile integer_profile = 12;
   repeated StepJoin joins = 14; // direct edges and decisions in creation order
+  repeated StepTimer timers = 15;
+}
+
+message RegisterTimer {
+  string operation_id = 1;
+  int64 deadline_millis = 2;
+}
+
+message TimerFired {
+  string operation_id = 1;
+  optional int64 fired_at = 2; // required, independent of now_millis
+}
+
+message StepTimer {
+  RegisterTimer command = 1;
+  int64 ordinal = 2;
+  int64 created_at = 3;
+  optional int64 timeout_millis = 4; // present only for a relative timer
+  int64 resolution_order = 5;
+  optional int64 fired_at = 6;
+  optional int64 canceled_at = 7; // guest cancellation settles with ActionCanceled
+  bool withdrawn = 8; // also true for pending timers released at closure
 }
 
 message StepJoin {
@@ -100,6 +122,7 @@ message StepRequest {
     SetBlockers set_blockers = 10;
     Tick tick = 13;
     NoEffect no_effect = 15;
+    TimerFired timer_fired = 17;
   }
   int64 now_millis = 5; // host clock for this step, including now()
   repeated LocalValue arguments = 6; // positional entry values, only on start
@@ -139,6 +162,9 @@ message StepResponse {
   PanicRecord terminal_panic = 9;
   // Required to replay settlements through a prior join graph on terminal_panic.
   optional int64 join_resolution_time = 10;
+  repeated RegisterTimer timers = 11; // new live registrations only
+  repeated string withdrawn_timer_ids = 12;
+  TimerFired settled_timer = 13; // replay this firing on terminal_panic
 }
 
 message Control {

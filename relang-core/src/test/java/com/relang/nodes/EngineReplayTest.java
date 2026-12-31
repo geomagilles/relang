@@ -28,16 +28,27 @@ class EngineReplayTest {
     }
 
     @Test
+    void firingUsesOneObservationEvenWhenHostClockAdvancesDuringResolution() {
+        var table = new AwaitableTable();
+        var clock = new java.util.concurrent.atomic.AtomicLong(100);
+        table.manage(clock::getAndIncrement);
+        var timer = table.timer(new ReLangDuration(0));
+        assertTrue(table.fireDue());
+        assertEquals(new ReLangTimestamp(timer.resolvedAt()), timer.getResult());
+        assertEquals(timer.resolvedAt() + 1, table.now());
+    }
+
+    @Test
     void bothBackendsUseOneClockUntilTheNextEvent() throws IOException {
         var code = "let saved = now(); await timer(1ms); (self.createdAt & saved & now() & now());";
         var script = Source.create("relang", code);
-        var compiled = StepProgram.load(StepProgram.compile(code.replace("timer(1ms)", "dispatch(\"tick\", 1)")));
+        var compiled = StepProgram.load(StepProgram.compile(code));
         var managed = applied(ManagedTransition.apply(script, "v1", null, START)).state();
         var started = applied(StepProtocol.step(compiled, null, START));
         var step = started.state();
         var resume = new Envelope("job", "next", 777, new TimerFired(managed.getAwaitedHandleId(), 777));
-        var answer = new Envelope("job", "next", 777, new Completion(
-                started.commands().getFirst().operationId(), StateValueCodec.toProto(1L)));
+        var answer = new Envelope("job", "next", 777, new TimerFired(
+                started.commands().getFirst().operationId(), 777));
         var first = applied(ManagedTransition.apply(script, "v1", managed, resume));
         var second = applied(StepProtocol.step(compiled, step, answer));
         assertEquals(first, ManagedTransition.apply(script, "v1", ResumableStateProto.parseFrom(managed.toByteArray()), resume));

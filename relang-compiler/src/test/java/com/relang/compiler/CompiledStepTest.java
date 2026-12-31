@@ -2,6 +2,7 @@ package com.relang.compiler;
 
 import com.relang.conformance.EventScenario;
 import com.relang.conformance.PaymentScenario;
+import com.relang.conformance.TimerScenario;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -13,6 +14,21 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CompiledStepTest {
+    @Test
+    void timerRestarts(@TempDir Path work) throws Exception {
+        var binary = work.resolve("timers");
+        var log = work.resolve("build.log");
+        var compiler = new ProcessBuilder(System.getProperty("relang.compiler.launcher"), "--step",
+                TimerScenario.source(work).toString(), "-o", binary.toString())
+                .redirectErrorStream(true).redirectOutput(log.toFile()).start();
+        if (!compiler.waitFor(300, TimeUnit.SECONDS)) {
+            compiler.destroyForcibly();
+            fail("Compilation timed out for timers");
+        }
+        assertEquals(0, compiler.exitValue(), Files.readString(log));
+        TimerScenario.checkStep(List.of(binary.toString()), work);
+    }
+
     @Test
     void linkedPaymentRestarts(@TempDir Path work) throws Exception {
         var binary = work.resolve("checkout");
