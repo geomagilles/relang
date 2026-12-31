@@ -74,6 +74,10 @@ public final class CheckpointStore {
             }
         }
 
+        Admission duplicate(Ticket original) {
+            return new Admission(original, new Commit(saved.revision(), manifest, inbox.getPrevious()));
+        }
+
         Ticket pending() {
             if (inbox == null || !inbox.getPrevious().hasPending()) return null;
             return ticket(inbox, inbox.getPrevious().getPending());
@@ -238,9 +242,25 @@ public final class CheckpointStore {
         }, Current::saved);
     }
 
+    /** Capture the journal metadata under the fence. Project it only after releasing the lock. */
+    interface Observation {
+        JsonArray blockers();
+        java.util.Set<String> verified();
+    }
+
+    record Commit(Revision revision, JsonObject manifest, Ledger ledger) implements Observation {
+        public JsonArray blockers() { return manifest.getAsJsonArray("blockers"); }
+        public java.util.Set<String> verified() { return verifiedReceipts(ledger); }
+    }
+
+    private static java.util.Set<String> verifiedReceipts(Ledger ledger) {
+        return receipts(ledger).stream().map(Confirmed::operationId)
+                .collect(java.util.stream.Collectors.toUnmodifiableSet());
+    }
+
     record View(Loaded loaded, Ticket pending, Map<String, String> dispatchKeys,
                 JsonArray blockers, JsonArray archived, boolean limited, boolean replayBlocked,
-                java.util.Set<String> queuedTimers, java.util.Set<String> verified) {}
+                java.util.Set<String> queuedTimers, java.util.Set<String> verified) implements Observation {}
 
     private static java.util.Set<String> queuedTimers(Inbox inbox) {
         if (inbox == null || !inbox.getPrevious().hasPending()) return java.util.Set.of();
@@ -287,8 +307,7 @@ public final class CheckpointStore {
             }
             return new View(current.saved(), current.pending(), Map.copyOf(keys),
                     current.blockers(), current.archived(), current.limited(), current.replayBlocked(), queuedTimers(current.inbox()),
-                    current.inbox() == null ? java.util.Set.of() : receipts(current.inbox().getPrevious()).stream()
-                            .map(Confirmed::operationId).collect(java.util.stream.Collectors.toUnmodifiableSet()));
+                    current.inbox() == null ? java.util.Set.of() : verifiedReceipts(current.inbox().getPrevious()));
         });
     }
 
@@ -328,10 +347,15 @@ public final class CheckpointStore {
     }
 
     public boolean consumed(Revision expected, Ticket proposed) throws IOException {
+        return consumedAt(expected, proposed) != null;
+    }
+
+    Commit consumedAt(Revision expected, Ticket proposed) throws IOException {
         return locked(current -> {
             current.fence(expected);
             if (current.pending() != null) matches(current.pending(), proposed);
-            return ManagedInbox.consumed(current.inbox(), proposed);
+            return ManagedInbox.consumed(current.inbox(), proposed)
+                    ? new Commit(expected, current.manifest(), current.inbox().getPrevious()) : null;
         });
     }
 
@@ -340,18 +364,29 @@ public final class CheckpointStore {
     }
 
     public Ticket admit(Revision expected, Ticket proposed) throws IOException {
+        var result = admitEvent(expected, proposed);
+        return result.duplicate() == null ? result.ticket() : null;
+    }
+
+    /** Keep the original retained ticket and the journal generation that recognized the retry. */
+    record Admission(Ticket ticket, Commit duplicate) {}
+
+    Admission admitEvent(Revision expected, Ticket proposed) throws IOException {
         return locked(current -> current.fence(expected), current -> {
             var inbox = current.inbox() == null ? claim(proposed.input().executionId(), proposed.build()) : current.inbox();
-            if (ManagedInbox.consumed(inbox, proposed)) return null;
+            if (ManagedInbox.consumed(inbox, proposed)) return current.duplicate(proposed);
             if (current.saved() != null && current.saved().state().closed()) throw new IllegalStateException("Execution closed");
             var prior = current.pending();
             if (prior != null) {
-                if (matches(prior, proposed)) return current.saved() != null && current.replayBlocked() ? null : prior;
+                if (matches(prior, proposed)) {
+                    return current.saved() != null && current.replayBlocked()
+                            ? current.duplicate(prior) : new Admission(prior, null);
+                }
                 for (var input : inbox.getPrevious().getRetainedList()) {
                     var retained = ticket(inbox, input);
-                    if (matches(retained, proposed)) return null;
+                    if (matches(retained, proposed)) return current.duplicate(retained);
                     if (ManagedManifest.target(retained.input().event()).equals(ManagedManifest.target(proposed.input().event()))) {
-                        if (retained.input().event().equals(proposed.input().event())) return null;
+                        if (retained.input().event().equals(proposed.input().event())) return current.duplicate(retained);
                         throw new IllegalStateException("Conflict with retained verdict");
                     }
                 }
@@ -359,7 +394,7 @@ public final class CheckpointStore {
             }
             if (proposed.parked()) throw new IllegalArgumentException("Cannot admit a parked input");
             setPending(current, inbox, proposed, "admit");
-            return proposed;
+            return new Admission(proposed, null);
         });
     }
 
@@ -414,10 +449,10 @@ public final class CheckpointStore {
     }
 
     public Revision commit(Revision expected, ResumableState next, Ticket ticket, List<Issued> commands) throws IOException {
-        return commit(expected, next, ticket, commands, null);
+        return commitEvent(expected, next, ticket, commands, null).revision();
     }
 
-    Revision commit(Revision expected, ResumableState next, Ticket ticket, List<Issued> commands, Ticket original)
+    Commit commitEvent(Revision expected, ResumableState next, Ticket ticket, List<Issued> commands, Ticket original)
             throws IOException {
         next.validate();
         return commitDetached(expected, ResumableState.fromProto(next.toProto()), ticket, List.copyOf(commands), original, false);
@@ -425,10 +460,10 @@ public final class CheckpointStore {
 
     Revision commitPoll(Revision expected, ResumableState next) throws IOException {
         next.validate();
-        return commitDetached(expected, ResumableState.fromProto(next.toProto()), null, List.of(), null, true);
+        return commitDetached(expected, ResumableState.fromProto(next.toProto()), null, List.of(), null, true).revision();
     }
 
-    private Revision commitDetached(Revision expected, ResumableState next, Ticket ticket, List<Issued> commands,
+    private Commit commitDetached(Revision expected, ResumableState next, Ticket ticket, List<Issued> commands,
                                     Ticket original, boolean poll) throws IOException {
         var target = revision(next);
         return locked(current -> {
@@ -485,14 +520,14 @@ public final class CheckpointStore {
                 // could not disambiguate a prepared replacement after a crash.
                 var resources = current.resources();
                 var ledger = settled(inbox, change, next, resources);
-                persist(current, inbox.toBuilder().setPrevious(ledger).build(), "finalize", resources);
+                var manifest = persist(current, inbox.toBuilder().setPrevious(ledger).build(), "finalize", resources);
+                return new Commit(target, manifest, ledger);
             } else {
                 if (expected != null && target.version() != Math.incrementExact(expected.version())) {
                     throw new SnapshotException(next.header(), "Stale checkpoint writer");
                 }
-                replace(current, inbox, change, next, bytes, null);
+                return replace(current, inbox, change, next, bytes, null);
             }
-            return target;
         });
     }
 
@@ -524,8 +559,8 @@ public final class CheckpointStore {
     }
 
     /** Retain the original admission and emission clock, without committing speculative work. */
-    void retainLimit(Revision expected, Ticket ticket, IntegerLimits.Breach breach) throws IOException {
-        locked(current -> {
+    Commit retainLimit(Revision expected, Ticket ticket, IntegerLimits.Breach breach) throws IOException {
+        return locked(current -> {
             current.fence(expected);
             var resources = current.resources();
             var inbox = current.inbox();
@@ -545,8 +580,8 @@ public final class CheckpointStore {
                     ticket.deliveryId(), breach.diagnostic());
             if (head) resources.asList().add(0, blocker);
             else resources.add(blocker);
-            persist(current, inbox, "block", resources);
-            return null;
+            var manifest = persist(current, inbox, "block", resources);
+            return new Commit(expected, manifest, inbox.getPrevious());
         });
     }
 
@@ -727,7 +762,7 @@ public final class CheckpointStore {
         return bytes;
     }
 
-    private void replace(Current current, Inbox inbox, Prepared change, ResumableState next, byte[] bytes,
+    private Commit replace(Current current, Inbox inbox, Prepared change, ResumableState next, byte[] bytes,
                          Current copy) throws IOException {
         var prior = copy == null ? current : copy;
         var successor = next.header().getIntegerProfile();
@@ -765,6 +800,9 @@ public final class CheckpointStore {
         write(journal, ManagedInbox.encode(pointer), "checkpoint");
         if (bytes != current.snapshot()) write(file, bytes, "mirror");
         write(journal, ManagedInbox.encode(target), "finalize");
+        var position = change.getTarget();
+        var revision = new Revision(inbox.getExecutionId(), position.getRevision(), position.getCheckpointChecksum());
+        return new Commit(revision, manifest, finalized.getPrevious());
     }
 
     /** Transfer the complete execution, including the original command namespace. */
@@ -857,12 +895,13 @@ public final class CheckpointStore {
         });
     }
 
-    private void persist(Current current, Inbox inbox, String phase, JsonArray resources) throws IOException {
+    private JsonObject persist(Current current, Inbox inbox, String phase, JsonArray resources) throws IOException {
         var blobs = new ManagedManifest(file, protobuf, false);
         var state = current.saved() == null ? null : current.saved().state();
         var manifest = blobs.project(inbox, state, current.snapshot(), profile,
                 Math.incrementExact(current.generation()), resources, current.archived(), current.snapshot(), current.manifest());
         write(journal, ManagedInbox.encode(blobs.publish(inbox, manifest)), phase);
+        return manifest;
     }
 
     private void syncDirectory() throws IOException {

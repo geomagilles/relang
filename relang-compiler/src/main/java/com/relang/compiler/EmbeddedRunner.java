@@ -52,7 +52,7 @@ public class EmbeddedRunner {
                     ? LaunchTarget.prepareScript(Source.newBuilder("relang", text, "embedded.re").buildLiteral(), config.arguments())
                     : new LaunchTarget(ModuleBundle.decode(text), entry).prepareModule(config);
             var builder = Context.newBuilder("relang").allowAllAccess(true).option("engine.WarnInterpreterOnly", "false");
-            return FileRunner.execute(source, builder, config.stateIn(), config.stateOut(), config.stateFormat());
+            return FileRunner.execute(source, builder, config);
         }
     }
 
@@ -67,6 +67,7 @@ public class EmbeddedRunner {
         System.out.println("  --state-in <file>     Load execution state before running");
         System.out.println("  --state-out <file>    Save state when execution suspends");
         System.out.println("  --state-format <fmt>  State format: json (default) | protobuf");
+        System.out.println("  --trace               Trace managed transitions to stderr (requires --state-out)");
         System.out.println("  --help, -h            Show this help");
         System.out.println();
         System.out.println("Exit codes:");

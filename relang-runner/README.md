@@ -33,6 +33,26 @@ or cancellation stays at its position, including both positions if
 [positional example](../conformance/events/positional-await/worker.re)
 checks the same result with either reply arriving first.
 
+## Tracing a live worker
+
+Add [`--trace`](../relang-docs/topics/reference-cli.md#tracing-a-saved-execution)
+to a JVM file launch with `--state-out` to write JSON lines to standard error.
+For an embedded JVM worker, use the worker returned by
+`worker.withTrace(System.err::println)`. Attach a sink again after reopening.
+The callback runs synchronously. Keep it short. A runtime exception from
+the sink drops the observation without rolling back a commit.
+
+Read the `phase` before counting commands. A `commit` reports the ordered
+batch. An `idle` resume or a `duplicate` delivery adds no commands.
+A `dispatch` identifies an attempt to send a request. Match its operation ID
+to the original command, even when a retry changes the attempt ID. The
+file launcher itself has no provider to send requests.
+
+The trace omits guest values and hashes external event IDs. Use the
+original command key for provider deduplication. A process can stop
+between a durable write and its observation. Recover from the store
+and provider evidence even if the corresponding trace line is missing.
+
 ## Recovery
 
 Give each execution a fresh path on a local filesystem supporting file locks, atomic replacement and

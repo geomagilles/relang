@@ -31,6 +31,45 @@ class LauncherProcessTest {
     @TempDir Path temp;
 
     @Test
+    void traceRequiresManagedOutput() {
+        for (var args : List.of(List.of("--trace"), List.of("--trace", "--state-in", "run.pb"),
+                List.of("--trace", "--step", "request.pb"))) {
+            var failure = assertThrows(IllegalArgumentException.class,
+                    () -> LaunchOptions.parse(args.toArray(String[]::new), true));
+            assertTrue(failure.getMessage().contains("--state-out"), failure.getMessage());
+        }
+    }
+
+    @Test
+    void traceSeparatesObservationsFromResultsAcrossRestarts() throws Exception {
+        var file = Files.writeString(temp.resolve("trace.re"), "await timer(0ms); 42");
+        var checkpoint = temp.resolve("run.pb");
+        var stdout = temp.resolve("result");
+        var stderr = temp.resolve("trace");
+        for (boolean resume : List.of(false, true)) {
+            var command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                    "-cp", System.getProperty("relang.test.classpath"), ReLangLauncher.class.getName(),
+                    file.toString(), "--trace", "--state-format", "protobuf", "--state-out", checkpoint.toString()));
+            if (resume) command.addAll(List.of("--state-in", checkpoint.toString()));
+            var process = new ProcessBuilder(command).redirectOutput(stdout.toFile()).redirectError(stderr.toFile()).start();
+            if (!process.waitFor(30, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                fail("Trace launcher timed out");
+            }
+            var trace = Files.readString(stderr);
+            assertEquals(resume ? 0 : 75, process.exitValue(), trace);
+            assertEquals(resume ? "Result: 42" : "State saved to: " + checkpoint, Files.readString(stdout).strip());
+            var saved = new CheckpointStore(checkpoint, "protobuf").read();
+            var records = trace.lines().filter(line -> line.startsWith("{"))
+                    .map(line -> com.google.gson.JsonParser.parseString(line).getAsJsonObject()).toList();
+            assertFalse(records.isEmpty(), trace);
+            var last = records.getLast();
+            assertEquals(saved.revision().executionId(), last.get("executionId").getAsString());
+            assertEquals(resume ? "Completed" : "Suspended", last.get("state").getAsString());
+        }
+    }
+
+    @Test
     void helpDescribesAutomaticSuspension() throws Exception {
         var help = launch(0, Path.of("--help"));
         assertTrue(help.lines().anyMatch(line -> line.contains("--state-out <file>")

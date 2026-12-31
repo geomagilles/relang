@@ -1,5 +1,8 @@
 package com.relang.nodes;
 
+import com.google.gson.JsonParser;
+import com.relang.execution.ExecutionProtocol.Envelope;
+import com.relang.execution.ExecutionProtocol.TimerFired;
 import com.relang.module.ModuleBundle;
 import com.relang.proto.ResumableStateProtos.IntegerProfile;
 import org.graalvm.polyglot.Source;
@@ -9,6 +12,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -52,6 +56,63 @@ class WorkerQuotaTest {
         return new CheckpointStore(temp.resolve("state"), format, ignored -> {}, profile);
     }
 
+    private static java.util.List<String> traceBlockers(String line) {
+        return JsonParser.parseString(line).getAsJsonObject().getAsJsonArray("blockers").asList()
+                .stream().map(reason -> reason.getAsString()).toList();
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"protobuf", "json"})
+    void redeliveringBlockedTimerPreservesTheAdmission(String format) throws Exception {
+        var store = store(format, IntegerLimits.defaults().toBuilder().setMagnitudeBits(8).build());
+        var records = new ArrayList<String>();
+        var host = worker(store, "await timer(0ms); 256.0 as? Int;").withTrace(records::add);
+        var root = host.run(null);
+        var id = root.revision().executionId();
+        var timer = new TimerFired(root.state().getAwaitedHandleId(), 1001);
+        var event = new Envelope(id, "original", 1001, timer);
+        assertThrows(IntegerLimits.Breach.class, () -> host.deliver("p", 1001, event));
+        var held = store.manifest();
+        var blocked = JsonParser.parseString(records.getLast()).getAsJsonObject();
+        assertEquals("blocked", blocked.get("phase").getAsString());
+        assertEquals(root.revision(), host.deliver("p", 2000, new Envelope(id, "original", 2000, timer)).revision());
+        assertEquals(held, store.manifest());
+        assertEquals(3, records.size());
+        blocked.addProperty("phase", "duplicate");
+        blocked.remove("timestamp");
+        assertEquals(blocked, JsonParser.parseString(records.getLast()));
+    }
+
+    @ParameterizedTest @CsvSource({"protobuf,true", "protobuf,false", "json,true", "json,false"})
+    void tracesRetainedLimitWithoutCommittingSpeculativeCommands(String format, boolean timer) throws Exception {
+        var profile = IntegerLimits.defaults().toBuilder().setMagnitudeBits(8).build();
+        var store = store(format, profile);
+        var code = (timer ? "await timer(0ms); " : "") + "request(\"speculative\", 1, 1, 1h); 256.0 as? Int;";
+        var records = new ArrayList<String>();
+        var host = worker(store, code).withTrace(records::add);
+        var root = timer ? host.run(null) : null;
+        records.clear();
+        assertThrows(IntegerLimits.Breach.class, () -> host.run(root));
+        assertEquals(1, records.size());
+        var blocked = JsonParser.parseString(records.getFirst()).getAsJsonObject();
+        var id = blocked.get("executionId").getAsString();
+        assertEquals("blocked", blocked.get("phase").getAsString());
+        assertEquals(timer ? "TimerFired" : "Start", blocked.get("event").getAsString());
+        assertEquals(timer ? 1 : 0, blocked.get("revision").getAsLong());
+        assertEquals("Suspended", blocked.get("state").getAsString());
+        assertTrue(blocked.getAsJsonArray("commands").isEmpty());
+        assertTrue(traceBlockers(records.getFirst()).contains("ResourceLimit"));
+        assertEquals(host.describe(id).blockers(), traceBlockers(records.getFirst()));
+        if (timer) {
+            assertEquals(root.state().getAwaitedHandleId(), blocked.get("operationId").getAsString());
+            assertEquals(root.revision(), host.resume(id).revision());
+        } else {
+            assertThrows(IllegalStateException.class, () -> host.run(null));
+        }
+        assertEquals(2, records.size());
+        blocked.addProperty("phase", "idle");
+        assertEquals(blocked, JsonParser.parseString(records.getLast()));
+    }
+
     @ParameterizedTest @CsvSource({"protobuf,true", "protobuf,false", "json,true", "json,false"})
     void laterBreachDoesNotHoldEarlierValidReceipt(String format, boolean manualHold) throws Exception {
         var profile = IntegerLimits.defaults().toBuilder().setMagnitudeBits(3).build();
@@ -70,13 +131,34 @@ class WorkerQuotaTest {
         var last = ids.getLast();
         var second = prior.state().getAwaitableTable().get(last).operation().attempts().getFirst().id();
         var held = reopened.manifest();
-        assertEquals(prior.revision(), recovered.confirm(last, second, 32L, "provider response").revision());
+        var duplicates = new ArrayList<String>();
+        var observer = recovered.withTrace(duplicates::add);
+        assertEquals(prior.revision(), observer.confirm(last, second, 32L, "provider response").revision());
+        assertEquals(1, duplicates.size());
+        var duplicate = JsonParser.parseString(duplicates.getFirst()).getAsJsonObject();
+        assertEquals("duplicate", duplicate.get("phase").getAsString());
+        assertEquals(last, duplicate.get("operationId").getAsString());
+        assertTrue(duplicate.getAsJsonArray("commands").isEmpty());
+        assertEquals(observer.describe(root.revision().executionId()).blockers(), traceBlockers(duplicates.getFirst()));
         assertThrows(IllegalStateException.class, () -> recovered.confirm(last, second, 32L, "other"));
         assertThrows(IllegalStateException.class, () -> recovered.confirm(last, second, 7L, "provider response"));
         assertThrows(IllegalStateException.class, () ->
                 recovered.invalidate(last, new DurableWorker.Invalidation(second, "fenced", true, true)));
         assertEquals(held, reopened.manifest());
-        var settled = recovered.run(recovered.load());
+        var trace = new ArrayList<String>();
+        var traced = recovered.withTrace(trace::add);
+        var settled = traced.run(recovered.load());
+        var expected = recovered.describe(root.revision().executionId());
+        assertTrue(expected.blockers().contains("ResourceLimit"));
+        assertFalse(expected.blockers().contains("OutcomeUnknown"));
+        assertEquals(expected.blockers(), traceBlockers(trace.getLast()));
+        // The same receipt has moved to the front of the queue.
+        assertEquals(settled.revision(), observer.confirm(last, second, 32L, "provider response").revision());
+        assertEquals(2, duplicates.size());
+        var promoted = JsonParser.parseString(duplicates.getLast()).getAsJsonObject();
+        assertEquals("duplicate", promoted.get("phase").getAsString());
+        assertEquals(duplicate.get("eventId"), promoted.get("eventId"));
+        assertFalse(promoted.has("timestamp"));
         assertEquals(7L, settled.state().getAwaitableTable().get(ids.getFirst()).getResult());
         assertEquals(manualHold, settled.state().hostBlocked());
         assertEquals(ids.getFirst(), settled.state().getAwaitedHandleId());
@@ -84,7 +166,9 @@ class WorkerQuotaTest {
         assertEquals(settled.revision(), recovered.confirm(ids.getFirst(), attempt, 7L, "ok").revision());
         recovered.acknowledge(ids.getFirst(), req -> fail("resent"));
         assertTrue(reopened.acknowledged(settled.revision(), ids.getFirst()));
-        assertEquals(settled.revision(), recovered.run(settled).revision());
+        assertEquals(settled.revision(), traced.run(settled).revision());
+        assertEquals(2, trace.size());
+        assertEquals(expected.blockers(), traceBlockers(trace.getLast()));
         recovered.cancel();
         var canceled = recovered.load();
         assertEquals(32L, canceled.state().getAwaitableTable().get(ids.getLast()).getResult());

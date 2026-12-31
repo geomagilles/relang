@@ -66,6 +66,32 @@ producer delivery ID, the receipt time and an envelope with the original event
 ID and emission time. Reuse those identities on redelivery. Two independent
 deliveries can have identical payloads. Conflicting reuse of an identity fails.
 
+## Tracing provider attempts
+
+Use the JVM worker returned by `worker.withTrace(System.err::println)`
+to follow a request across retries. The callback receives one
+[JSON record](reference-cli.md#tracing-a-saved-execution) at a time.
+Attach it again when you reopen the worker. Keep the callback brief
+because it runs on the worker thread.
+
+In the echo example, find the first request in the `commit` record.
+Match its `operationId` to the `dispatch` record. Each echo request allows
+one attempt. The reply that resumes the calculation creates a new request
+with a different operation ID. A `duplicate` delivery adds no commands and
+omits the timestamp. This includes redelivery of an input still held
+by a resource limit. Check `blockers` before assuming it was consumed. The worker hashes external event IDs with SHA-256.
+It also hashes execution IDs unless they use the worker’s lowercase
+UUID format. Retain the
+originals for redelivery. Use opaque IDs because hashes can still
+identify predictable values.
+
+With a [policy that allows retries](reference-operations.md#setting-a-request-policy),
+a new attempt changes the `attemptId` while keeping the same operation ID.
+The worker timestamps the attempt before sending and reports it when the
+provider call returns or throws. A dispatch record alone cannot prove
+delivery. Even a committed transition can be absent from the trace if
+the process stops or the callback throws a runtime exception.
+
 ## Retrying a command safely
 
 An operation ID identifies the work. An attempt ID identifies one try.

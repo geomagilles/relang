@@ -194,6 +194,27 @@ public class CompiledProgramTest {
                 "Expected result 20 after resume, got: " + resumeResult.stdout());
     }
 
+    @Test
+    void tracesTimerAcrossCompiledProcessRestarts() throws Exception {
+        var state = tempDir.resolve("trace.json").toString();
+        var paused = runProgram(checkpointBinary, "--trace", "--state-out", state);
+        assertEquals(EX_TEMPFAIL, paused.exitCode(), paused.stderr());
+        assertEquals("State saved to: " + state, paused.stdout().strip());
+        var start = JsonParser.parseString(paused.stderr()).getAsJsonObject();
+        assertEquals("Suspended", start.get("state").getAsString());
+        var timer = start.getAsJsonArray("commands").get(0).getAsJsonObject();
+        assertEquals("RegisterTimer", timer.get("kind").getAsString());
+
+        var resumed = runProgram(checkpointBinary, "--trace", "--state-in", state, "--state-out", state);
+        assertEquals(EX_OK, resumed.exitCode(), resumed.stderr());
+        assertEquals("Result: " + expectedResult, resumed.stdout().strip());
+        var end = JsonParser.parseString(resumed.stderr()).getAsJsonObject();
+        assertEquals("Completed", end.get("state").getAsString());
+        assertEquals("TimerFired", end.get("event").getAsString());
+        assertEquals(start.get("executionId").getAsString(), end.get("executionId").getAsString());
+        assertEquals(timer.get("operationId").getAsString(), end.get("operationId").getAsString());
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"defaults", "list-loop", "ordered-pairs", "numeric-casts", "constructor-defaults",
             "sealed-variants", "typed-match", "product-pattern", "optional-navigation", "list-access", "map-access",

@@ -10,6 +10,7 @@ public final class LaunchOptions {
         String entry = null;
         String arguments = null;
         boolean inspect = false;
+        boolean trace = false;
         Integer inspectPort = null;
         String filePath = null;
         String stateIn = null;
@@ -23,6 +24,7 @@ public final class LaunchOptions {
                 default -> false;
             }) throw new IllegalArgumentException("Unknown option: " + args[i]);
             switch (args[i]) {
+                case "--trace" -> trace = true;
                 case "--inspect" -> inspect = true;
                 case "--inspect.port" -> {
                     if (i + 1 == args.length) throw new IllegalArgumentException("Missing port for --inspect.port");
@@ -54,6 +56,7 @@ public final class LaunchOptions {
             }
         }
         if (!embedded && filePath == null && args.length != 0) throw new IllegalArgumentException("Missing input file");
+        if (trace && stateOut == null) throw new IllegalArgumentException("--trace requires --state-out");
         if (stepRequest != null && (stateIn != null || stateOut != null || stateFormat != null
                 || arguments != null || inspect || inspectPort != null)) {
             throw new IllegalArgumentException("--step cannot be combined with state, arguments or inspector options");
@@ -63,7 +66,7 @@ public final class LaunchOptions {
             throw new IllegalArgumentException("Invalid state format: " + stateFormat);
         }
         return new FileRunner.Config(filePath, inspect, inspectPort == null ? 4711 : inspectPort,
-                stateIn, stateOut, stateFormat, root, entry, arguments, stepRequest);
+                stateIn, stateOut, stateFormat, root, entry, arguments, stepRequest, trace);
     }
 
     public static String value(String[] args, int index) {

@@ -1,6 +1,6 @@
 # Implementation roadmap
 
-**Next** [072 — Trace execution events and commands](versions/072-execution-trace/README.md).
+**Next** [073 — Inspect saved executions without effects](versions/073-state-inspection/README.md). [072](versions/072-execution-trace/verification.md) passed on the JVM.
 [067](versions/067-positional-names/verification.md) and [068](versions/068-compound-assignment/verification.md) passed.
 Verified through [036](versions/036-positional-await/verification.md), including [022](versions/022-equality/verification.md). [061](versions/061-execution-protocol/verification.md), [062](versions/062-transition-engine/verification.md), [063](versions/063-runner-module/verification.md), [066](versions/066-remove-checkpoint-and-helpers/verification.md), [064](versions/064-native-runner/verification.md) and [065](versions/065-python-sdk/verification.md) also passed.
 Use the [current language](LANGUAGE.md) for what runs today and the
@@ -148,7 +148,7 @@ Use 072 and 073 to observe the action scenarios from 037 onward. Keep live obser
 
 | ID | Increment | Source | Requires | Status | Plan | Evidence |
 | --- | --- | --- | --- | --- | --- | --- |
-| 072 | [Trace execution events and commands](versions/072-execution-trace/README.md) | [§9.1](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#91-atomic-boundaries) | 035, 036, 063 | Not started | [Plan](versions/072-execution-trace/plan.md) | [Record](versions/072-execution-trace/verification.md) |
+| 072 | [Trace execution events and commands](versions/072-execution-trace/README.md) | [§9.1](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#91-atomic-boundaries) | 035, 036, 063 | Done | [Plan](versions/072-execution-trace/plan.md) | [Record](versions/072-execution-trace/verification.md) |
 | 073 | [Inspect saved executions without effects](versions/073-state-inspection/README.md) | [§3.5](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#35-execution-lifecycle-and-host-operations) | 072 | Not started | [Plan](versions/073-state-inspection/plan.md) | [Record](versions/073-state-inspection/verification.md) |
 
 ### Actions, signals and child executions

@@ -9,7 +9,7 @@ that accepts nonzero exit codes.
 ```bash
 ./gradlew :relang-runner:installDist
 bin=./relang-runner/build/install/relang-core/bin/relang-core
-"$bin" order.re --state-out run.json
+"$bin" order.re --trace --state-out run.json
 echo "$?"
 ```
 
@@ -23,12 +23,16 @@ Wait at least one second so that the timer is due when the worker restarts.
 
 ```bash
 sleep 1
-"$bin" order.re --state-in run.json --state-out run.json
+"$bin" order.re --trace --state-in run.json --state-out run.json
 echo "$?"
 ```
 
 Expect `Result: 42` and exit code 0. The file now records completion. For a program
 with more timers, repeat the resume command when each timer becomes due.
+
+Compare the [trace records](reference-cli.md#tracing-a-saved-execution) on standard
+error. The timer operation ID from the first process identifies the firing in
+the second. Omit `--trace` on either invocation to skip tracing in that process.
 
 If a program waits on an unresolved operation, the host must deliver the event first.
 Repeatedly restarting a blocked program can leave it waiting indefinitely.
