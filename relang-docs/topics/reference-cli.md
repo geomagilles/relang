@@ -72,8 +72,10 @@ Avoid paths where resolving `..` across a symbolic link changes the
 checkpoint directory.
 An interrupted write can require [worker recovery](reference-recovery.md#reopening-a-jvm-worker).
 A retained start with no committed checkpoint has no root to inspect.
-For incompatible or damaged data, check the runtime build, encoding and
-matching store files. Inspection errors go to standard error and exit with 1.
+If the checkpoint or journal is missing, check the path and the files
+copied with it. For a read error check permissions. An incompatible build
+or storage version requires the matching runtime. For a damaged checkpoint,
+check the selected encoding and the integrity of the store files. Inspection errors go to standard error and exit with 1.
 
 ## Tracing a saved execution
 

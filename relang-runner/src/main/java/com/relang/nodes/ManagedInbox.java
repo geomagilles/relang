@@ -263,6 +263,9 @@ final class ManagedInbox {
         try {
             var inbox = Inbox.parseFrom(bytes);
             require(inbox.getChecksum().equals(digest(inbox)) && Arrays.equals(bytes, inbox.toByteArray()));
+            if (!FORMAT.equals(inbox.getFormat())) {
+                throw SnapshotException.unsupportedVersion(null, "Unsupported journal version");
+            }
             JournalCodec.checkFields(inbox);
             validate(inbox);
             return inbox;

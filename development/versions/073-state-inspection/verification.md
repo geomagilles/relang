@@ -61,3 +61,21 @@ All 275 JVM conformance cases, 13 adapter checks, 57 Python tests,
 TextMate and VS Code client checks passed. Full verification including
 Writerside and packaged hosts, review and native qualification remain
 pending at publication.
+
+## 2026-12-31 UTC — Review of 08c3c7f
+
+[PR 111](https://github.com/geomagilles/relang/pull/111) review found
+three problems. Distinguish missing files from denied reads, classify
+unsupported versions as incompatible and recheck writer exclusion when
+reading an initially lock-free copy, including on validation failure.
+Five regression cases failed before the fixes. Independent rechecks
+also caught malformed mirrors and inaccessible parent directories.
+Four more cases reproduced those errors. All findings cleared locally.
+The snapshot exception carries a version error in memory only.
+
+The initial focused command plus `--tests '*CheckpointJournalTest.unsupportedOrUnrelated*'`
+passed 34 checks with no skips. Repeated the shipping walkthrough
+through resume and completion. The indexed fixes passed
+`./gradlew --no-daemon --continue verifyFast` in 12m (25 executed,
+23 up-to-date). All 731 runner tests passed. Other counts match
+the first fast run. Local audits passed.

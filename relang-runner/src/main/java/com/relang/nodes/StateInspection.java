@@ -20,6 +20,7 @@ public final class StateInspection {
             throw new IOException("Expected a checkpoint file");
         }
         var parent = path.toAbsolutePath().getParent();
+        if (Files.notExists(parent)) throw new IOException("Checkpoint not found");
         boolean sameDirectory;
         try {
             sameDirectory = Files.isDirectory(parent) && Files.isSameFile(parent, parent.normalize());

@@ -151,36 +151,57 @@ public final class CheckpointStore {
 
     /** Read a single committed position without creating a lock, repairing a mirror or consuming input. */
     Inspection inspectSaved() throws IOException {
+        return inspectSaved(() -> {});
+    }
+
+    Inspection inspectSaved(Runnable beforeMirror) throws IOException {
         var lock = file.resolveSibling(file.getFileName() + ".lock");
         if (LOCAL.isHeldByCurrentThread() || !LOCAL.tryLock()) throw new IOException("Local checkpoint store busy");
         try {
+            if (!Files.isExecutable(file.getParent())) throw new InspectionFailure("Cannot read checkpoint store");
             if (Files.notExists(lock, NOFOLLOW_LINKS)) {
                 // A detached copy may omit its lock. Every writer creates it before opening the journal.
-                var result = inspectCommitted();
-                if (!Files.notExists(lock, NOFOLLOW_LINKS)) throw new InspectionFailure("Concurrent checkpoint write");
-                return result;
+                try {
+                    return inspectCommitted(beforeMirror);
+                } finally {
+                    // A concurrent replacement can first surface as a mirror validation failure.
+                    if (Files.exists(lock, NOFOLLOW_LINKS)) throw new InspectionFailure("Concurrent checkpoint write");
+                    if (!Files.notExists(lock, NOFOLLOW_LINKS)) throw new InspectionFailure("Cannot read checkpoint store");
+                }
             }
             require(Files.isRegularFile(lock, NOFOLLOW_LINKS));
             try (var channel = FileChannel.open(lock, READ, NOFOLLOW_LINKS);
                  var held = channel.tryLock(0, Long.MAX_VALUE, true)) {
                 if (held == null) throw new InspectionFailure("Concurrent checkpoint write");
-                return inspectCommitted();
+                return inspectCommitted(beforeMirror);
             }
         } catch (OverlappingFileLockException busy) {
             throw new IOException("Concurrent checkpoint write");
         } catch (InspectionFailure failure) {
             throw failure;
-        } catch (IOException | RuntimeException invalid) {
+        } catch (SnapshotException invalid) {
+            throw new IOException(invalid.isUnsupportedVersion() ? "Incompatible checkpoint build" : "Damaged checkpoint");
+        } catch (InvalidMirror | InvalidProtocolBufferException | RuntimeException invalid) {
             throw new IOException("Damaged checkpoint");
+        } catch (IOException unavailable) {
+            throw new IOException("Cannot read checkpoint store");
         } finally {
             LOCAL.unlock();
         }
     }
 
-    private Inspection inspectCommitted() throws IOException {
+    private Inspection inspectCommitted(Runnable beforeMirror) throws IOException {
+        if (Files.notExists(journal, NOFOLLOW_LINKS)) {
+            throw new InspectionFailure(Files.notExists(file, NOFOLLOW_LINKS)
+                    ? "Checkpoint not found" : "Missing checkpoint journal");
+        }
         require(Files.isRegularFile(journal, NOFOLLOW_LINKS));
         require(Files.notExists(file, NOFOLLOW_LINKS) || Files.isRegularFile(file, NOFOLLOW_LINKS));
-        var current = validateStore(ignored -> {}, true).current();
+        var directory = file.resolveSibling(file.getFileName() + ".blobs");
+        if (Files.isDirectory(directory, NOFOLLOW_LINKS) && !Files.isExecutable(directory)) {
+            throw new InspectionFailure("Cannot read checkpoint store");
+        }
+        var current = validateStore(ignored -> beforeMirror.run(), true).current();
         if (current.saved() == null) throw new InspectionFailure("No committed checkpoint");
         var state = current.saved().state();
         try {
@@ -378,6 +399,12 @@ public final class CheckpointStore {
         });
     }
 
+    private static final class InvalidMirror extends IOException {
+        InvalidMirror(Exception cause) {
+            super("[RL3006] Invalid checkpoint. Restore an intact file in the correct format.", cause);
+        }
+    }
+
     private Loaded readCheckpoint(byte[] bytes) throws IOException {
         try {
             var state = ResumableState.readCheckpointView(bytes, protobuf);
@@ -385,7 +412,7 @@ public final class CheckpointStore {
         } catch (SnapshotException e) {
             throw e;
         } catch (Exception e) {
-            throw new IOException("[RL3006] Invalid checkpoint. Restore an intact file in the correct format.", e);
+            throw new InvalidMirror(e);
         }
     }
 

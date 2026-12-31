@@ -31,6 +31,18 @@ class LauncherProcessTest {
     @TempDir Path temp;
 
     @Test
+    void inspectStateDistinguishesMissingFilesFromCorruption() throws Exception {
+        var path = temp.resolve("private-name");
+        for (boolean checkpoint : List.of(false, true)) {
+            if (checkpoint) Files.writeString(path, "secret");
+            var output = launch(1, Path.of("--inspect-state"), path.toString());
+            assertTrue(output.contains(checkpoint ? "Missing checkpoint journal" : "Checkpoint not found"), output);
+            assertFalse(output.contains("private-name"), output);
+            assertFalse(Files.exists(temp.resolve("private-name.lock")));
+        }
+    }
+
+    @Test
     void inspectStateReadsTimerWithoutSource() throws Exception {
         var checkpoint = temp.resolve("saved.json");
         var store = new CheckpointStore(checkpoint, "json");

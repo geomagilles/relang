@@ -1,5 +1,7 @@
 package com.relang.nodes;
 
+import com.relang.proto.ResumableStateProtos.ResumableStateProto;
+import com.relang.proto.ManagedInboxProtos.Inbox;
 import org.graalvm.polyglot.Source;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -38,6 +40,78 @@ class ReadOnlyStoreTest {
 
     private static CheckpointStore inspector(Path path, String format) {
         return new CheckpointStore(path, format, phase -> fail("Unexpected write " + phase));
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void writerAppearingDuringDetachedReadTakesPrecedenceOverMirrorMismatch(String format) throws Exception {
+        var path = dir.resolve("state");
+        worker(new CheckpointStore(path, format)).run(null);
+        var lock = dir.resolve("state.lock");
+        Files.delete(lock);
+        var error = assertThrows(IOException.class, () -> inspector(path, format).inspectSaved(() -> {
+            assertDoesNotThrow(() -> Files.createFile(lock));
+            assertDoesNotThrow(() -> Files.writeString(path, "replacement"));
+        }));
+        assertEquals("Concurrent checkpoint write", error.getMessage());
+        assertEquals("replacement", Files.readString(path));
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void unsupportedVersionsWithValidChecksumsAreIncompatible(String format) throws Exception {
+        var path = dir.resolve("state");
+        var journal = dir.resolve("state.inbox");
+        worker(new CheckpointStore(path, format)).run(null);
+        var original = Inbox.parseFrom(Files.readAllBytes(journal));
+        var store = inspector(path, format);
+        for (boolean changeSnapshot : java.util.List.of(false, true)) {
+            var next = original.toBuilder().clearChecksum();
+            if (changeSnapshot) {
+                var position = next.getPreviousBuilder().getPositionBuilder();
+                var blobs = dir.resolve("state.blobs");
+                var hex = java.util.HexFormat.of();
+                var host = blobs.resolve(hex.formatHex(position.getCheckpointChecksum().toByteArray()));
+                var graph = ResumableStateProto.parseFrom(Files.readAllBytes(host)).toBuilder();
+                graph.getHeaderBuilder().setSnapshotVersion(ResumableState.SNAPSHOT_VERSION + 1);
+                var digest = SnapshotCodec.checksum(graph.build());
+                Files.write(blobs.resolve(hex.formatHex(digest.toByteArray())), SnapshotCodec.canonical(graph.build()));
+                position.setCheckpointChecksum(digest);
+            } else {
+                next.setFormat("ReLang-managed-inbox/999");
+            }
+            next.setChecksum(SnapshotCodec.checksum(next.build()));
+            Files.write(journal, next.build().toByteArray());
+            var before = contents(dir);
+            assertEquals("Incompatible checkpoint build", assertThrows(IOException.class, store::inspectSaved).getMessage());
+            assertEquals(before, contents(dir));
+        }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void accessDeniedDoesNotImplyCorruption(String format) throws Exception {
+        var path = dir.resolve("state");
+        worker(new CheckpointStore(path, format)).run(null);
+        var store = inspector(path, format);
+        for (var entry : java.util.List.of(dir.resolve("state.inbox"), dir.resolve("state.blobs"), dir)) {
+            var mode = Files.getPosixFilePermissions(entry);
+            try {
+                Files.setPosixFilePermissions(entry, java.util.Set.of());
+                if (!Files.isReadable(entry)) {
+                    assertEquals("Cannot read checkpoint store", assertThrows(IOException.class, store::inspectSaved).getMessage());
+                }
+            } finally {
+                Files.setPosixFilePermissions(entry, mode);
+            }
+        }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void malformedMirrorIsDamagedRatherThanInaccessible(String format) throws Exception {
+        var path = dir.resolve("state");
+        worker(new CheckpointStore(path, format)).run(null);
+        Files.writeString(path, "secret");
+        var store = inspector(path, format);
+        assertEquals("Damaged checkpoint", assertThrows(IOException.class, store::inspectSaved).getMessage());
+        assertEquals("secret", Files.readString(path));
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})

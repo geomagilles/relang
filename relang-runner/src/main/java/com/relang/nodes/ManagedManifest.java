@@ -27,6 +27,7 @@ import static java.nio.file.StandardOpenOption.*;
 
 /** Immutable host records. The only mutable pointer is the checked inbox, under its execution lock. */
 final class ManagedManifest {
+    private static final String FORMAT = "ReLang-host/1";
     private final Path directory;
     private final String codec;
     private final boolean verify;
@@ -111,6 +112,9 @@ final class ManagedManifest {
         var data = read(HexFormat.of().formatHex(inbox.getManifestSha256().toByteArray()), inbox.getManifestSize());
         var record = JsonParser.parseString(new String(data, UTF_8)).getAsJsonObject();
         require(Arrays.equals(data, record.toString().getBytes(UTF_8)) && record.get("codec").getAsString().equals(codec));
+        if (!FORMAT.equals(record.get("format").getAsString())) {
+            throw SnapshotException.unsupportedVersion(null, "Unsupported manifest version");
+        }
         return record;
     }
 
@@ -312,7 +316,7 @@ final class ManagedManifest {
             require(ByteString.fromHex(digest).equals(previous.getPosition().getCheckpointChecksum()));
         }
         var result = new JsonObject();
-        result.addProperty("format", "ReLang-host/1");
+        result.addProperty("format", FORMAT);
         result.addProperty("executionId", inbox.getExecutionId());
         result.addProperty("codeVersion", inbox.getBuild());
         result.addProperty("generation", Long.toString(generation));
