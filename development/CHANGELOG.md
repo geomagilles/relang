@@ -6,7 +6,7 @@
 
 [072](versions/072-execution-trace/verification.md) adds `--trace` with `--state-out` on the JVM. Follow ordered
 commands, dispatch attempts, duplicate deliveries and suspension reasons
-on standard error. Native verification is scheduled with 073.
+on standard error. [Native trace checks](versions/073-state-inspection/verification.md#combined-native-qualification) passed with 073.
 
 ### 2026-12-31 — Native checks through 036
 
