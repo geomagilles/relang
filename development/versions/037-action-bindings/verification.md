@@ -80,3 +80,23 @@ family evidence. Independent rechecks cleared the decision and tests.
 
 On the same indexed environment `verifyFast` passed again in 12m 34s
 (13 executed, 35 up-to-date), including all 275 JVM conformance cases.
+
+## 2026-12-31 UTC — Reviewed full verification
+
+[PR 114](https://github.com/geomagilles/relang/pull/114) cleared review
+on `cafa0b5c6f7fb60814f0c83efac6f3661b453646` with no outstanding questions.
+The same indexed inputs as the review fast run passed
+`./gradlew --no-daemon --continue verifyAll` in 4m 56s (44 executed,
+51 up-to-date). No failures or skips in 2,398 core, 792 runner, 19
+compiler, 343 documentation, 63 LSP and 40 packaged IntelliJ tests.
+All 275 JVM conformance, 13 adapter and 59 Python checks passed.
+Verified the installed VSIX signature reload, packaged IntelliJ ZIP,
+TextMate payment tokens, client checks and real Docker Writerside build
+with 181 inspections and zero warnings or errors.
+
+Gradle skipped optional Kotlin configuration and searchable options.
+TextMate uses dedicated checks. The generic native test task has no
+sources. Native behavior stays UNVERIFIED per the [044 hold](#native-qualification).
+The records-only update does not change suite inputs. Release checks
+apply before publication. RFC 020 remains outside canonical contracts.
+S6-FAMILY stays partial pending other bindings.
