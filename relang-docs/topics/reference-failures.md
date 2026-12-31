@@ -119,6 +119,8 @@ discards the result of `await stock` and then reads the failure from the handle.
 The outermost value determines how an execution closes. The `Root` comments
 show the worker lifecycle and a summary of the saved result after reopening.
 Generated IDs and timestamps vary by execution.
+Use [checkpoint inspection](reference-cli.md#inspecting-a-checkpoint) to
+check the root state and failure identity without displaying the result.
 
 | Final value | Lifecycle | What the caller receives |
 | --- | --- | --- |

@@ -97,6 +97,41 @@ public class NativeInterpreterTest {
     }
 
     @Test
+    void inspectsDueTimerWithoutFiringIt(@TempDir Path temp) throws Exception {
+        var program = samplesDir.resolve("checkpoint.re");
+        for (var format : List.of("json", "protobuf")) {
+            var state = temp.resolve("state." + format);
+            var paused = runRelang(program, "--trace", "--state-format", format, "--state-out", state.toString());
+            assertEquals(EX_TEMPFAIL, paused.exitCode(), paused.stderr());
+            var trace = JsonParser.parseString(paused.stderr()).getAsJsonObject();
+            var operation = trace.getAsJsonArray("commands").get(0).getAsJsonObject().get("operationId");
+            var before = Files.readAllBytes(state);
+            var inbox = Path.of(state + ".inbox");
+            var journal = Files.readAllBytes(inbox);
+            var read = runRelang("--inspect-state", state.toString(), "--state-format", format);
+            assertEquals(EX_OK, read.exitCode(), read.stderr());
+            var summary = JsonParser.parseString(read.stdout()).getAsJsonObject();
+            assertEquals("Suspended", summary.get("state").getAsString());
+            assertEquals(trace.get("executionId"), summary.get("executionId"));
+            assertEquals(trace.get("revision"), summary.get("revision"));
+            assertEquals(operation, summary.getAsJsonArray("waitIds").get(0));
+            assertEquals(operation, summary.getAsJsonArray("outstanding").get(0).getAsJsonObject().get("operationId"));
+            assertArrayEquals(before, Files.readAllBytes(state));
+            assertArrayEquals(journal, Files.readAllBytes(inbox));
+            var resumed = runRelang(program, "--state-format", format, "--state-in", state.toString(),
+                    "--state-out", state.toString());
+            assertEquals(EX_OK, resumed.exitCode(), resumed.stderr());
+            assertEquals("Result: 20", resumed.stdout().strip());
+            var done = runRelang("--inspect-state", state.toString(), "--state-format", format);
+            assertEquals(EX_OK, done.exitCode(), done.stderr());
+            var terminal = JsonParser.parseString(done.stdout()).getAsJsonObject();
+            assertEquals("Completed", terminal.get("state").getAsString());
+            assertTrue(terminal.getAsJsonArray("outstanding").isEmpty());
+            assertEquals(operation, terminal.getAsJsonArray("history").get(0).getAsJsonObject().get("operationId"));
+        }
+    }
+
+    @Test
     void testSimpleProgram() throws Exception {
         var result = runRelang(samplesDir.resolve("hello.re"));
 

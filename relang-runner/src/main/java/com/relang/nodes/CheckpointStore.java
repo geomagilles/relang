@@ -13,6 +13,7 @@ import com.relang.proto.ResumableStateProtos.LocalValue;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.channels.OverlappingFileLockException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -22,9 +23,11 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 
 import static com.relang.nodes.ManagedInbox.*;
+import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
 import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
 import static java.nio.file.StandardOpenOption.*;
@@ -122,24 +125,83 @@ public final class CheckpointStore {
         return locked(ignored -> {}, transaction);
     }
 
+    // Serialize local lock channels. Closing a second channel can release an existing
+    // process lock on some systems, even if its own lock attempt failed.
+    private static final ReentrantLock LOCAL = new ReentrantLock();
+
     private <T> T locked(Guard guard, Transaction<T> transaction) throws IOException {
         var lock = file.resolveSibling(file.getFileName() + ".lock");
-        // The JVM rejects overlapping local file locks instead of waiting.
-        synchronized (CheckpointStore.class) {
-            try (var channel = FileChannel.open(lock, CREATE, WRITE); var ignored = channel.lock()) {
-                return transaction.run(recover(guard));
-            }
+        LOCAL.lock();
+        try (var channel = FileChannel.open(lock, CREATE, WRITE); var ignored = channel.lock()) {
+            var recovery = validateStore(guard, false);
+            var current = recovery.current();
+            if (recovery.mirror() != null) write(file, recovery.mirror(), "mirror");
+            if (recovery.finalizeInbox()) write(journal, ManagedInbox.encode(current.inbox()), "finalize");
+            return transaction.run(current);
+        } finally {
+            LOCAL.unlock();
         }
     }
 
-    private Current recover(Guard guard) throws IOException {
+    record Inspection(Loaded loaded, JsonArray blockers, java.util.Set<String> verified) implements Observation {}
+
+    private static final class InspectionFailure extends IOException {
+        InspectionFailure(String message) { super(message); }
+    }
+
+    /** Read a single committed position without creating a lock, repairing a mirror or consuming input. */
+    Inspection inspectSaved() throws IOException {
+        var lock = file.resolveSibling(file.getFileName() + ".lock");
+        if (LOCAL.isHeldByCurrentThread() || !LOCAL.tryLock()) throw new IOException("Local checkpoint store busy");
+        try {
+            if (Files.notExists(lock, NOFOLLOW_LINKS)) {
+                // A detached copy may omit its lock. Every writer creates it before opening the journal.
+                var result = inspectCommitted();
+                if (!Files.notExists(lock, NOFOLLOW_LINKS)) throw new InspectionFailure("Concurrent checkpoint write");
+                return result;
+            }
+            require(Files.isRegularFile(lock, NOFOLLOW_LINKS));
+            try (var channel = FileChannel.open(lock, READ, NOFOLLOW_LINKS);
+                 var held = channel.tryLock(0, Long.MAX_VALUE, true)) {
+                if (held == null) throw new InspectionFailure("Concurrent checkpoint write");
+                return inspectCommitted();
+            }
+        } catch (OverlappingFileLockException busy) {
+            throw new IOException("Concurrent checkpoint write");
+        } catch (InspectionFailure failure) {
+            throw failure;
+        } catch (IOException | RuntimeException invalid) {
+            throw new IOException("Damaged checkpoint");
+        } finally {
+            LOCAL.unlock();
+        }
+    }
+
+    private Inspection inspectCommitted() throws IOException {
+        require(Files.isRegularFile(journal, NOFOLLOW_LINKS));
+        require(Files.notExists(file, NOFOLLOW_LINKS) || Files.isRegularFile(file, NOFOLLOW_LINKS));
+        var current = validateStore(ignored -> {}, true).current();
+        if (current.saved() == null) throw new InspectionFailure("No committed checkpoint");
+        var state = current.saved().state();
+        try {
+            state.verifyModule(state.getSourceHash(), state.header().getBindingVersion());
+        } catch (SnapshotException incompatible) {
+            throw new InspectionFailure("Incompatible checkpoint build");
+        }
+        return new Inspection(current.saved(), current.blockers(), verifiedReceipts(current.inbox().getPrevious()));
+    }
+
+    private record Recovery(Current current, byte[] mirror, boolean finalizeInbox) {}
+
+    private Recovery validateStore(Guard guard, boolean inspecting) throws IOException {
         if (Files.notExists(journal)) {
             require(Files.notExists(file));
             var empty = new Current(null, null, null, null);
             guard.accept(empty);
-            return empty;
+            return new Recovery(empty, null, false);
         }
-        var inbox = ManagedInbox.decode(Files.readAllBytes(journal));
+        var pointer = Files.readAllBytes(journal);
+        var inbox = ManagedInbox.decode(pointer);
         var blobs = new ManagedManifest(file, protobuf, true);
         JsonObject manifest;
         byte[] checkpoint;
@@ -147,12 +209,14 @@ public final class CheckpointStore {
         Loaded saved;
         Inbox committed;
         boolean advanced;
+        IntegerProfile storedProfile;
         try {
             manifest = blobs.load(inbox);
-            if (!SnapshotCodec.profile(manifest.getAsJsonObject("profile")).equals(profile)) {
+            storedProfile = SnapshotCodec.profile(manifest.getAsJsonObject("profile"));
+            if (!inspecting && !storedProfile.equals(profile)) {
                 throw new SnapshotException(null, "Incompatible integer profile");
             }
-            snapshot = blobs.snapshot(manifest, profile);
+            snapshot = blobs.snapshot(manifest, storedProfile);
             var revision = manifest.get("revision").getAsLong();
             advanced = inbox.hasPrepared() && inbox.getPrepared().getTarget().getRevision() == revision;
             var selected = advanced ? inbox.getPrepared().getTarget() : inbox.getPrevious().getPosition();
@@ -161,19 +225,19 @@ public final class CheckpointStore {
             saved = state == null ? null : new Loaded(revision(state), state);
             checkpoint = state == null ? null : chargedImage(state, snapshot);
             var actual = saved == null ? null : position(saved.revision());
-            var resources = ManagedManifest.resources(manifest, profile);
+            var resources = ManagedManifest.resources(manifest, storedProfile);
             var ledger = advanced ? settled(inbox, inbox.getPrepared(), saved.state(), resources) : inbox.getPrevious();
             require(Objects.equals(ledger.hasPosition() ? ledger.getPosition() : null, actual));
             if (saved != null) {
                 checkBuild(inbox, saved.state().header().getCodeVersion());
                 require(inbox.getExecutionId().equals(saved.revision().executionId()));
-                require(profile.equals(saved.state().header().getIntegerProfile()));
+                require(storedProfile.equals(saved.state().header().getIntegerProfile()));
                 verifyCommands(ledger, saved.state());
             }
             committed = inbox.toBuilder().clearPrepared().setPrevious(ledger).build();
             long generation = manifest.get("generation").getAsLong();
             require(generation > 0);
-            var projected = blobs.project(committed, saved == null ? null : saved.state(), checkpoint, profile,
+            var projected = blobs.project(committed, saved == null ? null : saved.state(), checkpoint, storedProfile,
                     generation, resources, manifest.getAsJsonArray("archived"),
                     snapshot, manifest);
             require(projected.toString().equals(manifest.toString()));
@@ -186,7 +250,7 @@ public final class CheckpointStore {
         // decides whether a prepared change committed, including a missing first root.
         guard.accept(new Current(saved, inbox, manifest, snapshot));
         if (Files.exists(file) && (saved == null || !saved.state().closed())) {
-            require(Files.size(file) <= profile.getSnapshotBytes());
+            require(Files.size(file) <= storedProfile.getSnapshotBytes());
         }
         byte[] mirror = Files.notExists(file) ? null : Files.readAllBytes(file);
         if (!java.util.Arrays.equals(checkpoint, mirror)) {
@@ -194,10 +258,13 @@ public final class CheckpointStore {
             if (prior != null) checkBuild(inbox, prior.state().header().getCodeVersion());
             require(advanced && (prior == null ? !inbox.getPrevious().hasPosition()
                     : java.util.Arrays.equals(mirror, chargedImage(blobs.host(inbox.getPrevious().getPosition()), mirror))));
-            write(file, checkpoint, "mirror");
+        } else {
+            checkpoint = null;
         }
-        if (inbox.hasPrepared()) write(journal, ManagedInbox.encode(committed), "finalize");
-        return new Current(saved, committed, manifest, snapshot);
+        if (inspecting && !java.util.Arrays.equals(pointer, Files.readAllBytes(journal))) {
+            throw new InspectionFailure("Concurrent checkpoint write");
+        }
+        return new Recovery(new Current(saved, committed, manifest, snapshot), checkpoint, inbox.hasPrepared());
     }
 
     private static Ledger settled(Inbox inbox, Prepared change, ResumableState state, JsonArray resources) {

@@ -149,7 +149,7 @@ Use 072 and 073 to observe the action scenarios from 037 onward. Keep live obser
 | ID | Increment | Source | Requires | Status | Plan | Evidence |
 | --- | --- | --- | --- | --- | --- | --- |
 | 072 | [Trace execution events and commands](versions/072-execution-trace/README.md) | [§9.1](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#91-atomic-boundaries) | 035, 036, 063 | Done | [Plan](versions/072-execution-trace/plan.md) | [Record](versions/072-execution-trace/verification.md) |
-| 073 | [Inspect saved executions without effects](versions/073-state-inspection/README.md) | [§3.5](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#35-execution-lifecycle-and-host-operations) | 072 | Not started | [Plan](versions/073-state-inspection/plan.md) | [Record](versions/073-state-inspection/verification.md) |
+| 073 | [Inspect saved executions without effects](versions/073-state-inspection/README.md) | [§3.5](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#35-execution-lifecycle-and-host-operations) | 072 | In progress | [Plan](versions/073-state-inspection/plan.md) | [Record](versions/073-state-inspection/verification.md) |
 
 ### Actions, signals and child executions
 

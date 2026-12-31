@@ -17,6 +17,17 @@ Look for `State saved to: run.json` and exit code 75. Keep `run.json`,
 `run.json.inbox` and the directory `run.json.blobs` together. The second file records events and commands. Leave the sibling `run.json.lock` file in place so processes lock the same file. Resume with
 the same runtime build, source and host bindings. A plain Gradle `run` task treats 75 as a build failure.
 
+## Check the saved timer
+
+```bash
+"$bin" --inspect-state run.json
+```
+
+The [summary](reference-cli.md#inspecting-a-checkpoint) shows `Suspended`
+with a `Wait` blocker. Match the timer's `operationId` in `outstanding`
+to the command in the start trace. Even when the timer is due, repeating
+this command leaves the same revision in place.
+
 ## Continue in another process
 
 Wait at least one second so that the timer is due when the worker restarts.
@@ -27,7 +38,8 @@ sleep 1
 echo "$?"
 ```
 
-Expect `Result: 42` and exit code 0. The file now records completion. For a program
+Expect `Result: 42` and exit code 0. Inspect again to see `Completed`
+and the timer in `history`. For a program
 with more timers, repeat the resume command when each timer becomes due.
 
 Compare the [trace records](reference-cli.md#tracing-a-saved-execution) on standard
@@ -40,5 +52,5 @@ Repeatedly restarting a blocked program can leave it waiting indefinitely.
 ## Change the encoding
 
 For a new execution, use a fresh path such as `run.pb` and add `--state-format protobuf`
-to both commands. Renaming a file does not convert it. See [state formats](reference-state-format.md)
+when starting, inspecting and resuming. Renaming a file does not convert it. See [state formats](reference-state-format.md)
 for compatibility checks.

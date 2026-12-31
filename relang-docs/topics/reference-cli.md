@@ -1,7 +1,7 @@
 # File launcher reference
 
 The JVM distribution provides `relang-core`. The native interpreter is named `relang`.
-With no source file the JVM launcher starts an interactive session.
+With no arguments the JVM launcher starts an interactive session.
 
 ```text
 relang [options] [file.re | file.relang]
@@ -19,12 +19,61 @@ relang [options] [file.re | file.relang]
 | `--state-out PATH` | Save the checkpoint and its journal on suspension or completion. Use a new path when starting. To update an existing execution, supply the same path for both options. |
 | `--state-format FORMAT` | Select `json` (default) or `protobuf` for the checkpoint. The journal always uses Protobuf. |
 | `--trace` | Write one JSON object per worker observation to standard error. Requires `--state-out`. |
+| `--inspect-state PATH` | Read a committed managed checkpoint and print a JSON summary. Only `--state-format` can accompany this option. |
 | `--inspect` | Enable the Chrome DevTools inspector. |
 | `--inspect.port N` | Choose the inspector port. The default is 4711. Use 0 for an available port. |
 | `-h`, `--help` | Print usage. |
 
 Keep the [checkpoint and journal](reference-state-format.md) together. Resume with the
 same build, source and host bindings. Using `--state-in` alone does not save execution progress.
+
+## Inspecting a checkpoint
+
+Use the JVM launcher to see why an execution is waiting without waking it.
+Native inspection is pending verification. Compiled standalone programs
+do not accept this option.
+
+Run the first command for the [shipping example](howto-suspend-resume.md#check-the-saved-timer).
+Use the second for a checkpoint saved as Protobuf.
+
+```bash
+relang-core --inspect-state run.json
+relang-core --inspect-state run.pb --state-format protobuf
+```
+
+Supply the checkpoint path without a source file. The default encoding is
+`json`. Keep the [journal and blob directory](reference-state-format.md#managed-worker-journal)
+beside the checkpoint. A read-only copy works. Inspection never evaluates
+the program, fires a timer, consumes input, contacts a provider or repairs
+the journal. Use `--inspect` for source debugging instead.
+
+On success the command prints one JSON object to standard output and exits
+with 0, even for a suspended or failed execution.
+
+| Field | What to check |
+| --- | --- |
+| `executionId`, `build`, `revision` | Identify the execution, verified runtime build and checkpoint revision. The launcher checks compatibility using the stored source digest and bindings. The summary omits the private checkpoint fingerprint, which can depend on entry arguments. It cannot verify a local source file you plan to use for recovery. |
+| `state` | `Running` or `Suspended` for an open execution. Terminal states are `Completed`, `Failed`, `Canceled` and `Panicked`. |
+| `blockers`, `waitIds` | Read every reason. A `Wait` can coexist with `OutcomeUnknown`. A host restriction can block progress even when there is no awaited handle. |
+| `outstanding`, `history` | Pending work and past operations. Match each `operationId` to the [live trace](reference-cli.md#tracing-a-saved-execution). Check `kind`, `status`, `cancellationRequested` and the `attemptId` and `outcome` of each entry in `attempts`. |
+| `failure` | Only for a [top-level failure](reference-failures.md#root-outcomes). Shows `category` and `id`. A list containing a failure still gives `Completed`. |
+
+The summary omits values, provider payloads, messages and nested causes.
+As in the trace, execution IDs outside the lowercase UUID format appear
+as SHA-256 hashes. Failure IDs are visible. Use opaque IDs without private data.
+Check outstanding work even after the execution closes. `OutcomeUnknown`
+means a send may have reached the provider. Obtain [delivery evidence](reference-recovery.md#retrying-a-command-safely)
+before retrying.
+
+A writer can advance the execution immediately after inspection. If the
+launcher reports a concurrent write, retry against a stable store.
+Within a JVM, another store operation can also keep the local lock busy.
+Avoid paths where resolving `..` across a symbolic link changes the
+checkpoint directory.
+An interrupted write can require [worker recovery](reference-recovery.md#reopening-a-jvm-worker).
+A retained start with no committed checkpoint has no root to inspect.
+For incompatible or damaged data, check the runtime build, encoding and
+matching store files. Inspection errors go to standard error and exit with 1.
 
 ## Tracing a saved execution
 

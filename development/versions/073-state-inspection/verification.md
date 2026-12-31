@@ -1,3 +1,51 @@
 # 073 — Verification
 
-Not run. This is a plan. Record evidence against the [acceptance cases](README.md#acceptance) when implemented.
+## 2026-12-31 UTC — JVM and independent review
+
+Local macOS arm64, JDK 21 toolchain, Node 24, Python 3.13. Based on
+`9305358fd2d9d8a4c96ffc670fbefbf037619864` after the confirmed merge of
+[072](../072-execution-trace/verification.md). No specification drift.
+No new persisted fields, runtime tags, compatibility rules, source syntax,
+guest evaluation or language diagnostics. The managed journal owns the
+commit pointer. Step programs and standalone entry points have no
+inspection command. Existing step, language and editor checks apply
+as regressions.
+
+The new launcher tests initially rejected the unknown option. Corrected
+the process helper to keep the checkpoint next to its option. The command
+`./gradlew :relang-runner:test --tests '*LauncherProcessTest.inspectState*' --tests '*LauncherProcessTest.helpDescribes*' --tests '*StateInspectionTest' --tests '*ReadOnlyStoreTest'`
+passed 3 launcher, 8 process and path, and 12 storage cases without skips.
+
+- Both codecs covered Running, Suspended, Completed, Failed, Canceled
+  and Panicked. A fresh process inspected a named start without issuing
+  its request. Two inspections of uncertain delivery with Wait and
+  InvalidPolicy preserved file contents and one provider call. The IDs
+  matched 072. A top-level OrFailed showed only category and ID. A list
+  with the same failure stayed Completed. Payload, message and cause
+  sentinels were absent from both streams.
+- Read-only copies with and without a lock, interrupted prepares, committed
+  pointers before mirror replacement, foreign builds, damaged journals,
+  local contention and a writer in a separate process were exercised.
+  A write hook failed the test on unexpected storage writes. Inspection
+  reads the saved profile and leaves the worker's repair path untouched.
+- Independent review covered all five delivery perspectives. Fixed
+  ambiguous normalization through symbolic links, rejected dot leaves,
+  separated JVM-wide contention from writer conflicts and clarified CLI
+  help and visible IDs. The public build identifier is the verified runtime
+  identity. The private checkpoint fingerprint can depend on arguments.
+  Two named launches with different arguments report the same build.
+  Rechecks cleared the findings.
+- Verified links and the [timer walkthrough](../../../relang-docs/topics/howto-suspend-resume.md#check-the-saved-timer).
+  Two JVM inspections after the timer was due showed the same operation
+  and revision 1. Explicit resume returned 42. Inspection then reported
+  Completed at revision 2 with the timer in history. See the [CLI](../../../relang-docs/topics/reference-cli.md#inspecting-a-checkpoint),
+  [journal](../../../relang-docs/topics/reference-state-format.md#managed-worker-journal)
+  and [root outcomes](../../../relang-docs/topics/reference-failures.md#root-outcomes).
+  No new Language Guide construct.
+
+## Native scope
+
+UNVERIFIED at publication. After review and standard verification, run
+`./gradlew --continue verifyNative` for both
+[072 cases](../072-execution-trace/verification.md#pending-native-qualification)
+and `NativeInterpreterTest.inspectsDueTimerWithoutFiringIt` in 073.

@@ -4,6 +4,11 @@ import com.relang.launcher.ExitCodes;
 import com.relang.launcher.FileRunner;
 import com.relang.launcher.LaunchOptions;
 import com.relang.launcher.Repl;
+import com.relang.nodes.StateInspection;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.Arrays;
 
 /**
  * Main entry point for the ReLang interpreter.
@@ -25,6 +30,10 @@ public class ReLangLauncher {
 
     public static void main(String[] args) {
         try {
+            if (Arrays.asList(args).contains("--inspect-state")) {
+                System.exit(inspect(LaunchOptions.inspection(args)));
+                return;
+            }
             var config = LaunchOptions.parse(args, false);
             if (config == null) {
                 printHelp();
@@ -41,11 +50,26 @@ public class ReLangLauncher {
         }
     }
 
+    private static int inspect(LaunchOptions.Inspection options) {
+        try {
+            var summary = StateInspection.read(Path.of(options.path()), options.format());
+            System.out.println(summary);
+            return System.out.checkError() ? ExitCodes.ERROR : ExitCodes.OK;
+        } catch (IOException e) {
+            // The read-only store translates validation failures into fixed diagnostics.
+            System.err.println("Error: " + e.getMessage());
+        } catch (RuntimeException e) {
+            System.err.println("Error: Damaged checkpoint");
+        }
+        return ExitCodes.ERROR;
+    }
+
     private static void printHelp() {
         System.out.println("""
                 ReLang - A resumable programming language
 
                 Usage: relang [options] [file.re | file.relang]
+                       relang --inspect-state <file> [--state-format json|protobuf]
 
                 Options:
                   --root <dir>          Module root (default: source directory)
@@ -56,12 +80,13 @@ public class ReLangLauncher {
                   --state-out <file>    Save state when execution suspends
                   --state-format <fmt>  State format: json (default) | protobuf
                   --trace               Trace managed transitions to stderr (requires --state-out)
+                  --inspect-state <file>  Print a read-only JSON summary of a managed checkpoint
                   --inspect             Enable Chrome DevTools debugger
                   --inspect.port <p>    Inspector port (default 4711, use 0 for a free port)
                   --help, -h            Show this help
 
                 Exit codes:
-                  0   Program completed or --step returned a response (including a wait)
+                  0   Program completed, inspection succeeded or --step returned a response (including a wait)
                   1   Runtime or parse error
                   75  Execution suspended outside --step mode (use --state-out to save)
 

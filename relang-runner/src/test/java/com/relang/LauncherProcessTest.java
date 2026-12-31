@@ -31,6 +31,32 @@ class LauncherProcessTest {
     @TempDir Path temp;
 
     @Test
+    void inspectStateReadsTimerWithoutSource() throws Exception {
+        var checkpoint = temp.resolve("saved.json");
+        var store = new CheckpointStore(checkpoint, "json");
+        var worker = new DurableWorker(store, Source.create("relang", "await timer(0ms); 42"));
+        var saved = worker.run(null);
+        var output = launch(0, Path.of("--inspect-state"), checkpoint.toString());
+        var summary = com.google.gson.JsonParser.parseString(output.lines().filter(line -> line.startsWith("{"))
+                .findFirst().orElseThrow()).getAsJsonObject();
+        assertEquals("Suspended", summary.get("state").getAsString());
+        assertEquals(saved.revision().version(), summary.get("revision").getAsLong());
+        assertEquals(saved.state().getAwaitedHandleId(), summary.getAsJsonArray("waitIds").get(0).getAsString());
+    }
+
+    @Test
+    void inspectStateRejectsExecutionOptionsBeforeOpeningFiles() throws Exception {
+        var state = temp.resolve("missing");
+        for (var option : List.of("--inspect", "--trace", "--state-out", "--step", "program.re", "--inspect-state")) {
+            var output = launch(1, Path.of("--inspect-state"), state.toString(), option, "other");
+            assertTrue(output.contains("Usage: relang --inspect-state"), output);
+        }
+        assertFalse(Files.exists(state.resolveSibling("missing.lock")));
+        assertThrows(IllegalArgumentException.class, () -> LaunchOptions.parse(
+                new String[]{"--inspect-state", state.toString()}, true));
+    }
+
+    @Test
     void traceRequiresManagedOutput() {
         for (var args : List.of(List.of("--trace"), List.of("--trace", "--state-in", "run.pb"),
                 List.of("--trace", "--step", "request.pb"))) {
@@ -74,6 +100,8 @@ class LauncherProcessTest {
         var help = launch(0, Path.of("--help"));
         assertTrue(help.lines().anyMatch(line -> line.contains("--state-out <file>")
                 && line.contains("Save state when execution suspends")), help);
+        assertTrue(help.contains("--inspect-state <file>"), help);
+        assertTrue(help.contains("inspection succeeded"), help);
         assertFalse(help.contains("Suspended at checkpoint"), help);
     }
 
@@ -287,7 +315,9 @@ class LauncherProcessTest {
         }
         command.addAll(List.of("-cp", System.getProperty("relang.test.classpath"),
                 ReLangLauncher.class.getName(), file.toString()));
-        if (!arguments.contains("--step")) command.addAll(List.of("--state-format", "protobuf"));
+        if (!arguments.contains("--step") && !file.toString().equals("--inspect-state")) {
+            command.addAll(List.of("--state-format", "protobuf"));
+        }
         command.addAll(arguments);
         var log = temp.resolve("launcher.log");
         var process = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile()).start();

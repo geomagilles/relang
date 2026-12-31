@@ -70,7 +70,15 @@ The journal format is `ReLang-managed-inbox/2`. It keeps the original event and
 its emission time, committed command identities and delivery acknowledgments.
 A restart can then use the original event time even when the host clock has advanced.
 
-Pass the checkpoint path to `--state-in`. The worker checks the journal against
+To [read the committed summary](reference-cli.md#inspecting-a-checkpoint)
+without changing the store, pass the checkpoint path to `--inspect-state`.
+After an interruption the journal may still describe a prepared update.
+If the manifest points to the previous revision, inspection reports
+that revision. If it already points to the committed target, inspection
+can report the new revision even when the checkpoint file still holds
+the previous one. Inspection leaves both files untouched.
+
+For recovery, pass it to `--state-in`. The worker checks the journal against
 the checkpoint revision and checksum. Keep the entire store together with the matching
 source, runtime build and host bindings. Back up all three paths while the worker is stopped.
 Protect all three paths as application data because they can contain provider inputs
