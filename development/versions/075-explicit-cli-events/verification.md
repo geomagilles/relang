@@ -80,3 +80,45 @@ On the same isolated setup with the revised inputs, `verifyFast` passed
 in 12m 19s (18 executed, 30 up-to-date). Reports show 770 runner,
 2,384 core, 341 docs, 63 LSP, 275 JVM conformance, 13 adapter and 57
 Python cases with no failures or skips. Full and native checks remain pending.
+
+## 2026-12-31 UTC — Reviewed candidate
+
+[Review](https://github.com/geomagilles/relang/pull/113#pullrequestreview-6576582241)
+confirmed both fixes and no outstanding findings on
+`f93c2cddd956f973d6d8d55807017a1359e622c5` against `993ac0121b8cd71d542cdb315880bebb5650552a`.
+The fast verification above and both suites below used identical indexed
+implementation, examples, fixtures and build files in the isolated copy.
+The final record update affects only development Markdown.
+
+`./gradlew --no-daemon --continue verifyAll` passed in 5m 15s on macOS
+arm64 (59 executed, 36 up-to-date). All 770 runner, 2,384 core, 341 docs,
+63 LSP, 19 compiler and 39 IntelliJ cases passed with no skips. Docker
+Writerside passed 181/181 with zero warnings and errors. The installed
+VSIX host, IntelliJ plugin ZIP and host tests, TextMate, VS Code client,
+275 JVM conformance cases, 13 adapter checks and 57 Python tests passed.
+Gradle skipped optional Kotlin configuration and searchable options tasks.
+Native and TextMate generic test tasks have no sources. Dedicated tasks
+checked both. Existing Gradle deprecation warnings remain.
+
+### Native qualification
+
+On the same reviewed revision, after standard checks, used GraalVM CE
+25.6.5.1+2.1, native-image 25.0.5.1 and the JDK 21 toolchain.
+`./gradlew --no-daemon --continue verifyNative` passed in 35m 58s
+(28 executed, 31 up-to-date). The native interpreter passed 275 shared
+cases and 24 interpreter tests, including JVM trace comparison, due timer
+inspection and recovery. All 36 standalone and 23 native bytecode tests
+passed without skips. The compiled timer test refused preview and update
+without an event, preserved the snapshot and inbox, then completed with
+explicit TimerFired. Native CLI coverage is a subset of JVM scenarios.
+
+Both compiler launchers, external step runner, managed C clients (two
+queued traces, recovery and ABI checks) and 117 installed Python SDK
+tests passed. Truffle emitted native access and deprecation warnings.
+Artifacts relative to the build root include
+`relang-native/build/native/nativeCompile/relang`,
+`relang-compiler/build/native/nativeCompile/relangc`,
+`relang-native/build/native/stepLibrary/librelang.dylib` and
+`relang-python/build/dist/relang-0.1.0.dev0-py3-none-macosx_26_0_arm64.whl`.
+Release publication is outside this increment. Run `verifyRelease` on
+the release revision before publishing.

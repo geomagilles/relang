@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### 2026-12-31 — Supply each managed CLI event explicitly
+
+[075](versions/075-explicit-cli-events/verification.md) requires `--input` for Start and
+`--event` for each continuation. Both accept a JSON file or an inline
+object. A saved execution stays idle until the host delivers an event,
+even after a timer deadline. Use `--inspect-state` to find the pending
+operation and send `TimerFired` with its observed firing time.
+
 ### 2026-12-31 — Inspect a saved execution
 
 [073](versions/073-state-inspection/verification.md) adds `--inspect-state`
