@@ -107,3 +107,14 @@ Reproduced both, propagated component information and restricted
 contextual inference to proven empty lists. Independent recheck cleared
 the changes. The focused core suite passed. The integrated
 `./gradlew --no-daemon --continue verifyFast` passed in 10m 16s.
+
+At c51b604 the previous examples passed, but a reset before append or
+iteration could still suppress RL2001. A concrete sibling also interfered
+with inferred product returns. Reproduced both. Distinguish potential
+writes on an earlier iteration from actual fills and ignore concrete
+components when inferring empty positions. Tests cover branches, aliases,
+resets and inferred returns. Independent review identified an additional
+pair of lists where only one component was filled. The new case now
+fails at the untyped receiver. Recheck found no remaining issue.
+`./gradlew --no-daemon --continue :relang-core:test verifyFast` passed
+in 10m 45s with 2,291 core tests and the same remaining suites.

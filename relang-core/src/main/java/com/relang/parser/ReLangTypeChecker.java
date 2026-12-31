@@ -1429,7 +1429,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     // from its destination. Check correlated product positions independently.
     private boolean fitsEmptyRows(ReLangType actual, ReLangType target, EmptyParts origins) {
         if (fitsSlot(actual, target)) return true;
-        if (origins == EmptyParts.Leaf.DYNAMIC || !hasUnknownValue(actual)) return false;
+        if (origins == EmptyParts.Leaf.DYNAMIC || origins == EmptyParts.Leaf.REPEATED || !hasUnknownValue(actual)) return false;
         if (actual instanceof ReLangType.UnionType || actual instanceof ReLangType.OptionalType) {
             return choices(actual).stream().allMatch(row -> fitsEmptyRows(row, target, origins));
         }
@@ -1451,7 +1451,9 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
     /** Empty-list provenance for mixed products. Lists carry the provenance of their elements. */
     private sealed interface EmptyParts {
-        enum Leaf implements EmptyParts { EMPTY, DYNAMIC }
+        // REPEATED is still untyped at the read, but a prior iteration
+        // could have populated it. Only EMPTY can acquire a source type.
+        enum Leaf implements EmptyParts { EMPTY, REPEATED, DYNAMIC }
         record Pair(EmptyParts left, EmptyParts right) implements EmptyParts {}
 
         static EmptyParts pair(EmptyParts left, EmptyParts right) {
@@ -1470,18 +1472,30 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         default EmptyParts common(EmptyParts other) {
             if (this == other || other == Leaf.EMPTY) return this;
             if (this == Leaf.EMPTY) return other;
-            if (this instanceof Pair a && other instanceof Pair b) {
-                return pair(a.left.common(b.left), a.right.common(b.right));
-            }
-            return Leaf.DYNAMIC;
+            if (this == Leaf.DYNAMIC || other == Leaf.DYNAMIC) return Leaf.DYNAMIC;
+            return pair(component(0).common(other.component(0)), component(1).common(other.component(1)));
+        }
+
+        default boolean hasDynamic() {
+            return this == Leaf.DYNAMIC || this instanceof Pair parts
+                    && (parts.left.hasDynamic() || parts.right.hasDynamic());
         }
     }
 
     private EmptyParts emptyParts(ParserRuleContext node) {
         // A concrete sibling contributes no unknowns to the provenance of another row.
-        if (!hasUnknownValue(types.get(node))) return EmptyParts.Leaf.EMPTY;
-        return mixedValues.getOrDefault(node, contextualEmptyValues.contains(node)
+        var origins = mixedValues.getOrDefault(node, contextualEmptyValues.contains(node)
                 ? EmptyParts.Leaf.EMPTY : EmptyParts.Leaf.DYNAMIC);
+        return unknownParts(types.get(node), origins);
+    }
+
+    private static EmptyParts unknownParts(ReLangType type, EmptyParts origins) {
+        if (origins == EmptyParts.Leaf.EMPTY || !hasUnknownValue(type)) return EmptyParts.Leaf.EMPTY;
+        if (type instanceof ReLangType.ProductType pair && origins instanceof EmptyParts.Pair parts) {
+            return EmptyParts.pair(unknownParts(pair.components().getFirst(), parts.left()),
+                    unknownParts(pair.components().getLast(), parts.right()));
+        }
+        return origins;
     }
 
     // A contextual assignment can still fill one previously empty list with concrete elements.
@@ -2578,7 +2592,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     // Infer only at a projection or a writable slot. Keep empty rows polymorphic on
     // expressions and immutable aliases so a declared destination can supply its own context.
     private static ReLangType contextualizeRows(ReLangType type, EmptyParts origins) {
-        if (origins == EmptyParts.Leaf.DYNAMIC || !hasUnknownValue(type)) return type;
+        if (origins == EmptyParts.Leaf.DYNAMIC || origins == EmptyParts.Leaf.REPEATED || !hasUnknownValue(type)) return type;
         return switch (type) {
             case ReLangType.ListType list -> new ReLangType.ListType(contextualizeRows(list.element(), origins));
             case ReLangType.ProductType product -> new ReLangType.ProductType(List.of(
@@ -2593,7 +2607,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     }
 
     private static List<ReLangType> fillListPositions(List<ReLangType> column, EmptyParts origins) {
-        if (origins == EmptyParts.Leaf.DYNAMIC || column.stream().noneMatch(ReLangTypeChecker::hasUnknownValue)) {
+        if (origins == EmptyParts.Leaf.DYNAMIC || origins == EmptyParts.Leaf.REPEATED || column.stream().noneMatch(ReLangTypeChecker::hasUnknownValue)) {
             return column;
         }
         // An unrelated outcome (for example a propagated Failure) supplies no
@@ -3521,7 +3535,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             projectedReads.put(item, projection);
             if (!hasUnknownValue(component)) siblingContexts.add(projection.context(component));
             if (hasUnknownValue(initial) || hasUnknownValue(component)) {
-                if (origins == EmptyParts.Leaf.EMPTY || contextualEmptyValues.contains(source)) {
+                if (!origins.hasDynamic()) {
                     contextualEmptyBindings.add(range);
                     if (origins != EmptyParts.Leaf.EMPTY) mixedBindings.put(range, origins);
                 } else if (legacyDynamicValues.contains(source)) {
@@ -3684,14 +3698,19 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 var previous = mixedBindings.getOrDefault(declarationRange, EmptyParts.Leaf.EMPTY);
                 // A dynamic component and a concrete element in another row can
                 // independently fill different positions of the same product.
-                var assigned = assignedContext(existingType, rhsType).common(emptyParts(value));
-                var origins = previous.common(assigned);
-                if (origins != EmptyParts.Leaf.EMPTY && contextualEmptyBindings.remove(declarationRange)) {
+                var filled = assignedContext(existingType, rhsType);
+                var origins = previous.common(filled).common(emptyParts(value));
+                // A possible write on the back edge limits source inference.
+                // Only an actual fill can end untyped-list diagnostics here.
+                if (origins.hasDynamic() && contextualEmptyBindings.remove(declarationRange)) {
                     // The declared element type stays unknown, so validate actual contents at typed uses.
                     legacyDynamicBindings.add(declarationRange);
                 }
-                if (origins instanceof EmptyParts.Pair) mixedBindings.put(declarationRange, origins);
-                else mixedBindings.remove(declarationRange);
+                if (origins instanceof EmptyParts.Pair || origins == EmptyParts.Leaf.REPEATED) {
+                    mixedBindings.put(declarationRange, origins);
+                } else {
+                    mixedBindings.remove(declarationRange);
+                }
             }
         }
         return ReLangType.UnitType.INSTANCE;
@@ -3726,7 +3745,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         return switch (withoutParens(value)) {
             case ReLangParser.ExprListContext list when list.expr().isEmpty() -> EmptyParts.Leaf.EMPTY;
             case ReLangParser.ExprProductContext pair -> EmptyParts.pair(resetOrigins(pair.left), resetOrigins(pair.right));
-            default -> EmptyParts.Leaf.DYNAMIC;
+            default -> EmptyParts.Leaf.REPEATED;
         };
     }
 

@@ -165,8 +165,12 @@ class HandleSourceTypeTest {
     @Test
     void repeatedWritesPreserveUntypedReceiverDiagnosticsAndLiteralResets() {
         for (var loop : List.of("for i in [1, 2]", "while true")) {
-            for (var body : List.of("x = x.append(\"a\")", "for v in x { let w: String = v }; x = [1]")) {
-                var code = "fn g(): [Int] { var x = []; " + loop + " { " + body + " }; x } g()";
+            for (var body : List.of("x = x.append(\"a\")", "x = []; x = x.append(\"a\")",
+                    "let y = x; x = y; x = x.append(\"a\")",
+                    "if flag { x = [] } else { x = x.append(\"a\") }",
+                    "for v in x { let w: String = v }; x = [1]",
+                    "x = []; for v in x { let w: String = v }; x = [1]")) {
+                var code = "fn g(flag: Bool): [Int] { var x = []; " + loop + " { " + body + " }; x } g(true)";
                 var error = assertThrows(ReLangTypeCheckException.class, () -> check(code)).getErrors().getFirst();
                 assertEquals("RL2001", error.code());
                 assertEquals("x", error.sourceSnippet());
@@ -178,6 +182,11 @@ class HandleSourceTypeTest {
 
     @Test
     void repeatedWritesKeepEmptyPartsThroughDestructuringAndBranches() {
+        check("fn f() { var x = ([] & 1); for i in [1, 2] { x = ([] & i) }; x } let c: [Int] & Int = f()");
+        rejects("var p = ([] & []); for i in [1, 2] { p = ([] & [1]); let (xs & ys) = p; "
+                + "let bad: [Int] = xs.append(\"a\"); p = ([1] & [1]) }", "RL2001");
+        rejects("var p = ([] & 1); for i in [1, 2] { p = ([] & 2); let (xs & n) = p; "
+                + "let ys: [Int] = xs.append(\"a\"); p = ([1] & 3) }", "RL2001");
         var prefix = "type Clock = Awaitable<Timestamp, *Timestamp> let h: *Timestamp = timer(1s); ";
         check(prefix + """
                 var p = (([] & []) & 1)
