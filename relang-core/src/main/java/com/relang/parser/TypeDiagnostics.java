@@ -367,7 +367,17 @@ final class TypeDiagnostics {
                 "Use `await` to collect the result or preserve the source type with `Awaitable<T, S>`.");
     }
 
+    static Spec invalidAwaitList(ReLangType.ListType list) {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_AWAIT,
+                "Cannot collect a list with element type " + list.element().displayName(),
+                "Use a list of handles. Unwrap optional handles or branch on absence before adding them.");
+    }
+
     static Spec invalidAwaitOperand(String prefix, ReLangType actual) {
+        if (prefix.equals("wait") && actual instanceof ReLangType.ListType) {
+            return new Spec(DiagnosticCodes.TYPE_INVALID_AWAIT, "Cannot wait on a list",
+                    "Use `await` to collect a list of handles or `wait` on an individual visible source.");
+        }
         return new Spec(DiagnosticCodes.TYPE_INVALID_AWAIT,
                 "Cannot " + prefix + " non-awaitable type " + actual.displayName(),
                 prefix.equals("wait") ? "Use `wait` on a handle with a visible source."

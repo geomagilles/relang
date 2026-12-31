@@ -588,6 +588,22 @@ class NativeModuleTest(unittest.TestCase):
         self.directory = Path(os.environ["RELANG_FIXTURES"])
         self.artifact = (self.directory / "queued.rbc").read_bytes()
 
+    def test_positional_failure_across_reopen(self):
+        artifact = (self.directory / "positional-await.rbc").read_bytes()
+        for index in (0, 1):
+            with core.Module(artifact) as module:
+                start = module.start("job")
+                self.assertEqual([c.argument for c in start.commands], [21, 22])
+                failure = values.Failure.dispatch("job", start.commands[1].operation_id, 0, "echo", "offline")
+                replies = (21, failure)
+                waiting = module.complete(start.state, start.commands[index].operation_id, replies[index])
+                self.assertFalse(waiting.commands)
+                self.assertEqual(waiting.awaited_handle_id, start.commands[1 - index].operation_id)
+            with core.Module(artifact) as module:
+                module.validate(waiting.state)
+                done = module.complete(waiting.state, start.commands[1 - index].operation_id, replies[1 - index])
+                self.assertEqual(done.result, 42)
+
     def test_race_selects_the_first_success_and_keeps_the_other_command(self):
         module_bytes = (self.directory / "direct-race.rbc").read_bytes()
         for index in (0, 1):

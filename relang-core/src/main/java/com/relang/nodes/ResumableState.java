@@ -233,7 +233,10 @@ public class ResumableState implements Serializable {
             default -> false;
         }, "Invalid lifecycle or awaited handle");
         var graph = new FailureGraph(false);
-        for (var frame : frames) frame.getLocals().values().forEach(value -> validateValue(value, graph));
+        for (var frame : frames) {
+            frame.getLocals().values().forEach(value -> validateValue(value, graph));
+            frame.validatePositions(awaitedHandleId);
+        }
         validateValue(terminalResult, graph);
         var orders = new HashSet<Long>();
         var resolutionOrders = new HashSet<Long>();

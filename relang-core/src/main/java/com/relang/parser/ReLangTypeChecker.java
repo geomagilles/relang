@@ -3323,6 +3323,20 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 }
                 results.add(select ? handle.source() : handle.inner());
                 results.add(ReLangType.FailureType.INSTANCE);
+            } else if (!select && alternative instanceof ReLangType.ListType list) {
+                var handle = awaitableShape(list.element());
+                if (handle == null) {
+                    if (contextualEmptyValues.contains(ctx.expr())) {
+                        addError(ctx.expr(), TypeDiagnostics.untypedList("*Int"));
+                    } else {
+                        addError(ctx, TypeDiagnostics.invalidAwaitList(list));
+                    }
+                    return ReLangType.UnknownType.INSTANCE;
+                }
+                hasHandle = true;
+                var outcome = handle.inner() instanceof ReLangType.UnknownType ? ReLangType.UnknownType.INSTANCE
+                        : ReLangType.union(List.of(handle.inner(), ReLangType.FailureType.INSTANCE));
+                results.add(new ReLangType.ListType(outcome));
             } else if (isFailure(alternative) || alternative instanceof ReLangType.NoneType) {
                 results.add(alternative);
             } else {

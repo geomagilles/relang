@@ -243,6 +243,21 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
     @ConstantOperand(type = SourceSection.class, specifyAtEnd = true)
     public static final class Unary {
         @TruffleBoundary
+        private static ReLangList checkPositions(ReLangList list, SourceSection location) {
+            for (var item : list.elements()) {
+                if (!(item instanceof AwaitableHandle)) {
+                    throw ReLangTypeError.at(location, RuntimeDiagnostics.invalidTypedBinding("an awaitable handle", item));
+                }
+            }
+            return list;
+        }
+
+        @TruffleBoundary
+        private static ReLangList collectPositions(ReLangList list) {
+            return new ReLangList(list.elements().stream().map(item -> ((AwaitableHandle) item).getResult()).toList());
+        }
+
+        @TruffleBoundary
         private static Object selectSource(Object value) {
             if (!(value instanceof AwaitableHandle handle)) return value;
             var operation = handle.operation();
@@ -258,6 +273,9 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
             Object result = switch (op) {
                 case JSON_VALUE -> ReLangJson.insert(value, location);
                 case SELECT_SOURCE -> selectSource(value);
+                case IS_LIST -> value instanceof ReLangList;
+                case CHECK_POSITIONS -> checkPositions((ReLangList) value, location);
+                case COLLECT_POSITIONS -> collectPositions((ReLangList) value);
                 case AND_HANDLE, OR_HANDLE -> {
                     if (!(value instanceof AwaitableHandle)) {
                         throw ReLangTypeError.at(location, RuntimeDiagnostics.logicalOperandMustBeAwaitable(

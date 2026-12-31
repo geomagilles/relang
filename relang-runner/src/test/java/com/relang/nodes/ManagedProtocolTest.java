@@ -68,13 +68,15 @@ class ManagedProtocolTest {
                     } else {
                         var id = reply.getOperationId();
                         var intent = interrupted(host, id);
-                        var event = new Confirmed(id, attempt(intent, id), reply.getValue(), "receipt");
-                        state = snapshot(host.confirm(id, event.attemptId(), reply.getValue().getLongValue(), event.receipt()));
+                        Object outcome = reply.getValue().hasFailure()
+                                ? ReLangFailure.host(execution, id, time.get(), "echo", "offline")
+                                : reply.getValue().getLongValue();
+                        var event = new Confirmed(id, attempt(intent, id), toProto(outcome), "receipt");
+                        state = snapshot(host.confirm(id, event.attemptId(), outcome, event.receipt()));
                         assertEquals(new Applied<>(state, List.copyOf(commands)), project(intent, event, state));
                         // A fresh worker must acknowledge an identical receipt without rewriting the store.
                         var committed = Files.readAllBytes(file);
-                        var duplicate = worker(code, store).confirm(id, event.attemptId(),
-                                reply.getValue().getLongValue(), event.receipt());
+                        var duplicate = worker(code, store).confirm(id, event.attemptId(), outcome, event.receipt());
                         assertEquals(state, snapshot(duplicate));
                         assertArrayEquals(committed, Files.readAllBytes(file));
                         assertEquals(new Applied<>(state, List.of()), project(state, event, snapshot(store.read())));

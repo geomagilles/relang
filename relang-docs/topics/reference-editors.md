@@ -35,6 +35,12 @@ In the [timer example](reference-awaitables.md#selecting-a-handle-or-reading-its
 hover over `selected` to see the handle and `fired` to see the timestamp.
 Using `wait` on a handle whose source is hidden produces `RL2008`.
 
+In the [mixed list example](reference-list-await.md#mixing-handle-types),
+hover over `visible` to see the union of the two source types.
+The alias `hidden` hides the source in `merged`. Hover over `outcomes`
+to see that each result can be a failure. Applying `wait` to the list
+produces `RL2008`. Use `await` and handle failures by position.
+
 In the [race example](reference-coordination.md#racing-for-the-first-success),
 hover over `winner` to see `*Timestamp` and `fired` to see `Timestamp`.
 Calling `race.awaitables()` produces `RL2010` on the entire call.

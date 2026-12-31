@@ -72,10 +72,37 @@ final class StepValidator {
         return 0;
     }
 
+    private static int positionalDepth(ReLangType type) {
+        return switch (type) {
+            case ReLangType.OptionalType optional -> positionalDepth(optional.inner());
+            case ReLangType.UnionType union ->
+                    union.alternatives().stream().mapToInt(StepValidator::positionalDepth).max().orElse(0);
+            case ReLangType.ListType list -> itemDepth(list.element());
+            default -> 0;
+        };
+    }
+
+    private static int itemDepth(ReLangType type) {
+        return switch (type) {
+            case ReLangType.UnionType union ->
+                    union.alternatives().stream().mapToInt(StepValidator::itemDepth).max().orElse(0);
+            case ReLangType.AwaitableType handle -> productDepth(handle.inner());
+            default -> 0;
+        };
+    }
+
     // The protocol has no timer or signal events.
     private void operation(BytecodePlan.Op op, Set<Integer> payloads) {
         var managed = switch (op) {
             case BytecodePlan.Receive ignored -> true;
+            case BytecodePlan.Unary unary when unary.operator() == BytecodePlan.Operator.CHECK_POSITIONS -> {
+                // A later list collection can become active after unrelated commands have been sent.
+                if (positionalDepth(unary.input().type()) >= StepProgram.MAX_JOIN_PAIRS) {
+                    throw error(unary.location(), "List collection exceeds the step checkpoint nesting limit",
+                            "Use at most " + StepProgram.MAX_JOIN_PAIRS + " flat join operands per item or balance nested joins.");
+                }
+                yield false;
+            }
             case BytecodePlan.Coordinate coordination -> {
                 if (!coordination.all()) yield false;
                 var type = coordination.target().type();

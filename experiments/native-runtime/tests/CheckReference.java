@@ -71,14 +71,22 @@ public record CheckReference(Path store, String library) {
         check(values.equals(expected), response);
     }
 
-    private void queued(EventScenario scenario) throws Exception {
+    private void queued(EventScenario scenario) throws Throwable {
         for (int order = 0; order < scenario.orders().size(); order++) {
             var id = scenario.id() + "-" + order;
             StepResponse current = null;
             for (var transition : scenario.trace(order, id)) {
-                current = transition.request().hasStart()
-                        ? cli(id, "start", scenario.directory().resolve("program.re").toString(), library)
-                        : cli(id, "next", transition.request().getCompletion().getOperationId());
+                var request = transition.request();
+                if (request.hasStart()) {
+                    current = cli(id, "start", scenario.directory().resolve("program.re").toString(), library);
+                } else if (request.getCompletion().getValue().hasFailure()) {
+                    // The fixture supplies the typed provider failure instead of the local echo handler.
+                    try (var host = new WorkflowRunner(store)) {
+                        current = host.completeLocal(id, request.getCompletion(), request.getNowMillis()).response();
+                    }
+                } else {
+                    current = cli(id, "next", request.getCompletion().getOperationId());
+                }
                 check(current.getState().equals(transition.response().getState()), current);
                 check(current.getCommandsList().equals(transition.pending()), current);
             }
@@ -301,6 +309,37 @@ public record CheckReference(Path store, String library) {
 
     private static Completion echo(com.relang.proto.StepProtos.Dispatch action) {
         return Completion.newBuilder().setOperationId(action.getOperationId()).setValue(action.getArgument()).build();
+    }
+
+    private void positionalCancellation() throws Throwable {
+        var id = "positional-cancellation";
+        var started = start(id, """
+                let a = dispatch("echo", 21)
+                let b = dispatch("echo", 22)
+                a.cancel()
+                await [a, a, b]
+                """);
+        pending(started, List.of(22L));
+        var a = started.getState().getOperations(0).getCommand().getOperationId();
+        var b = started.getCommands(0);
+        check(started.getState().getCheckpoint().getAwaitedHandleId().equals(b.getOperationId()), started);
+        check(cli(id, "status").equals(started), "Withdrawal changed after restart");
+        var sends = new ArrayList<String>();
+        try (var host = new WorkflowRunner(store)) {
+            check(!host.publish(id, a, c -> sends.add(c.getOperationId())), a);
+            check(host.publish(id, b.getOperationId(), c -> sends.add(c.getOperationId())), b);
+        }
+        try (var host = new WorkflowRunner(store)) {
+            check(!host.publish(id, b.getOperationId(), c -> sends.add(c.getOperationId())), b);
+            check(sends.equals(List.of(b.getOperationId())), sends);
+            var done = host.complete(id, echo(b), 12).response();
+            var results = done.getState().getResult().getListValue().getElementsList();
+            check(results.size() == 3 && results.get(0).equals(results.get(1))
+                    && results.get(0).getFailure().getTypeName().equals("ActionCanceled")
+                    && results.get(2).equals(b.getArgument()), done);
+            var failure = (com.relang.nodes.ReLangFailure) StateValueCodec.fromProto(results.get(0), null);
+            check(failure.sourceId().equals(a) && done.getState().getResolutionCount() == 2, done);
+        }
     }
 
     private void raceRecovery() throws Throwable {
@@ -697,7 +736,11 @@ public record CheckReference(Path store, String library) {
         var host = new CheckReference(Files.createTempDirectory(Path.of("build"), "reference-"),
                 Path.of(args[0], System.mapLibraryName("relang")).toString());
         var queued = Path.of("../../conformance/events/queued");
-        for (var scenario : EventScenario.discover(queued.getParent())) host.queued(scenario);
+        var events = EventScenario.discover(queued.getParent());
+        var ids = events.stream().map(EventScenario::id).toList();
+        check(ids.containsAll(List.of("queued", "positional-await")), ids);
+        for (var scenario : events) host.queued(scenario);
+        System.out.println("Reference runner passed event scenarios " + ids);
         host.rejectsWrongEchoReply(queued);
         host.locatedDiagnostics();
         host.boundaries();
@@ -707,6 +750,7 @@ public record CheckReference(Path store, String library) {
         host.explicitCancellation();
         host.joinRecovery();
         host.raceRecovery();
+        host.positionalCancellation();
         new CheckIdentity(host.store().resolve("identity"), host.library()).verify(args[1]);
         host.fixture("types/optional-navigation", LocalValue.ValueCase.STRING_VALUE);
         host.fixture("durability/optional-navigation", LocalValue.ValueCase.STRING_VALUE);

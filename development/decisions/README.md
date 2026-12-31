@@ -41,6 +41,7 @@ The [RFC 013 declaration amendment](013-transfer-contract.md#declaration-metadat
 
 - [RFC 017 — Preserve direct joins in step execution](017-step-composites.md) (accepted for 034)
 - [RFC 018 — Keep direct race decisions through recovery](018-direct-races.md) (accepted for 035)
+- [RFC 019 — Restore positional list collection](019-positional-await.md) (accepted for 036)
 
 Draft new RFCs and proposed amendments to contracts 08 and 10 here as numbered decisions.
 Link the affected contract and revision, the implementation increment and the

@@ -26,6 +26,13 @@ selection can survive another suspension, as in the
 The host delivers one reply per request even when the program uses
 both prefixes. A successful absent reply still selects the handle.
 
+For a list, `await [a, a, b]` collects three outcomes in input order.
+Deliver each request once under its original operation ID. A failure
+or cancellation stays at its position, including both positions if
+`a` fails. An empty list returns immediately. The
+[positional example](../conformance/events/positional-await/worker.re)
+checks the same result with either reply arriving first.
+
 ## Recovery
 
 Give each execution a fresh path on a local filesystem supporting file locks, atomic replacement and
@@ -141,6 +148,13 @@ atomic replacement. History is retained for the lifetime of the execution. Stora
 with the history. No legacy upgrade or distributed writer lease is provided.
 
 ## Storage limits
+
+Runner replies have a budget of 96 nested protobuf messages. Each list
+or product pair around a scalar uses two levels. While a positional
+`await` is active, the runner reserves two levels for the collected list
+and two more for each enclosing join pair. A direct reply can therefore
+contain up to 47 nested lists around a scalar, or 46 under one pair.
+The runner rejects deeper replies before recording the receipt.
 
 The local store retains old manifests and immutable blobs. Each manifest includes
 the ledger history. Disk use can grow quadratically with the number of commits.

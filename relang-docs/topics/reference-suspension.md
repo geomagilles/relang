@@ -20,6 +20,7 @@ The worker's echo provider returns the amount passed to it.
 The second restart continues inside the second call. Repeating the
 first call would send an extra request. If both requests should start
 before either wait, create both handles first and [join them](reference-coordination.md).
+To keep each outcome even when one fails, [await a list](reference-list-await.md).
 
 Every unfinished caller resumes with its own local values and pending
 operations. This also applies when [functions call each other](reference-functions.md#a-wait-in-a-fallback)

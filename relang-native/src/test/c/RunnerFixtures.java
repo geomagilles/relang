@@ -37,7 +37,7 @@ public final class RunnerFixtures {
         Files.write(out.resolve("numeric-cast.rbc"), StepProgram.compile("1.5 as Int;"));
         Files.write(out.resolve("list-bounds.rbc"), StepProgram.compile("[7][1];"));
         Files.write(out.resolve("typed-map.rbc"), StepProgram.compile("let m: Map<Int, Int?> = { 1: none }; m.put(2, 42)"));
-        for (var fixture : List.of("direct-join", "direct-race")) {
+        for (var fixture : List.of("direct-join", "direct-race", "positional-await")) {
             Files.write(out.resolve(fixture + ".rbc"), StepProgram.compile(
                     Files.readString(Path.of(args[0], fixture, "program.re"))));
         }

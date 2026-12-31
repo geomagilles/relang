@@ -21,6 +21,8 @@ record BytecodePlan(List<Function> functions, Map<String, UserTypeInfo> declarat
     }
 
     static final String ENTRY = "<entry>";
+    static final String POSITIONS = com.relang.nodes.FrameState.POSITIONS;
+    static final String POSITION = com.relang.nodes.FrameState.POSITION;
     static final String SELECTION = "$selection";
 
     record Function(String name, int parameterCount, List<Slot> slots, List<Op> body, SourceSection section) {}
@@ -40,7 +42,7 @@ record BytecodePlan(List<Function> functions, Map<String, UserTypeInfo> declarat
     record Constant(Slot target, Object value) implements Value {}
     record Copy(Slot target, Slot value) implements Value {}
     enum Operator {
-        JSON_VALUE, SELECT_SOURCE, AND_HANDLE, OR_HANDLE, IS_HANDLE, SIZE, TO_FLOAT, SAFE_TO_FLOAT, TO_INT, SAFE_TO_INT, PARSE_INT, NEGATE, SAFE_NEGATE,
+        JSON_VALUE, SELECT_SOURCE, IS_LIST, CHECK_POSITIONS, COLLECT_POSITIONS, AND_HANDLE, OR_HANDLE, IS_HANDLE, SIZE, TO_FLOAT, SAFE_TO_FLOAT, TO_INT, SAFE_TO_INT, PARSE_INT, NEGATE, SAFE_NEGATE,
         NOT, STRING, CONDITION, AND, OR, GUARD,
         RANGE_START, RANGE_END, NO_MATCH, NO_GUARD, IS_PRODUCT, PRODUCT_LEFT, PRODUCT_RIGHT
     }

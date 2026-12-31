@@ -68,6 +68,7 @@ the events your own program needs.
 
 - [Awaitables](reference-awaitables.md) — Select a handle with `wait`, read its result with `await` and compare identity.
 - [Timers, requests and signals](reference-operations.md) — Choose a worker operation and understand what wakes it.
+- [Collecting a list of handles](reference-list-await.md) — Read every outcome in input order, including failures.
 - [Joining and racing operations](reference-coordination.md) — Select both handles or the first winner and read their results.
 - [Canceling work](reference-cancellation.md) — Stop pending operations and check whether cancellation took effect.
 - [Failures and propagation](reference-failures.md) — Choose a lazy fallback, inspect a failure or propagate it to the caller.

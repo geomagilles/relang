@@ -4,7 +4,10 @@ import com.google.gson.JsonParser;
 import com.relang.execution.ExecutionProtocol.Applied;
 import com.relang.execution.ExecutionProtocol.Completion;
 import com.relang.execution.ExecutionProtocol.RegisterTimer;
+import com.relang.execution.ExecutionProtocol.Rejected;
+import com.relang.execution.ExecutionProtocol.SetBlockers;
 import com.relang.execution.ExecutionProtocol.Start;
+import com.relang.execution.ExecutionProtocol.TimerFired;
 import com.relang.execution.ExecutionProtocol.Envelope;
 import com.relang.module.ModuleBundle;
 import com.relang.module.ModuleLaunch;
@@ -47,6 +50,73 @@ class DurableWorkerTest {
 
     private static CheckpointStore.Loaded echo(DurableWorker host) throws IOException {
         return host.dispatch(host.load().state().getAwaitedHandleId(), DurableWorker.Request::argument);
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void rejectsCorruptListProgressBeforeContinuing(String format) throws Exception {
+        var code = """
+                let a = timer(1ms)
+                let b = timer(2ms)
+                await [a, a, b]
+                """;
+        var host = worker(code, format);
+        var start = host.run(null);
+        var a = start.state().getAwaitedHandleId();
+        time.set(1001);
+        host.fireTimer(a);
+        var saved = worker(code, format).load().state().toProto();
+        var source = Source.create("relang", code);
+        var reply = new Envelope(start.revision().executionId(), "second", 1002,
+                new TimerFired(saved.getAwaitedHandleId(), 1002));
+        assertEquals(2, saved.getFrames(0).getLocalsOrThrow("$position").getLongValue());
+        assertInstanceOf(Applied.class, ManagedTransition.apply(source, "provider-v1", saved, reply));
+        for (long cursor : new long[]{-1, 0, 1, 3, Long.MAX_VALUE}) {
+            var changed = saved.toBuilder().clearChecksum();
+            changed.getFramesBuilder(0).putLocals("$position", StateValueCodec.toProto(cursor));
+            var continuation = ResumableStateProto.newBuilder().addAllFrames(changed.getFramesList())
+                    .setAwaitedHandleId(saved.getAwaitedHandleId()).build();
+            changed.getHeaderBuilder().setContinuationHash(SnapshotCodec.checksum(continuation));
+            changed.setChecksum(SnapshotCodec.checksum(changed.build()));
+            assertInstanceOf(Rejected.class, ManagedTransition.apply(source, "provider-v1", changed.build(), reply));
+        }
+        var defer = new Envelope(start.revision().executionId(), "policy", 1002,
+                new SetBlockers(List.of("InvalidPolicy")));
+        assertInstanceOf(Applied.class, ManagedTransition.apply(source, "provider-v1", saved, defer));
+        var missingAlias = saved.toBuilder().clearChecksum();
+        missingAlias.putAwaitables(a, saved.getAwaitablesOrThrow(a).toBuilder().setObservations(1).build());
+        missingAlias.setChecksum(SnapshotCodec.checksum(missingAlias.build()));
+        assertInstanceOf(Rejected.class, ManagedTransition.apply(source, "provider-v1", missingAlias.build(), defer));
+        assertInstanceOf(Rejected.class, ManagedTransition.apply(source, "provider-v1", missingAlias.build(), reply));
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void collectsBlockedRepliesInInputOrderAfterPolicyRepair(String format) throws Exception {
+        var code = """
+                let a = request("echo", 21, 1, 10s)
+                let b = request("echo", 22, 1, 10s)
+                await [a, a, b]
+                """;
+        var host = worker(code, format);
+        var start = host.run(null);
+        var execution = start.revision().executionId();
+        var ids = List.copyOf(start.state().getAwaitableTable().getAll().keySet());
+        host.suspend(execution, DurableWorker.HostBlocker.InvalidPolicy);
+        var failure = ReLangFailure.host(execution, ids.getLast(), time.get(), "echo", "offline");
+        host.dispatch(ids.getLast(), request -> failure);
+        host.dispatch(ids.getFirst(), DurableWorker.Request::argument);
+        var restarted = worker(code, format);
+        var blocked = restarted.load().state();
+        assertFalse(blocked.closed());
+        assertEquals(start.state().toProto().getFramesList(), blocked.toProto().getFramesList());
+        assertTrue(blocked.getAwaitableTable().getAll().values().stream().allMatch(h -> h.observations() == 0));
+        restarted.revalidatePolicy(execution);
+        var done = restarted.resume(execution).state();
+        assertEquals(new ReLangList(List.of(21L, 21L, failure)), done.terminalResult());
+        assertEquals("COMPLETED", done.header().getLifecycle());
+        var table = done.getAwaitableTable();
+        assertEquals(2, table.get(ids.getFirst()).observations());
+        assertEquals(1, table.get(ids.getLast()).observations());
+        assertTrue(table.getAll().values().stream().allMatch(h -> h.operation().attempts().size() == 1));
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})

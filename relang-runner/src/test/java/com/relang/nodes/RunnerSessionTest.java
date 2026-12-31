@@ -498,6 +498,31 @@ class RunnerSessionTest {
         assertEquals("c", call(reopened, losingPoll).getAsJsonObject("work").get("name").getAsString());
     }
 
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void positionalWaitReservesDepthBeforeAcceptingAReply(boolean joined) throws Exception {
+        var config = bytes(options("""
+                let a = request("x", 1, 1, 1h)
+                let r = await [%s]
+                await timer(1ms)
+                r
+                """.formatted(joined ? "a and a" : "a")));
+        var session = RunnerSession.open(config);
+        var polled = call(session, poll(call(session, op("start", null)), 0));
+        var checkpoint = Files.readAllBytes(temp.resolve("state"));
+        var inbox = Files.readAllBytes(temp.resolve("state.inbox"));
+        var success = reply("success", polled);
+        int limit = joined ? 46 : 47;
+        success.addProperty("value", nested(limit + 1));
+        fault(-2, () -> call(session, success));
+        assertArrayEquals(checkpoint, Files.readAllBytes(temp.resolve("state")));
+        assertArrayEquals(inbox, Files.readAllBytes(temp.resolve("state.inbox")));
+        success.addProperty("value", nested(limit));
+        var waiting = call(RunnerSession.open(config), success);
+        assertTrue(waiting.has("nextWakeAt"));
+        assertTrue(waiting.getAsJsonArray("requests").isEmpty());
+        assertEquals(waiting, call(RunnerSession.open(config), op("status", null)));
+    }
+
     @Test
     void threeWayJoinReservesDepthForEachProjectedPair() {
         var config = bytes(options("""

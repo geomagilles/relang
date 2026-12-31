@@ -325,6 +325,7 @@ public final class BytecodeProgram {
                     || !handle.getId().equals(state.getAwaitedHandleId()))) {
                 throw new IllegalArgumentException("Selection does not match awaited handle");
             }
+            frame.validatePositions(state.getAwaitedHandleId());
             if (callee != null && state.getFrameCount() - 1 > maxDepth) throw depthExceeded(point.site());
             callee = point.function();
             validateSlots(point.site(), frame);

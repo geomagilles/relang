@@ -41,8 +41,18 @@ final class StepJoins {
     // another product. For pending joins, propagate the deepest use of each
     // operand backwards through the creation-ordered graph, including aliases.
     static Map<String, Integer> pendingDepths(StepState state) {
-        if (!state.hasCheckpoint() || state.getJoinsCount() == 0) return Map.of();
+        if (!state.hasCheckpoint()) return Map.of();
         var depths = new HashMap<String, Integer>();
+        // A later suspension may retain the collected list as a frame local.
+        // Reserve one list wrapper and one LocalValue per path, even for
+        // repeated aliases. Nested pending joins inherit the same reservation.
+        for (var frame : state.getCheckpoint().getFramesList()) {
+            var positions = frame.getLocalsMap().get(BytecodePlan.POSITIONS);
+            if (positions == null) continue;
+            for (var item : positions.getListValue().getElementsList()) {
+                if (item.hasAwaitableRef()) depths.put(item.getAwaitableRef(), 2);
+            }
+        }
         for (int j = state.getJoinsCount() - 1; j >= 0; j--) {
             var join = state.getJoins(j);
             if (join.getResolutionOrder() != 0) continue;
