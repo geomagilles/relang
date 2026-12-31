@@ -72,3 +72,19 @@ Repeated verifyFast in 12m 53s on indexed implementation inputs
 `a86b65a951de1984b8802c31cdaf3a6b1abaaddfa20e075c86c109f3f330f369`
 excluding development records. 2410 core, 800 runner, 344 documentation
 and 275 JVM conformance cases passed. Full verification pending re-review.
+
+## 2026-12-31 UTC — Reviewed full verification
+
+Claude cleared `f1510bd4d89ac59498d21e2c925d3996045f307b`
+on [PR 115](https://github.com/geomagilles/relang/pull/115) with zero
+findings and pending decisions. Same indexed environment and input hash.
+`./gradlew --no-daemon --continue verifyAll` passed in 4m 32s,
+32 tasks executed and 63 up to date. JUnit reports show no skips or
+failures across core 2410, runner 800, compiler 19, docs 344, LSP 63
+and IntelliJ 40. Reused the packaged IntelliJ test result. TextMate,
+VSIX packaging and host checks passed. Docker Writerside passed 181/181
+inspections without warnings. Optional Kotlin configuration and searchable
+options tasks skipped. Empty native and TextMate JVM test tasks have no
+sources. Dedicated editor tasks cover TextMate. Native remains deferred.
+Skill, roadmap and specification audits passed. Only development records
+changed after verification.
