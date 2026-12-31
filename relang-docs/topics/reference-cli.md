@@ -97,7 +97,9 @@ See the [ABI 3 contract](https://github.com/geomagilles/relang/blob/specs/relang
 
 Supply a unique execution ID and arguments on start. Keep the same source, selected entry,
 profile and build across invocations. Send the previous state with one completion, tick or
-resume event. The host manages cancellation and blockers outside this interface.
+resume event. The host manages owner cancellation and blockers outside this interface.
+For a live continuation, the host can supply [proof of unsent work](reference-step.md#withdrawing-a-command)
+in `withdrawable_operation_ids`.
 Commit the entire response
 before dispatching its commands. Use a fresh output path to preserve the
 previous commit if a request fails.

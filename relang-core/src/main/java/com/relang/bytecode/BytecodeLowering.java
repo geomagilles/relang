@@ -560,7 +560,9 @@ final class BytecodeLowering {
             }
             case ExprHandleMethodContext m -> navigate(m.op.getText(), m.expr(), result, handle -> {
                 var name = m.ID().getText();
-                if (name.equals("value") && !hasUnknownValue(type)) {
+                if (name.equals("cancel")) {
+                    body.add(new CancelWork(result, handle));
+                } else if (name.equals("value") && !hasUnknownValue(type)) {
                     var observed = temporary(new ReLangType.UnknownType());
                     body.add(new Field(observed, handle, name, location(m)));
                     emitCheck(result, observed, m);

@@ -86,6 +86,10 @@ final class BytecodeExpressions {
                 refs[f.target().index()]++;
                 refs[f.receiver().index()]++;
             }
+            case CancelWork cancel -> {
+                refs[cancel.target().index()]++;
+                refs[cancel.receiver().index()]++;
+            }
             case Receive r -> refs[r.target().index()]++;
             case Unwrap p -> {
                 refs[p.target().index()]++;

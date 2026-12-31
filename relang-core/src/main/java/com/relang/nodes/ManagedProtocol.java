@@ -185,9 +185,18 @@ public final class ManagedProtocol {
         var old = before.getAwaitablesMap().get(event.operationId());
         var next = after.getAwaitablesMap().get(event.operationId());
         if (!verdict(old, event.attemptId(), "UNKNOWN", "") || old.getCancellationRequested()
-                || next == null || next.hasResult()) return false;
+                || next == null) return false;
         var operation = old.getOperation();
-        return operation.toBuilder().removeAttempts(operation.getAttemptsCount() - 1).build().equals(next.getOperation());
+        if (!operation.toBuilder().removeAttempts(operation.getAttemptsCount() - 1).build().equals(next.getOperation())) {
+            return false;
+        }
+        if (!next.hasResult()) return true;
+        // Removing the final unknown attempt can wake a continuation that withdraws this same request.
+        var time = after.getHeader().getCapturedAt();
+        return next.getStatus().equals("FAILED") && next.getResolvedAt() == time
+                && next.getCancellationRequested() && next.getCancellationReason().equals("requested")
+                && next.getResult().equals(StateValueCodec.toProto(AwaitableHandle.canceledFailure(
+                        after.getHeader().getExecutionId(), event.operationId(), time, "host", operation.getName(), "requested")));
     }
 
     private static long failureTime(AwaitableHandleProto handle) {

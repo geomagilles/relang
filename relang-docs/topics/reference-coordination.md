@@ -85,6 +85,8 @@ of outstanding siblings. A child still needed by an independent pending
 group can remain active. A canceled receive records `ActionCanceled`.
 A request can already have reached its provider. A losing timer remains
 eligible to fire while its owner is active.
+To stop it, [cancel the timer or the entire race](reference-cancellation.md#reaching-a-losing-branch).
+Canceling the race also reaches pending work shared with other groups.
 
 ## Timeouts
 

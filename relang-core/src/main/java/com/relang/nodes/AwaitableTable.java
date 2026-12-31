@@ -6,11 +6,13 @@ import java.io.Serializable;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Comparator;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 import java.util.function.LongSupplier;
@@ -30,6 +32,7 @@ public class AwaitableTable implements Serializable {
     private transient LongSupplier clock;
     private transient boolean managed;
     private long nextOperation = -1;
+    private transient Set<String> withdrawable;
     private long sequence;
     private long resolutionSequence;
     private transient TreeSet<AwaitableHandle> settling;
@@ -88,6 +91,12 @@ public class AwaitableTable implements Serializable {
         if (createdAt == null) createdAt = nowMillis;
         clock = () -> nowMillis;
         this.nextOperation = nextOperation;
+        withdrawable = new HashSet<>();
+    }
+
+    /** Dispatch IDs certified unsent by the step host for this transaction only. */
+    public void withdrawableDispatches(Set<String> ids) {
+        withdrawable.addAll(ids);
     }
 
     public long resolutionCount() { return resolutionSequence; }
@@ -168,7 +177,9 @@ public class AwaitableTable implements Serializable {
         long deadline = timeoutMillis == null ? 0 : Math.addExact(createdAt, timeoutMillis);
         var operation = new Operation(REQUEST, name, null, deadline, 0, List.of());
         operation.timeoutMillis(timeoutMillis);
-        return create(operation, createdAt);
+        var handle = create(operation, createdAt);
+        withdrawable.add(handle.getId());
+        return handle;
     }
 
     private static long deadline(long createdAt, ReLangDuration delay, SourceSection location) {
@@ -353,6 +364,36 @@ public class AwaitableTable implements Serializable {
                 && decisive.getResult().equals(failure.member("cause"));
     }
 
+    /** Include losing branches of settled graphs and deduplicate by operation identity. */
+    @TruffleBoundary
+    public void cancel(Object targets) {
+        var stack = new ArrayDeque<Object>();
+        if (targets instanceof ReLangList list) stack.addAll(list.elements());
+        else stack.add(targets);
+        var seen = new HashSet<String>();
+        var pending = new ArrayList<AwaitableHandle>();
+        while (!stack.isEmpty()) {
+            if (!(stack.pop() instanceof AwaitableHandle handle) || get(handle.getId()) != handle) {
+                throw new IllegalArgumentException("Expected a handle in this execution");
+            }
+            if (!seen.add(handle.getId())) continue;
+            var children = handle.operation().children();
+            if (children.isEmpty() && handle.isPending()) pending.add(handle);
+            for (var id : children.reversed()) stack.push(get(id));
+        }
+        // Fence the whole set before the first withdrawal propagates to sibling branches.
+        for (var handle : pending) handle.requestCancellation("requested");
+        for (var handle : pending) {
+            var op = handle.operation();
+            boolean effective = switch (op.kind()) {
+                case TIMER, RECEIVE -> true;
+                case REQUEST -> op.argument() == null ? withdrawable.contains(handle.getId()) : !op.uncertain();
+                default -> false;
+            };
+            if (effective) handle.fail(handle.canceledFailure(now()));
+        }
+    }
+
     // A reference to a losing branch observes its cancellation. An independent pending
     // composite still owns its children until it settles or is itself canceled.
     private void cancelPendingChildren(AwaitableHandle composite) {
@@ -366,16 +407,10 @@ public class AwaitableTable implements Serializable {
                 if (parents.get(id).stream().anyMatch(other -> stillNeeded(other, parent))) continue;
                 var kind = child.operation().kind();
                 // A timer stays live through composite propagation, including a failed
-                // join nested in a losing branch. Only owner closure releases it.
+                // join nested in a losing branch. Explicit cancellation can still withdraw it.
                 if (kind == TIMER) continue;
-                child.requestCancellation();
-                if (kind == RECEIVE) {
-                    var time = now();
-                    child.fail(ReLangFailure.create("ActionCanceled", executionId(), id, time, Map.of(
-                            "actionType", "receive", "actionName", child.operation().name(),
-                            "canceledAt", new ReLangTimestamp(time),
-                            "reason", new ReLangRecord("CancellationReason", Map.of("code", "sibling")))));
-                }
+                child.requestCancellation("sibling");
+                if (kind == RECEIVE) child.fail(child.canceledFailure(now()));
                 if (!child.operation().children().isEmpty()) pending.add(child);
             }
         }
@@ -390,7 +425,7 @@ public class AwaitableTable implements Serializable {
             if (!handle.isPending()) continue;
             var kind = handle.operation().kind();
             if (kind == TIMER || kind == RECEIVE || cancelExternal && kind == REQUEST) {
-                handle.requestCancellation();
+                handle.requestCancellation("owner");
             }
         }
     }

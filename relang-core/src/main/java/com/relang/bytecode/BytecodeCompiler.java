@@ -225,6 +225,14 @@ final class BytecodeCompiler {
                 b.endReadField();
                 b.endStoreLocal();
             }
+            case CancelWork cancel -> {
+                b.beginStoreLocal(local(cancel.target()));
+                b.beginCancelWork();
+                b.emitLoadArgument(0);
+                load(cancel.receiver());
+                b.endCancelWork();
+                b.endStoreLocal();
+            }
             case Receive receive -> {
                 b.beginStoreLocal(local(receive.target()));
                 b.beginReceive();

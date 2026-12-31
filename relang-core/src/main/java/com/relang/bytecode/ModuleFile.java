@@ -42,7 +42,7 @@ import java.util.TreeMap;
 /** Trusted compiler output. Truffle serializes instructions, ReLang serializes constants and resume layouts. */
 record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract entry, Map<String, String> sources,
                   ReLangType resultType, NumericRequirements requirements) {
-    private static final String VERSION = "ReLang-step/12/truffle-25.6.5.1";
+    private static final String VERSION = "ReLang-step/13/truffle-25.6.5.1";
 
     record BindingType(ReLangType type, Map<String, UserTypeInfo> declarations) {}
 
@@ -92,7 +92,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
         for (var record : records.values()) {
             out.writeUTF(record.name());
             out.writeUTF(record.kind().name());
-            out.writeUTF(""); // Reserved declaration slot in ReLang-step/12.
+            out.writeUTF(""); // Reserved declaration slot in ReLang-step/13.
             // Only the decoder operand constructs records. Saved declarations stay sorted.
             var fields = decoder ? record.fields() : new TreeMap<>(record.fields());
             out.writeInt(fields.size());
@@ -183,7 +183,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
                 out.writeInt(entry.getKey());
                 out.writeUTF(point.function());
                 out.writeUTF(point.callee() == null ? "" : point.callee());
-                out.writeBoolean(false); // Reserved manual-stop bit in ReLang-step/12.
+                out.writeBoolean(false); // Reserved manual-stop bit in ReLang-step/13.
                 writeLocation(out, point.site().location());
                 out.writeInt(point.site().saved().size());
                 for (var slot : point.site().saved()) {

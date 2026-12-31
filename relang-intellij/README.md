@@ -23,6 +23,9 @@ a missing closing parenthesis. The language server checks source types.
 The [selection example](../relang-textmate/test/wait-await.re) checks
 both control keywords in `await wait alarm` and the local diagnostic for an
 unfinished `wait (alarm`.
+The [cancellation example](../relang-textmate/test/cancel.re) checks that
+both calls to `cancel` use method highlighting and that closing the
+parenthesis clears the local diagnostic.
 The [compound assignment fixture](../relang-textmate/test/compound-assignment.re)
 checks that each update operator forms one token next to a variable and a number.
 The [record fixture](../relang-textmate/test/records.re) checks

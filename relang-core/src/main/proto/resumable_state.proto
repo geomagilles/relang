@@ -87,6 +87,7 @@ message AwaitableHandleProto {
   // A single timer tick can resolve several handles with the same order.
   int64 resolution_order = 9;
   bool cancellation_requested = 10;
+  string cancellation_reason = 11;
 }
 
 // The complete resumable state (call stack)

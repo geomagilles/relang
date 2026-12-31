@@ -54,6 +54,7 @@
                 <toc-element topic="reference-awaitables.md"/>
                 <toc-element topic="reference-operations.md"/>
                 <toc-element topic="reference-coordination.md"/>
+                <toc-element topic="reference-cancellation.md"/>
                 <toc-element topic="reference-failures.md"/>
                 <toc-element topic="reference-suspension.md"/>
                 <toc-element topic="reference-step.md"/>

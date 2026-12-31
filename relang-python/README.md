@@ -77,6 +77,10 @@ requires a separate `resume`. For execution calls, pass `control=` with a
 defaults use generation and revision 1. Cancellation, blocker changes and
 dispatch belong to the host. A blocked or closed owner cannot enter guest code.
 
+For guest `tasks.cancel()`, set `Control.withdrawable_operation_ids` only for
+unsent pending commands whose dispatch you can exclude under that lock.
+Keep an uncertain send pending until you have evidence of its outcome.
+
 Commit `response.state`, the ordered `commands` and `settled_actions` together
 before publishing work. Retain the operation IDs and pending work across
 restarts. Reload the matching bytecode, call `module.validate(state)`, then

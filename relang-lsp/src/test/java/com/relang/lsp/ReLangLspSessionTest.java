@@ -310,6 +310,7 @@ class ReLangLspSessionTest {
             checkUnwrap();
             checkHandleSources();
             checkWaitAndAwait();
+            checkExplicitCancellation();
             send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", URI)));
             assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
             assertTrue(actions(current).isEmpty());
@@ -319,6 +320,23 @@ class ReLangLspSessionTest {
             send("exit", null, Map.of());
             server.get(5, TimeUnit.SECONDS);
         }
+    }
+
+    private void checkExplicitCancellation() throws Exception {
+        var source = Files.readString(Path.of("../relang-textmate/test/cancel.re")).strip();
+        int column = source.indexOf("tasks.cancel");
+        var prefix = source.substring(0, column);
+        change(130, prefix + "tasks.cancel(");
+        assertTrue(diagnostics(130).getFirst().get("code").getAsString().startsWith("RL1"));
+        var invalid = "[1, 2].cancel()";
+        change(131, prefix + invalid);
+        assertError(131, "RL2010", column, invalid.length());
+        change(132, source);
+        assertTrue(diagnostics(132).isEmpty());
+        int binding = source.indexOf("stopped");
+        var result = hover(binding).getAsJsonObject();
+        assertEquals(range(0, binding, 7), result.get("range"));
+        assertEquals("let stopped: Unit", result.getAsJsonObject("contents").get("value").getAsString());
     }
 
     private void checkWaitAndAwait() throws Exception {

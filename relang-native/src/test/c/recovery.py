@@ -66,6 +66,22 @@ def complete(state):
     assert not state["requests"] and "work" not in state, state
 
 
+def withdraw_unsent():
+    path = OUT / "withdraw-unsent"
+    source = ('let a = request("echo", 7, 1, 1h); '
+              'let b = request("echo", 9, 1, 1h); '
+              'let first: Int = await a catch return; [b, b].cancel(); '
+              'if b.hasFailed() { first } else { 0 }')
+    start = invoke(path, "start", source=source)
+    assert len(start["requests"]) == 2
+    first = poll(path, start, source=source)
+    reply = receipt(first["work"])
+    invoke(path, "success", first, source=source, crash="after-admit", **reply)
+    done = invoke(path, "success", first, source=source, **reply)
+    complete(done)
+    assert invoke(path, "status", source=source) == done
+
+
 def lazy_backup():
     path = OUT / "lazy-backup"
     source = ('fn read(n: Int): !Int = await request("echo", n, 1, 1h)\n'
@@ -332,6 +348,7 @@ if __name__ == "__main__":
     replay_orders(QUEUED.with_name("handle-identity"), 2, 42)
     replay_orders(QUEUED.with_name("wait-await"), 2, 42)
     replay_orders(QUEUED.with_name("transitive-calls"), 2, 42)
+    withdraw_unsent()
     lazy_backup()
     race_and_reconcile()
     corrupt_pair()

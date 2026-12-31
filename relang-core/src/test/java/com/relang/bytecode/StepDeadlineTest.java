@@ -120,9 +120,29 @@ class StepDeadlineTest {
         var failure = StateValueCodec.toProto(ReLangFailure.create("ActionCanceled", "run", id, 3, Map.of(
                 "actionType", "dispatch", "actionName", "pay", "canceledAt", new ReLangTimestamp(3),
                 "reason", new ReLangRecord("CancellationReason", Map.of("code", "requested")))));
+        var unsolicited = Completion.newBuilder().setOperationId(id).setValue(failure);
+        assertThrows(StepException.class, () -> send(program, request.clone().setCompletion(unsolicited)));
         var response = send(program, request.setNoEffect(proof.setFailure(failure)));
         assertEquals(failure, response.getSettledActions(0).getValue());
         assertEquals(failure, response.getState().getResult());
+    }
+
+    @Test
+    void materializesVerifiedHostCancellationAfterSuccess() throws Exception {
+        var program = program("dispatch(\"pay\", 1); 7");
+        var first = send(program, start(0));
+        var id = first.getCommands(0).getOperationId();
+        var control = Control.newBuilder().setLifecycle("Running").setGeneration(2).setRevision(2)
+                .addCanceledOperationIds(id);
+        var failure = StateValueCodec.toProto(ReLangFailure.create("ActionCanceled", "run", id, 3, Map.of(
+                "actionType", "dispatch", "actionName", "pay", "canceledAt", new ReLangTimestamp(3),
+                "reason", new ReLangRecord("CancellationReason", Map.of("code", "requested")))));
+        var response = send(program, StepRequest.newBuilder().setState(first.getState()).setNowMillis(3)
+                .setControl(control).setNoEffect(NoEffect.newBuilder().setOperationId(id).setFailure(failure)));
+        var settled = program.settleClosed(first.getState(), response);
+        assertEquals(first.getState().getResult(), settled.getResult());
+        assertTrue(settled.getOperations(0).getFailed());
+        program.validate(settled);
     }
 
     @Test

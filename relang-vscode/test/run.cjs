@@ -402,6 +402,18 @@ exports.run = async () => {
         const text = await executionHover(selection.indexOf(name));
         assert.ok(text.some(value => value.includes('let ' + name + ': ' + type)), JSON.stringify(text));
     }
+    const cancellation = syntaxFixture('cancel.re');
+    const startCancel = cancellation.indexOf('tasks.cancel');
+    await replace(cancellation.slice(0, startCancel) + 'tasks.cancel(');
+    await expectDiagnostics(/^RL1/);
+    const invalidCancel = '[1, 2].cancel()';
+    await replace(cancellation.slice(0, startCancel) + invalidCancel);
+    await expectDiagnostics(/^RL2010$/, new vscode.Range(0, startCancel, 0, startCancel + invalidCancel.length));
+    await checkScopes('cancel.re', {
+        'meta.function.call.relang entity.name.function.call': ['timer', 'cancel', 'cancel', 'hasFailed'],
+    });
+    const stopped = await executionHover(cancellation.indexOf('stopped'));
+    assert.ok(stopped.some(value => value.includes('let stopped: Unit')), JSON.stringify(stopped));
     const unwrap = syntaxFixture('unwrap.re');
     await replace(unwrap.slice(0, unwrap.indexOf('.count') + 1));
     await expectDiagnostics(/^RL1/);

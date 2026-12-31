@@ -181,6 +181,104 @@ class GoldenRecoveryTest {
         }
     }
 
+    static class CancelCrash {
+        public static void main(String[] args) throws Exception {
+            var dir = Path.of(args[0]);
+            var worker = new DurableWorker(new CheckpointStore(dir.resolve("state"), args[1]),
+                    Source.create("relang", Files.readString(dir.resolve("worker.re"))), "v1", () -> 1001,
+                    boundary -> {
+                        if (boundary.name().equals(args[2])) Runtime.getRuntime().halt(86);
+                    });
+            if (args[2].equals("AFTER_TERMINAL")) worker.fireTimers();
+            else {
+                var operations = worker.load().state().getAwaitableTable().getAll();
+                var id = operations.values().stream().filter(h -> h.operation().kind() == Operation.Kind.REQUEST
+                        && h.isPending()).findFirst().orElseThrow().getId();
+                worker.dispatch(id, request -> {
+                    Files.writeString(dir.resolve("sent"), request.operationId(), java.nio.file.StandardOpenOption.CREATE_NEW);
+                    return request.argument();
+                });
+            }
+            fail("Missed " + args[2]);
+        }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void crashesOnCompletedWithdrawalThenAfterSendingTheSurvivingNotification(String format) throws Exception {
+        var code = """
+                let b = request("b", 7, 2, 1h)
+                await timer(1ms)
+                b.cancel()
+                request("notify", 42, 3, 10s)
+                5
+                """;
+        Files.writeString(temp.resolve("worker.re"), code);
+        var store = new CheckpointStore(temp.resolve("state"), format);
+        var source = Source.create("relang", code);
+        var host = new DurableWorker(store, source, "v1", () -> 1000, ignored -> {});
+        var root = host.run(null);
+        var b = root.state().getAwaitableTable().getAll().keySet().iterator().next();
+        run(CancelCrash.class, temp, format, "AFTER_TERMINAL", 86);
+        var done = store.read().state();
+        assertEquals(5L, done.terminalResult());
+        var withdrawn = done.getAwaitableTable().get(b);
+        assertEquals("requested", withdrawn.cancellationReason());
+        assertEquals(withdrawn.canceledFailure(1001), withdrawn.getResult());
+        assertEquals(List.of(), withdrawn.operation().attempts());
+        assertThrows(IllegalStateException.class, () -> host.dispatch(b, req -> fail("sent")));
+        assertFalse(Files.exists(temp.resolve("sent")));
+        var notify = List.copyOf(done.getAwaitableTable().getAll().values()).getLast();
+        var id = notify.getId();
+        assertEquals("notify", notify.operation().name());
+        assertEquals(11001, notify.operation().deadline());
+        assertEquals(3, notify.operation().maxAttempts());
+        run(CancelCrash.class, temp, format, "AFTER_DISPATCH", 86);
+        assertEquals(id, Files.readString(temp.resolve("sent")));
+        var reopened = new DurableWorker(store, source, "v1", () -> 1002, ignored -> {});
+        var saved = reopened.load();
+        assertEquals(saved.revision(), reopened.run(saved).revision());
+        var uncertain = saved.state().getAwaitableTable().get(id);
+        assertTrue(uncertain.operation().uncertain());
+        assertThrows(IllegalStateException.class, () -> reopened.dispatch(id, req -> fail("resent")));
+        var receipt = reopened.confirm(id, uncertain.operation().attempts().getFirst().id(), 42L, "ok");
+        assertEquals(5L, receipt.state().terminalResult());
+        var delivered = receipt.state().getAwaitableTable().get(id);
+        assertEquals(42L, delivered.getResult());
+        assertEquals(0, delivered.observations());
+        assertEquals(1, delivered.operation().attempts().size());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void queuedSuccessSurvivesCancellationWhenItsSendWasAlreadyInFlight(String format) throws Exception {
+        var code = """
+                let b = request("b", 7, 2, 1h)
+                await timer(1ms)
+                b.cancel()
+                await b
+                """;
+        Files.writeString(temp.resolve("worker.re"), code);
+        var store = new CheckpointStore(temp.resolve("state"), format);
+        var source = Source.create("relang", code);
+        var root = new DurableWorker(store, source, "v1", () -> 1000, ignored -> {}).run(null);
+        var b = root.state().getAwaitableTable().getAll().keySet().iterator().next();
+        run(CancelCrash.class, temp, format, "AFTER_DISPATCH", 86);
+        assertEquals(b, Files.readString(temp.resolve("sent")));
+        var host = new DurableWorker(store, source, "v1", () -> 1002, ignored -> {});
+        var paused = host.fireTimers().state();
+        var pending = paused.getAwaitableTable().get(b);
+        assertTrue(pending.isPending());
+        assertTrue(pending.operation().uncertain());
+        assertTrue(paused.getAwaitableTable().get(paused.getAwaitedHandleId()).isResolved());
+        var attempt = pending.operation().attempts().getFirst().id();
+        var done = host.confirm(b, attempt, 7L, "queued-success");
+        assertEquals(done.revision(), host.confirm(b, attempt, 7L, "queued-success").revision());
+        assertEquals(7L, done.state().terminalResult());
+        var result = done.state().getAwaitableTable().get(b);
+        assertFalse(result.cancellationRequested());
+        assertEquals(1, result.observations());
+        assertEquals(1, result.operation().attempts().size());
+    }
+
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void commitsTheBoundFailureAndBackupTogether(String format) throws Exception {
         var code = """

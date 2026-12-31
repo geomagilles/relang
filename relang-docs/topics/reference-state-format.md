@@ -2,7 +2,7 @@
 
 The same program can use different persistence protocols depending on its host.
 
-## Worker snapshot version 5
+## Worker snapshot version 6
 
 The file launcher, compiled executable and `DurableWorker` use a worker snapshot.
 JSON and Protobuf encode the same logical state. The file extension has no effect on the
@@ -90,8 +90,22 @@ the wait pending. The reply to command 0 lets the function return its owner's ID
 Use the host's `describe` operation to inspect the code version, suspension
 reasons, wait IDs, committed decisions and outstanding work. A host blocker
 can suspend a start with no wait ID. A pending wait can coexist with a blocker.
-Cancellation fixes the owner's outcome and prevents further sends. A late reply
+Canceling the owner fixes its outcome and prevents further sends. A late reply
 can still update the operation history.
+
+## Cancellation history
+
+The worker stores the first request reason in `AwaitableHandleProto`
+field 11, `cancellation_reason` (`cancellationReason` in JSON).
+The step protocol uses `StepOperation` field 9. The string is empty
+when the request flag is clear. A program request records `requested`
+and owner closure records `owner`. The worker also uses `sibling` for
+automatic group cleanup. A later success can coexist with a request.
+Use the operation result to determine whether cancellation took effect.
+
+The step host supplies [withdrawal evidence](reference-step.md#withdrawing-a-command)
+anew for each transition. Never reuse that evidence from a previous
+revision after reopening a store.
 
 ## Local references and external values
 
@@ -117,7 +131,7 @@ After a successful `catch` with an infallible fallback, a saved opaque
 reply can contain nested failures, but a top-level failure is invalid.
 The compiled slot descriptor `SuccessfulUnknown` preserves this check.
 
-The compiled module tag is `ReLang-step/12`. The compiled module carries
+The compiled module tag is `ReLang-step/13`. The compiled module carries
 the result type and linked declarations for checking data after restart.
 The reference runner uses
 `ReLang-runner/7` and `snapshotFormat` 6. Each product in a step value

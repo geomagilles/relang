@@ -472,6 +472,27 @@ class InstalledRunnerTests(unittest.IsolatedAsyncioTestCase):
     async def test_handle_identity_across_reopened_replies(self):
         await self.check_reply_orders(Path(FIXTURES) / "handle-identity", 2, 42)
 
+    async def test_withdraw_unsent_aliases(self):
+        source = ('let a = request("echo", 7, 1, 1h); '
+                  'let b = request("echo", 9, 1, 1h); '
+                  'let first: Int = await a catch return; [b, b].cancel(); '
+                  'if b.hasFailed() { first } else { 0 }')
+        sent = []
+
+        async def echo(work):
+            sent.append(work.argument)
+            return work.argument
+
+        async with Runner(source, self.path, "v1", actions={"echo": echo}) as runner:
+            start = await runner.start()
+            self.assertEqual([item.argument for item in start.requests], [7, 9])
+            done = await runner.deliver(start, start.requests[0])
+            self.assertEqual(done.result, 7)
+            self.assertEqual(done.requests, ())
+        async with Runner(source, self.path, "v1", actions={"echo": echo}) as runner:
+            self.assertEqual(await runner.status(), done)
+        self.assertEqual(sent, [7])
+
     async def test_stored_selection_across_reopened_replies(self):
         await self.check_reply_orders(Path(FIXTURES) / "wait-await", 2, 42)
 

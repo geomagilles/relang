@@ -387,6 +387,12 @@ final class TypeDiagnostics {
         );
     }
 
+    static Spec invalidCancellation(ReLangType receiver) {
+        return new Spec(DiagnosticCodes.TYPE_UNKNOWN_FIELD,
+                "Cannot cancel " + receiver.displayName(),
+                "Call `cancel()` on a handle or a list of handles.");
+    }
+
     static Spec unknownFieldOnType(String fieldName, ReLangType receiverType) {
         return new Spec(
                 DiagnosticCodes.TYPE_UNKNOWN_FIELD,

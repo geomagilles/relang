@@ -8,6 +8,7 @@ import com.oracle.truffle.api.library.ExportMessage;
 
 import java.io.Serial;
 import java.io.Serializable;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -31,11 +32,42 @@ public class AwaitableHandle implements TruffleObject, Serializable {
     private long sequence;
     private long observations;
     private long resolutionOrder;
-    private boolean cancellationRequested;
+    private String cancellationReason = "";
 
     public long resolutionOrder() { return resolutionOrder; }
-    public boolean cancellationRequested() { return cancellationRequested; }
-    void requestCancellation() { cancellationRequested = true; }
+    public boolean cancellationRequested() { return !cancellationReason.isEmpty(); }
+    public String cancellationReason() { return cancellationReason; }
+
+    public void requestCancellation(String reason) {
+        if (!reason.equals("requested") && !reason.equals("owner") && !reason.equals("sibling")) {
+            throw new IllegalArgumentException("Invalid cancellation reason");
+        }
+        if (!cancellationRequested()) cancellationReason = reason;
+    }
+
+    private String actionType() {
+        return switch (operation.kind()) {
+            case REQUEST -> operation.argument() == null ? "dispatch" : "host";
+            case RECEIVE -> "receive";
+            case TIMER -> "timer";
+            default -> throw new IllegalArgumentException("Expected a primitive action");
+        };
+    }
+
+    private Object actionName() {
+        return operation.kind() == Operation.Kind.TIMER ? ReLangNone.SINGLETON : operation.name();
+    }
+
+    public ReLangFailure canceledFailure(long time) {
+        if (!cancellationRequested()) throw new IllegalStateException("Missing cancellation request");
+        return canceledFailure(owner.executionId(), id, time, actionType(), actionName(), cancellationReason);
+    }
+
+    static ReLangFailure canceledFailure(String execution, String id, long time, String type, Object name, String reason) {
+        return ReLangFailure.create("ActionCanceled", execution, id, time, Map.of(
+                "actionType", type, "actionName", name, "canceledAt", new ReLangTimestamp(time),
+                "reason", new ReLangRecord("CancellationReason", Map.of("code", reason))));
+    }
 
     public long observations() { return observations; }
     void restoreObservations(long count) { observations = count; }
@@ -104,25 +136,30 @@ public class AwaitableHandle implements TruffleObject, Serializable {
 
     public void fail(Object failure) {
         if (!(failure instanceof ReLangFailure value)) throw new IllegalArgumentException("Expected Failure");
-        if (owner != null) checkFailure(value);
+        if (owner != null) checkFailure(value, false);
         complete(Status.FAILED, failure);
     }
 
-    void checkFailure(ReLangFailure failure) {
+    void checkFailure(ReLangFailure failure, boolean checkpointProjection) {
         switch (operation.kind()) {
             case REQUEST -> {
-                var family = operation.argument() == null ? "dispatch" : "host";
-                TransitionEngine.checkAction(failure, owner.executionId(), id, family, operation.name(), operation.timeoutMillis());
-            }
-            case RECEIVE -> {
-                TransitionEngine.checkAction(failure, owner.executionId(), id, "receive", operation.name());
-                // Worker checkpoint bytes omit the host cancellation fence.
-                if (!failure.getMessage().equals("ActionCanceled")
-                        || !"sibling".equals(((ReLangRecord) failure.member("reason")).getField("code"))) {
-                    throw new IllegalArgumentException("Invalid receive failure");
+                TransitionEngine.checkAction(failure, owner.executionId(), id, actionType(),
+                        operation.name(), operation.timeoutMillis());
+                // Compiled dispatch validates its separate ledger, including NoEffect proofs.
+                if (operation.argument() != null && !checkpointProjection && failure.getMessage().equals("ActionCanceled")
+                        && !cancellationReason.equals(((ReLangRecord) failure.member("reason")).getField("code"))) {
+                    throw new IllegalArgumentException("Unconfirmed cancellation verdict");
                 }
             }
-            case TIMER -> throw new IllegalArgumentException("A timer cannot fail");
+            case RECEIVE, TIMER -> {
+                TransitionEngine.checkAction(failure, owner.executionId(), id, actionType(), actionName());
+                if (!failure.getMessage().equals("ActionCanceled")) throw new IllegalArgumentException("Invalid local failure");
+                var code = ((ReLangRecord) failure.member("reason")).getField("code");
+                if (!"requested".equals(code) && !(operation.kind() == Operation.Kind.RECEIVE && "sibling".equals(code))
+                        || !checkpointProjection && !cancellationReason.equals(code)) {
+                    throw new IllegalArgumentException("Invalid local cancellation");
+                }
+            }
             case AND, OR -> {
                 failure.requireOrigin(owner.executionId(), id);
                 if (!owner.validAggregate(this, failure)) throw new IllegalArgumentException("Invalid aggregate failure");

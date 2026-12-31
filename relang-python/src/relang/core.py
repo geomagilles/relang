@@ -26,18 +26,19 @@ class Control:
     blocker_ids: tuple[str, ...] = ()
     canceled_operation_ids: tuple[str, ...] = ()
     fault_code: Optional[str] = None
+    withdrawable_operation_ids: tuple[str, ...] = ()
 
     def _proto(self):
         for number in (self.generation, self.revision):
             if type(number) is not int or not 0 < number < 1 << 64:
                 raise ValueError("Expected positive control generation and revision")
-        for ids in (self.blocker_ids, self.canceled_operation_ids):
+        for ids in (self.blocker_ids, self.canceled_operation_ids, self.withdrawable_operation_ids):
             checked = {values._text(item, name=True) for item in ids}
             if tuple(sorted(checked, key=lambda s: s.encode("utf-16-be"))) != ids:
                 raise ValueError("Expected sorted unique control IDs")
         return step.Control(generation=self.generation, revision=self.revision, lifecycle=self.lifecycle,
                             blocker_ids=self.blocker_ids, canceled_operation_ids=self.canceled_operation_ids,
-                            fault_code=self.fault_code)
+                            withdrawable_operation_ids=self.withdrawable_operation_ids, fault_code=self.fault_code)
 
 
 @dataclass(frozen=True)

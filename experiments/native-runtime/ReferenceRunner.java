@@ -3,6 +3,7 @@ import com.relang.module.ModuleBundle;
 import com.relang.module.ModuleLaunch;
 import com.relang.nodes.StateValueCodec;
 import com.relang.proto.ResumableStateProtos.LocalValue;
+import com.relang.proto.RunnerProtos.Publication;
 import com.relang.proto.StepProtos.Completion;
 import com.relang.proto.StepProtos.Dispatch;
 import com.relang.proto.StepProtos.StepResponse;
@@ -34,6 +35,16 @@ public final class ReferenceRunner {
         if (previous.getState().getBlockersCount() > 0 && operation == null) return previous;
         if (host.hasQueuedReply(id)) {
             if (operation != null) throw new IllegalStateException("Process the oldest queued reply first");
+            return host.processNext(id).response();
+        }
+        // A completed owner cannot run again, but its unsent work still expires.
+        // Deliver one clock event and let the journal exclude uncertain attempts.
+        if (previous.getState().hasResult() && !previous.getState().getResult().hasFailure()
+                && host.deliveries(id).stream().anyMatch(d -> !d.resolved()
+                && !d.cancellationRequested() && d.publication() == Publication.UNSENT
+                && d.command().hasDeadlineMillis() && d.command().getDeadlineMillis() <= now
+                && (operation == null || operation.equals(d.command().getOperationId())))) {
+            host.enqueueTick(id, now, now);
             return host.processNext(id).response();
         }
         for (var command : previous.getCommandsList()) {

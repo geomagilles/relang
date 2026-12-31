@@ -248,10 +248,17 @@ still update the operation ledger.
 | Dispatch | StepResponse.commands contains new work. StepState.operations retains history. The external host owns policy. | Requests carry the saved binding, deadline and attempt budget. |
 | Registration, release and cancellation | Cancellation flags in the operation table. No timer or receive support. | Ordered handle changes identify new registrations and withdrawals. |
 
-Project only eligible new commands. An intent created and canceled in one
-step stays in the operation history without a logical dispatch. The raw
-StepResponse still lists created commands. Check their cancellation flags
-before publication.
+Use `h.cancel()` or `tasks.cancel()` to request cancellation of each distinct
+pending primitive. The first reason survives recovery. A local timer or
+receive can be withdrawn immediately. To withdraw a prior unsent command,
+provide sorted `withdrawable_operation_ids` under the journal lock only when
+dispatch and a concurrent reply are impossible. Retain the identity and
+evidence of an uncertain send until settlement.
+
+Project only eligible new commands. A command withdrawn in its creation
+step stays in the operation history and is absent from the returned batch.
+Owner failure can leave pending commands in the batch. Check their
+cancellation flags before publication.
 
 Commit an Applied batch together. Keep a Rejected reply available for correction.
 A verified verdict or sender proof of non-invocation can yield
@@ -359,7 +366,7 @@ The artifact includes the selected function, qualified declarations and exact
 source texts with relative paths. Rebuilding with a changed dependency invalidates
 the checkpoint before dispatch. Restore with the original artifact.
 
-`ReLang-step/12` stores the compiler's language identity after the format tag.
+`ReLang-step/13` stores the compiler's language identity after the format tag.
 A different runtime identity rejects the module before reading any instructions.
 The [transfer contract](../development/decisions/013-transfer-contract.md)
 also stores the linked declarations and the result type. A transmitted
@@ -382,7 +389,7 @@ Encode `(a & b & c)` as `((a & b) & c)`. The reference runner uses
 `ReLang-runner/7` and `snapshotFormat` 6. Use ABI 3 with RLS3 frames. LocalValue field 18 carries the key type and ordered map entries.
 See [ordered products](../development/decisions/012-ordered-products.md).
 
-Keep `StepState` separate from [version 5 worker snapshots](#durable-execution). A step resumes
+Keep `StepState` separate from [version 6 worker snapshots](#durable-execution). A step resumes
 against the original module digest. The worker checks the source, compiler build, backend and host
 bindings. The two formats cannot be exchanged. Use the worker for `timer`, `request`, signal
 reception and `and` or `or` on awaitables. The step compiler rejects those operations.
@@ -446,7 +453,7 @@ use an ahead-of-time build of the interpreter without a runtime guest compiler.
 
 ### Durable execution
 
-The [version 5 worker snapshot](../development/decisions/011-immutable-map-snapshots.md) supports
+The [version 6 worker snapshot](../development/decisions/016-explicit-cancellation.md) supports
 JSON and [Protobuf](src/main/proto/resumable_state.proto). Both carry the same header,
 continuation, typed values, operation history, signals and terminal result. Use the same
 source, compiler build and host binding version across restarts. The worker's

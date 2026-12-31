@@ -76,6 +76,11 @@ configuration. For `RESUME` await `runner.resume(state)`. For `CANCEL` inspect
 the parked input and use `runner.cancel(state)` to close the execution.
 A failed guest call can still leave a committed receipt.
 
+The runner's `cancel` method acts on the entire execution. A
+[ReLang cancellation request](reference-cancellation.md#checking-an-external-action)
+can target one operation while the program continues. In either case,
+keep the original operation ID when reporting a late provider receipt.
+
 ### Using a provider receipt
 
 Find the request in `state.requests` by operation ID. Pass `request.command_key`

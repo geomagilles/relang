@@ -14,6 +14,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -153,17 +154,169 @@ class EngineReplayTest {
     }
 
     @Test
+    void withdrawsDistinctTimersThroughSettledAndSharedGraphsWithoutChangingTheWinner() {
+        var script = Source.create("relang", """
+                let first = timer(1ms)
+                let second = timer(1h)
+                let third = timer(2h)
+                let race = first or second
+                let join = second and third
+                await race;
+                [race, race].cancel()
+                join.cancel()
+                await timer(1ms)
+                await second
+                """);
+        var root = applied(ManagedTransition.apply(script, "v1", null, START));
+        var fired = new Envelope("job", "tick", 101, new TimerFired(root.commands().getFirst().operationId(), 101));
+        var next = applied(ManagedTransition.apply(script, "v1", root.state(), fired));
+        var checked = ResumableState.fromJson(ResumableState.fromProto(next.state()).toJson());
+        var handles = List.copyOf(checked.getAwaitableTable().getAll().values());
+        assertEquals(6, handles.size());
+        var first = handles.getFirst();
+        assertTrue(first.isResolved());
+        assertFalse(first.cancellationRequested());
+        assertEquals(first.getId(), handles.get(3).operation().winner());
+        assertEquals(handles.get(1).getId(), handles.get(4).operation().winner());
+        for (var timer : handles.subList(1, 3)) {
+            assertEquals("requested", timer.cancellationReason());
+            assertEquals(timer.canceledFailure(101), timer.getResult());
+        }
+        var gate = handles.getLast().getId();
+        assertEquals(List.of(new Release(handles.get(1).getId()), new Release(handles.get(2).getId()),
+                new RegisterTimer(gate, 102)), next.commands());
+        var resume = new Envelope("job", "resume", 102, new TimerFired(gate, 102));
+        var done = applied(ManagedTransition.apply(script, "v1", checked.toProto(), resume));
+        assertEquals(StateValueCodec.toProto(handles.get(1).getResult()), done.state().getTerminalResult());
+    }
+
+    @Test
+    void keepsTheFirstCancellationThroughOwnerClosureAndReconciliation() {
+        var script = Source.create("relang", "await request(\"pay\", 7, 2, 1h)");
+        var waiting = applied(ManagedTransition.apply(script, "v1", null, START)).state();
+        var state = ResumableState.fromProto(waiting);
+        var table = state.getAwaitableTable();
+        table.beginManaged("job", 101);
+        var id = waiting.getAwaitedHandleId();
+        var h = table.get(id);
+        h.operation().begin(101, "attempt");
+        var unsolicited = state.toProto();
+        table.cancel(h);
+        table.cancel(h);
+        assertTrue(h.isPending());
+        assertTrue(h.operation().uncertain());
+        state.advanceRevision(false);
+        var restored = ResumableState.fromJson(state.toJson()).toProto();
+        var cancel = new Envelope("job", "cancel", 102, new Cancel());
+        var closed = applied(ManagedTransition.apply(script, "v1", restored, cancel));
+        assertEquals(List.of(), closed.commands());
+        assertEquals("requested", closed.state().getAwaitablesOrThrow(id).getCancellationReason());
+        var proof = new Envelope("job", "proof", 103, new Invalidated(id, "attempt", "fenced", true, true));
+        var absent = applied(ManagedTransition.apply(script, "v1", closed.state(), proof)).state();
+        assertEquals(StateValueCodec.toProto(h.canceledFailure(103)), absent.getAwaitablesOrThrow(id).getResult());
+        var conflict = ReLangFailure.create("ActionCanceled", "job", id, 103, Map.of(
+                "actionType", "host", "actionName", "pay", "canceledAt", new ReLangTimestamp(103),
+                "reason", new ReLangRecord("CancellationReason", Map.of("code", "owner"))));
+        var wrong = new Envelope("job", "wrong", 103, new Confirmed(id, "attempt", StateValueCodec.toProto(conflict), "bad"));
+        assertInstanceOf(Rejected.class, ManagedTransition.apply(script, "v1", closed.state(), wrong));
+        var confirmed = new Envelope("job", "canceled", 103,
+                new Confirmed(id, "attempt", StateValueCodec.toProto(h.canceledFailure(103)), "ok"));
+        assertInstanceOf(Rejected.class, ManagedTransition.apply(script, "v1", unsolicited, confirmed));
+        var canceled = applied(ManagedTransition.apply(script, "v1", closed.state(), confirmed)).state();
+        var result = canceled.getAwaitablesOrThrow(id);
+        assertEquals(StateValueCodec.toProto(h.canceledFailure(103)), result.getResult());
+        for (var invalid : List.of(result.toBuilder().setCancellationReason("owner").build(),
+                result.toBuilder().clearCancellationRequested().clearCancellationReason().build())) {
+            var damaged = canceled.toBuilder().putAwaitables(id, invalid).clearChecksum();
+            damaged.setChecksum(SnapshotCodec.checksum(damaged.build()));
+            assertThrows(SnapshotException.class, () -> ResumableState.fromProto(damaged.build()));
+        }
+        var mirror = ResumableState.fromProto(canceled).checkpointView();
+        assertFalse(mirror.getAwaitableTable().get(id).cancellationRequested());
+        assertEquals(result.getResult(), mirror.toProto().getAwaitablesOrThrow(id).getResult());
+        var reply = new Envelope("job", "receipt", 103, new Confirmed(id, "attempt", StateValueCodec.toProto(7L), "ok"));
+        var paid = applied(ManagedTransition.apply(script, "v1", closed.state(), reply)).state();
+        assertEquals("CANCELED", paid.getHeader().getLifecycle());
+        assertEquals(7L, paid.getAwaitablesOrThrow(id).getResult().getLongValue());
+        assertEquals("requested", paid.getAwaitablesOrThrow(id).getCancellationReason());
+        assertEquals(0, paid.getAwaitablesOrThrow(id).getObservations());
+    }
+
+    @Test
+    void withdrawalCanWakeGuestAndCancelTheNowUnsentRequest() {
+        var script = Source.create("relang", """
+                let b = request("echo", 9, 2, 1h)
+                await timer(1ms)
+                b.cancel()
+                b.hasFailed()
+                """);
+        var root = applied(ManagedTransition.apply(script, "v1", null, START));
+        var state = ResumableState.fromProto(root.state());
+        var table = state.getAwaitableTable();
+        table.beginManaged("job", 100);
+        var id = root.commands().getFirst().operationId();
+        var h = table.get(id);
+        h.operation().begin(100, "attempt");
+        state.advanceRevision(false);
+        var tick = new Envelope("job", "tick", 101, new TimerFired(state.getAwaitedHandleId(), 101));
+        var blocked = applied(ManagedTransition.apply(script, "v1", state.toProto(), tick)).state();
+        assertFalse(blocked.getAwaitablesOrThrow(id).hasResult());
+        var withdraw = new Envelope("job", "withdraw", 102, new Withdrawn(id, "attempt"));
+        var done = applied(ManagedTransition.apply(script, "v1", blocked, withdraw));
+        assertEquals(StateValueCodec.toProto(true), done.state().getTerminalResult());
+        assertEquals(List.of(new RequestCancellation(id)), done.commands());
+        var canceled = done.state().getAwaitablesOrThrow(id);
+        assertEquals(0, canceled.getOperation().getAttemptsCount());
+        assertEquals("requested", canceled.getCancellationReason());
+        h.requestCancellation("requested");
+        assertEquals(StateValueCodec.toProto(h.canceledFailure(102)), canceled.getResult());
+        for (var wrong : List.of(canceled.toBuilder().setResult(StateValueCodec.toProto(9L)).build(),
+                canceled.toBuilder().setCancellationReason("owner").build(),
+                canceled.toBuilder().setResult(StateValueCodec.toProto(h.canceledFailure(103))).build())) {
+            var damaged = done.state().toBuilder().putAwaitables(id, wrong).build();
+            assertInstanceOf(Rejected.class, ManagedProtocol.project(blocked, withdraw, damaged));
+        }
+    }
+
+    @Test
+    void rejectsMalformedCancellationEvidenceInBothCodecs() throws IOException {
+        var script = Source.create("relang", "let h = timer(1h); h.cancel(); await timer(1s);");
+        var state = applied(ManagedTransition.apply(script, "v1", null, START)).state();
+        var canceled = state.getAwaitablesMap().values().stream().filter(h -> h.getCancellationRequested())
+                .findFirst().orElseThrow();
+        for (var invalid : List.of(canceled.toBuilder().clearCancellationReason().build(),
+                canceled.toBuilder().clearCancellationRequested().build(),
+                canceled.toBuilder().clearCancellationRequested().clearCancellationReason().build(),
+                canceled.toBuilder().setCancellationReason("bogus").build(),
+                canceled.toBuilder().setCancellationReason("owner").build())) {
+            var changed = state.toBuilder().putAwaitables(canceled.getId(), invalid).clearChecksum();
+            changed.setChecksum(SnapshotCodec.checksum(changed.build()));
+            assertThrows(SnapshotException.class, () -> ResumableState.fromProto(changed.build()));
+            var json = com.google.gson.JsonParser.parseString(ResumableState.fromProto(state).toJson()).getAsJsonObject();
+            var handle = json.getAsJsonObject("awaitables").getAsJsonObject(canceled.getId());
+            handle.addProperty("cancellationRequested", invalid.getCancellationRequested());
+            handle.addProperty("cancellationReason", invalid.getCancellationReason());
+            json.addProperty("checksum", java.util.HexFormat.of().formatHex(changed.getChecksum().toByteArray()));
+            assertThrows(SnapshotException.class, () -> ResumableState.fromJson(json.toString()));
+        }
+        var mirror = ResumableState.fromProto(state).checkpointView();
+        var json = mirror.toJson().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        assertEquals(mirror.toProto(), ResumableState.readCheckpointView(json, false).toProto());
+        assertEquals(mirror.toProto(), ResumableState.readCheckpointView(mirror.toProtoBytes(), true).toProto());
+    }
+
+    @Test
     void refusesMalformedProductArityAndUnsupportedWorkerFormats() {
         var script = Source.create("relang", "let p = (1 & 2); await timer(1ms); p;");
         var waiting = applied(ManagedTransition.apply(script, "v1", null, START)).state();
-        assertEquals(5, waiting.getHeader().getSnapshotVersion());
+        assertEquals(6, waiting.getHeader().getSnapshotVersion());
         var json = ResumableState.fromProto(waiting).toJson();
-        for (int version : List.of(4, 6)) {
+        for (int version : List.of(5, 7)) {
             var changed = waiting.toBuilder().setHeader(waiting.getHeader().toBuilder().setSnapshotVersion(version));
             changed.clearChecksum();
             changed.setChecksum(SnapshotCodec.checksum(changed.build()));
             assertThrows(SnapshotException.class, () -> ResumableState.fromProto(changed.build()).validate());
-            var invalid = json.replace("\"snapshotVersion\":5", "\"snapshotVersion\":" + version);
+            var invalid = json.replace("\"snapshotVersion\":6", "\"snapshotVersion\":" + version);
             assertThrows(SnapshotException.class, () -> ResumableState.fromJson(invalid));
         }
         var product = com.google.gson.JsonParser.parseString("{\"__type\":\"product\",\"value\":[1,2,3]}");

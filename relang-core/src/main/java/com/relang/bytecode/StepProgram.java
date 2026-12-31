@@ -244,6 +244,12 @@ public final class StepProgram {
         }
         if (restored != null) restored.actions().timeouts = timeouts;
         var canceled = checkedIds(previous, request.getControl().getCanceledOperationIdsList());
+        var withdrawable = checkedIds(previous, request.getControl().getWithdrawableOperationIdsList());
+        if (!withdrawable.isEmpty() && (!previous.hasCheckpoint() || request.getValidateOnly()
+                || request.hasCancel() || request.hasSetBlockers() || request.getControl().getRevision() == 0
+                || request.getControl().getGeneration() == 0 || !request.getControl().getLifecycle().equals("Running"))) {
+            throw new StepException(INVALID_REQUEST, "Withdrawal proof requires a live step");
+        }
         if (request.getValidateOnly()) {
             if (!start || request.getDeferStart()) throw new StepException(INVALID_REQUEST, "Expected admission start");
             return StepResponse.newBuilder().setValidated(true).build();
@@ -263,6 +269,13 @@ public final class StepProgram {
             return response(next.clearBlockers().addAllBlockers(blockers), List.of());
         }
         var settlements = settle(request, next, canceled, position.origins());
+        for (var operation : next.getOperationsList()) {
+            var id = operation.getCommand().getOperationId();
+            if (withdrawable.contains(id) && (operation.getCancellationRequested() || canceled.contains(id)
+                    || !operation.getReplyDigest().isEmpty())) {
+                throw new StepException(INVALID_REQUEST, "Conflicting withdrawal proof");
+            }
+        }
         if (previous.getBlockersCount() != 0 && !settlements.isEmpty()) {
             throw new StepException(INVALID_REQUEST, "Keep the completion queued while suspended by the host");
         }
@@ -276,6 +289,7 @@ public final class StepProgram {
                 TransitionEngine.resolve(handles.get(reply.getOperationId()), StateValueCodec.fromProto(reply.getValue(), null));
             }
             if (request.hasTick()) handles.beginStep(previous.getExecutionId(), request.getNowMillis(), previous.getNextOperation());
+            handles.withdrawableDispatches(withdrawable);
         }
         var trigger = switch (request.getEventCase()) {
             case START -> request.getDeferStart() ? Trigger.DEFER : Trigger.START;
@@ -461,8 +475,9 @@ public final class StepProgram {
 
     private static void requestCancellation(StepState.Builder next) {
         for (int i = 0; i < next.getOperationsCount(); i++) {
-            if (next.getOperations(i).getReplyDigest().isEmpty()) {
-                next.getOperationsBuilder(i).setCancellationRequested(true);
+            var op = next.getOperations(i);
+            if (op.getReplyDigest().isEmpty() && !op.getCancellationRequested()) {
+                next.getOperationsBuilder(i).setCancellationRequested(true).setCancellationReason("owner");
             }
         }
     }
@@ -490,7 +505,17 @@ public final class StepProgram {
                 throw new IllegalArgumentException("Unconfirmed local failure origin");
             }
             checkDispatch(failure, execution, source.getCommand());
+            checkCancellation(failure, source, true);
         }
+    }
+
+    private static boolean validCancellation(StepOperation operation, boolean canceling) {
+        return switch (operation.getCancellationReason()) {
+            case "" -> !operation.getCancellationRequested();
+            case "requested" -> operation.getCancellationRequested();
+            case "owner" -> operation.getCancellationRequested() && canceling;
+            default -> false;
+        };
     }
 
     private Origins checkOperations(StepState state) {
@@ -507,7 +532,7 @@ public final class StepProgram {
             if (ordinal <= previous || ordinal >= state.getNextOperation()
                     || !id.equals(AwaitableTable.stepOperationId(state.getExecutionId(), ordinal))
                     || operations.put(id, operation) != null || command.getAction().isBlank()
-                    || operation.getCancellationRequested() && !canceling
+                    || !validCancellation(operation, canceling)
                     || !operation.getUnknownFields().asMap().isEmpty() || !command.getUnknownFields().asMap().isEmpty()) {
                 throw new IllegalArgumentException("Invalid step operation");
             }
@@ -522,7 +547,7 @@ public final class StepProgram {
             var order = operation.getResolutionOrder();
             if (operation.getReplyDigest().isEmpty()) {
                 pending++;
-                if (operation.getCancellationRequested() != canceling
+                if (canceling && !operation.getCancellationRequested()
                         || order != 0 || operation.getFailed() || !operation.getArgumentDigest().isEmpty()
                         || state.hasCheckpoint() && !live.containsKey(id)) {
                     throw new IllegalArgumentException("Invalid pending operation");
@@ -548,6 +573,8 @@ public final class StepProgram {
             var order = handle.getResolutionOrder();
             if (operation == null || handle.getSequence() != operation.getOrdinal() + 1
                     || handle.getCreatedAt() != operation.getCreatedAt() || order != operation.getResolutionOrder()
+                    || handle.getCancellationRequested() != operation.getCancellationRequested()
+                    || !handle.getCancellationReason().equals(operation.getCancellationReason())
                     || handle.getStatus().equals("FAILED") != operation.getFailed()
                     || handle.hasResult() && !operation.getReplyDigest().equals(replyDigest(handle.getResult()))) {
                 throw new IllegalArgumentException("Operation does not match live handle");
@@ -591,7 +618,7 @@ public final class StepProgram {
             var failed = handle.getResult().hasFailure();
             if (handle.getId().isBlank()
                     || handle.getSequence() <= 0 || handle.getSequence() > next || !sequences.add(handle.getSequence())
-                    || handle.getCancellationRequested() || handle.getObservations() < 0
+                    || handle.getObservations() < 0
                     || pending && (handle.getObservations() != 0 || handle.getResolutionOrder() != 0)
                     || !pending && (handle.getResolutionOrder() <= 0 || handle.getResolutionOrder() > maxOrder
                             || !resolutions.add(handle.getResolutionOrder()))
@@ -697,10 +724,23 @@ public final class StepProgram {
     }
 
     private StepResponse response(StepState.Builder next, Actions actions) {
-        next.setNextOperation(actions.handles.nextOperation()).setResolutionCount(actions.handles.resolutionCount());
-        next.addAllOperations(actions.operations);
+        int existing = next.getOperationsCount();
+        next.setNextOperation(actions.handles.nextOperation()).addAllOperations(actions.operations);
+        // The continuation may no longer retain a canceled alias. Use the evaluation table,
+        // including new dispatches, to commit each withdrawal in guest resolution order.
+        next.setResolutionCount(actions.handles.resolutionCount());
+        for (int i = 0; i < next.getOperationsCount(); i++) {
+            var op = next.getOperations(i);
+            if (!op.getReplyDigest().isEmpty() || op.getCancellationRequested()) continue;
+            var handle = actions.handles.get(op.getCommand().getOperationId());
+            if (!handle.cancellationRequested()) continue;
+            next.getOperationsBuilder(i).setCancellationRequested(true).setCancellationReason(handle.cancellationReason());
+            if (!handle.isPending()) {
+                compact(next.getOperationsBuilder(i), StateValueCodec.toProto(handle.getResult()), handle.resolutionOrder());
+            }
+        }
         if (TransitionEngine.cancelExternal(false, next.getResult())) requestCancellation(next);
-        return response(next, actions.operations);
+        return response(next, next.getOperationsList().subList(existing, next.getOperationsCount()));
     }
 
     private StepResponse response(StepState.Builder next, List<StepOperation> created) {
@@ -708,7 +748,9 @@ public final class StepProgram {
         checkStateDepth(state);
         // Fail while the host still holds a state that it can submit again.
         var response = StepResponse.newBuilder().setState(state);
-        for (var operation : created) response.addCommands(operation.getCommand());
+        for (var operation : created) {
+            if (operation.getReplyDigest().isEmpty()) response.addCommands(operation.getCommand());
+        }
         var result = response.build();
         var bound = state.getIntegerProfile().getSnapshotBytes();
         if (result.getSerializedSize() + 8L > bound || reservedStateSize(state) > MAX_STATE_BYTES) {
@@ -742,10 +784,21 @@ public final class StepProgram {
 
     /** Validate a reply against its originating command before durable admission, including late replies. */
     public void validateReply(Completion reply, StepState state, Dispatch command) {
-        validateReply(reply, restore(state, false).origins(), command);
+        validateReply(reply, restore(state, false).origins(), command, false);
     }
 
-    private void validateReply(Completion reply, Origins origins, Dispatch command) {
+    private static void checkCancellation(Object value, StepOperation operation, boolean hostVerdict) {
+        if (!(value instanceof ReLangFailure failure) || !failure.getMessage().equals("ActionCanceled")) return;
+        // A fenced NoEffect can rely on a host request outside the saved guest position.
+        // Its settled projection has the same proof, but an ordinary Completion does not.
+        var expected = operation != null && operation.getCancellationRequested()
+                ? operation.getCancellationReason() : hostVerdict ? "requested" : null;
+        if (expected == null || !expected.equals(((ReLangRecord) failure.member("reason")).getField("code"))) {
+            throw new IllegalArgumentException("Unconfirmed cancellation verdict");
+        }
+    }
+
+    private void validateReply(Completion reply, Origins origins, Dispatch command, boolean hostVerdict) {
         if (!command.getOperationId().equals(reply.getOperationId())) {
             throw new StepException(INVALID_REQUEST, "Mismatched command");
         }
@@ -754,6 +807,7 @@ public final class StepProgram {
         try {
             ReLangFailure.requireExternal(value);
             checkDispatch(value, origins.execution(), command);
+            checkCancellation(value, origins.operations().get(reply.getOperationId()), hostVerdict);
             // Only the top-level failure can introduce a new local origin. Its identity must still be unique.
             ReLangFailure.forEach(value, failure -> origins.validate(failure, failure == value));
         } catch (IllegalArgumentException invalid) {
@@ -845,7 +899,7 @@ public final class StepProgram {
             if (!operation.getCommand().getOperationId().equals(reply.getOperationId())) continue;
             // Only a valid provider outcome can require retention. A malformed host verdict is refused.
             if (request.hasNoEffect()) validateProof(request, operation, canceled.contains(reply.getOperationId()));
-            validateReply(reply, origins, operation.getCommand());
+            validateReply(reply, origins, operation.getCommand(), request.hasNoEffect());
             if (operation.getReplyDigest().isEmpty()) {
                 IntegerLimits.checkValue(reply.getValue(), next.getIntegerProfile(),
                         request.hasCompletion() ? "completion.value" : "no_effect.failure", "retain");
@@ -876,10 +930,10 @@ public final class StepProgram {
             if (!(supplied instanceof ReLangFailure failure) || !failure.getMessage().equals("ActionCanceled")) {
                 throw new StepException(INVALID_REQUEST, "Expected a cancellation verdict");
             }
-            var reason = (ReLangRecord) failure.detail().getField("reason");
+            var reason = operation.getCancellationRequested() ? operation.getCancellationReason() : "requested";
             expected = ReLangFailure.create("ActionCanceled", execution, action.getOperationId(), time, Map.of(
                     "actionType", "dispatch", "actionName", action.getAction(), "canceledAt", new ReLangTimestamp(time),
-                    "reason", new ReLangRecord("CancellationReason", Map.of("code", reason.getField("code")))));
+                    "reason", new ReLangRecord("CancellationReason", Map.of("code", reason))));
         } else if (action.hasDeadlineMillis() && action.getDeadlineMillis() <= time) {
             expected = timeout(execution, action, time);
         } else {
@@ -942,7 +996,7 @@ public final class StepProgram {
         for (var reply : response.getSettledActionsList()) {
             var index = pending.remove(reply.getOperationId());
             if (index == null) throw new StepException(INVALID_REQUEST, "Unknown or repeated settlement");
-            validateReply(reply, origins, previous.getOperations(index).getCommand());
+            validateReply(reply, origins, previous.getOperations(index).getCommand(), true);
             if (response.hasTerminalPanic()) {
                 IntegerLimits.checkValue(reply.getValue(), previous.getIntegerProfile(), "settled_actions.value", "retain");
             }
@@ -952,15 +1006,17 @@ public final class StepProgram {
     }
 
     private static void recordCompletion(StepState.Builder next, int index, Completion reply) {
-        var operation = next.getOperations(index);
         var order = next.getResolutionCount() + 1;
+        next.setResolutionCount(order);
+        compact(next.getOperationsBuilder(index), reply.getValue(), order);
+    }
+
+    private static void compact(StepOperation.Builder operation, LocalValue value, long order) {
         var command = operation.getCommand();
-        var value = reply.getValue();
-        next.setResolutionCount(order).setOperations(index, operation.toBuilder()
-                .setArgumentDigest(replyDigest(command.getArgument()))
+        operation.setArgumentDigest(replyDigest(command.getArgument()))
                 .setCommand(command.toBuilder().clearArgument())
                 .setReplyDigest(replyDigest(value))
-                .setResolutionOrder(order).setFailed(value.hasFailure()));
+                .setResolutionOrder(order).setFailed(value.hasFailure());
     }
 
     // External values must be self-contained even inside nested products and records.

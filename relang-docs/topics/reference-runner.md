@@ -73,7 +73,12 @@ Inspect `describe` before replacing the list with `setBlockers`. Keep every
 reason that still applies. Clearing one of two blockers leaves the other active.
 Once all are cleared, use `resume` to run a ready start or continuation.
 
-Use `cancel` to close the owner and prevent new sends. Repeating cancellation
+A program can [cancel an individual dispatch](reference-step.md#withdrawing-a-command)
+and continue. A queued reply can still settle that dispatch. On a
+successful return, check for outstanding commands before retiring the
+store. An eligible notification can still need delivery after restart.
+
+Use the runner's `cancel` command to close the owner and prevent new sends. Repeating cancellation
 cannot replace an existing terminal result. A verified late reply can still
 settle a previously sent operation. If the runner reports an unknown execution,
 check the store path and ID before creating anything. A new execution would

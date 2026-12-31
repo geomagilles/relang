@@ -219,6 +219,12 @@ for cause order. The schema also describes child and compensation failures.
 The current language has no operation to start a child or register a correction.
 Returning a failure through a normal function preserves the original variant.
 
+An [explicit cancellation](reference-cancellation.md) that takes effect
+produces `ActionCanceled` with `reason.code` equal to `"requested"` if
+the program made the first request. The worker also records `"owner"`
+for owner closure and `"sibling"` for automatic group cleanup.
+A request alone leaves room for a successful reply.
+
 ## Diagnostics and panics
 
 A compiler diagnostic such as [RL2001](reference-cli.md#reading-a-diagnostic)

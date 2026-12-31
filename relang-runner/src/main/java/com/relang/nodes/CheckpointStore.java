@@ -294,9 +294,7 @@ public final class CheckpointStore {
 
     private Loaded readCheckpoint(byte[] bytes) throws IOException {
         try {
-            var state = protobuf ? ResumableState.fromProtoBytes(bytes)
-                    : ResumableState.fromJson(new String(bytes, StandardCharsets.UTF_8));
-            state.validate();
+            var state = ResumableState.readCheckpointView(bytes, protobuf);
             return new Loaded(revision(state), state);
         } catch (SnapshotException e) {
             throw e;
