@@ -3324,12 +3324,14 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         if (inPredicate) addError(ctx, TypeDiagnostics.awaitInPredicate(prefix));
         if (nonCompleting.contains(ctx.expr()) || invalid.contains(ctx.expr())) return ReLangType.UnknownType.INSTANCE;
         if (inner instanceof ReLangType.UnknownType) {
-            if (select) addError(ctx, TypeDiagnostics.hiddenSource());
+            if (select) addError(ctx, TypeDiagnostics.unknownSelection());
             return ReLangType.UnknownType.INSTANCE;
         }
         var results = new LinkedHashSet<ReLangType>();
+        boolean hasHandle = false;
         for (var alternative : choices(inner)) {
             if (alternative instanceof ReLangType.AwaitableType handle) {
+                hasHandle = true;
                 if (select && handle.source() == null) {
                     addError(ctx, TypeDiagnostics.hiddenSource());
                     return ReLangType.UnknownType.INSTANCE;
@@ -3342,6 +3344,10 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 addError(ctx, TypeDiagnostics.invalidAwaitOperand(prefix, inner));
                 return ReLangType.UnknownType.INSTANCE;
             }
+        }
+        if (!hasHandle) {
+            addError(ctx, TypeDiagnostics.invalidAwaitOperand(prefix, inner));
+            return ReLangType.UnknownType.INSTANCE;
         }
         // An opaque reply includes failure. Keep any known alternatives from
         // other handles or explicit absence for the destination type check.

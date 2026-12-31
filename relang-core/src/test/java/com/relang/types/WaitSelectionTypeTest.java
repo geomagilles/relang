@@ -88,6 +88,32 @@ class WaitSelectionTypeTest {
     }
 
     @Test
+    void absenceAndFailureOnlyPassThroughAlongsideAHandle() {
+        for (var prefix : List.of("wait ", "await ")) {
+            for (var type : List.of("None", "Failure", "ActionFailed", "Failure | None")) {
+                var code = "fn f(value: " + type + ") = " + prefix + "value";
+                var error = assertThrows(ReLangTypeCheckException.class, () -> check(code)).getErrors().getFirst();
+                assertEquals("RL2008", error.code());
+                assertEquals(prefix + "value", error.sourceSnippet());
+            }
+            var literal = assertThrows(ReLangTypeCheckException.class, () -> check(prefix + "none"));
+            assertEquals("RL2008", literal.getErrors().getFirst().code());
+            check("type Clock = Awaitable<Timestamp, *Timestamp> fn f(h: !Clock?) = " + prefix + "h");
+        }
+    }
+
+    @Test
+    void distinguishesAnOpaqueReplyFromAHiddenHandle() {
+        var failure = assertThrows(ReLangTypeCheckException.class,
+                () -> check("let x = await request(\"echo\", 1, 1, 1h) catch return; wait x"));
+        var error = failure.getErrors().getFirst();
+        assertEquals("RL2008", error.code());
+        assertEquals("wait x", error.sourceSnippet());
+        assertEquals("Cannot wait on a value of unknown type", error.message());
+        assertEquals("Apply `wait` to the original operation handle.", error.help());
+    }
+
+    @Test
     void distinguishesInvalidOperandsAndAllowsTryCalls() {
         var error = assertThrows(ReLangTypeCheckException.class, () -> check("wait 42")).getErrors().getFirst();
         assertEquals("RL2008", error.code());

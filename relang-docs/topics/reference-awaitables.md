@@ -107,6 +107,10 @@ result contains another handle, `await` leaves it in the returned data.
 
 ### Missing handles and absent replies
 
+The operand type must include a handle. A bare `none` or a failure
+alone gives `RL2008`. To select an operation with an unknown reply type,
+apply `wait` to the original handle before collecting its reply.
+
 An optional handle may be missing altogether. In that case `await` returns
 `none` immediately. An operation that succeeds with `none` still has a
 handle. Here the example worker echoes `none` in one reply. The program

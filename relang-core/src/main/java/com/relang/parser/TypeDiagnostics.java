@@ -357,6 +357,11 @@ final class TypeDiagnostics {
                 "Use `catch` on a value that can be a Failure. Use `??` for absence.");
     }
 
+    static Spec unknownSelection() {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_AWAIT, "Cannot wait on a value of unknown type",
+                "Apply `wait` to the original operation handle.");
+    }
+
     static Spec hiddenSource() {
         return new Spec(DiagnosticCodes.TYPE_INVALID_AWAIT, "Cannot wait on a handle with a hidden source",
                 "Use `await` to collect the result or preserve the source type with `Awaitable<T, S>`.");

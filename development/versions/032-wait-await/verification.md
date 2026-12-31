@@ -65,3 +65,15 @@ in 10m 26s. Core 2,320, runner 629, LSP 63 and documentation 307
 passed with no JUnit skips. All 265 JVM fixtures, 13 adapter checks,
 54 Python tests and grammar validation passed. Full standard verification
 and PR review remain pending at publication. Native checks remain on hold.
+
+## 2026-12-31 UTC — PR 104 review
+
+Reproduced both findings on c6c9f8e. Require at least one handle in a
+known operand type. Both prefixes now report RL2008 for None, Failure,
+ActionFailed and Failure | None alone. Optional and fallible handles
+retain pass-through behavior. A wait on an opaque reply now points to
+the original operation handle. WaitSelectionTypeTest checks the location
+and advice. Updated the guide and repeated independent review.
+The focused core pass and JVM probes confirmed both fixes.
+`./gradlew --no-daemon --continue verifyFast` passed again in 10m 20s,
+reusing the corrected 2,322 core tests.
