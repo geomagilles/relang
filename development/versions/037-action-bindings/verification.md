@@ -66,3 +66,17 @@ and compiled linkedPaymentRestarts, the native compiler, shared library,
 CheckReference.linkedActions (restart and queued delivery), C runner,
 native bytecode and the installed SDK payment reopen test. No native
 execution in 037. No live or non-repeatable provider support.
+
+## 2026-12-31 UTC — Review of f7b690e
+
+The managed branch for caller deadlines lacked direct coverage. Added
+`PaymentWorkerTest.callerDeadlineRejectsLocallyAcrossAnIndependentWait`.
+`./gradlew :relang-runner:test --tests '*PaymentWorkerTest.callerDeadline*'` passed on JSON and Protobuf with
+zero, negative and overflowing durations. No dispatch or attempt was
+possible, including after reopening the checkpoint. An independent timer
+resumed the owner with the original InvalidRequest. No runtime change
+was needed. RFC 020 records why the final fence must accompany verified
+family evidence. Independent rechecks cleared the decision and tests.
+
+On the same indexed environment `verifyFast` passed again in 12m 34s
+(13 executed, 35 up-to-date), including all 275 JVM conformance cases.

@@ -40,6 +40,48 @@ class PaymentWorkerTest {
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void callerDeadlineRejectsLocallyAcrossAnIndependentWait(String format) throws Exception {
+        var source = """
+                import * as payments from payments
+                import ChargeResult, Order from payments
+                fn process(order: Order, deadline: Duration): ChargeResult | Failure {
+                    let charge = payments.chargeWithin(order, deadline)
+                    await timer(1ms)
+                    await charge
+                }
+                """;
+        var bundle = new ModuleBundle("checkout", Map.of("checkout", source,
+                "payments", checkout().sources().get("payments")));
+        long now = Long.MAX_VALUE - 10;
+        for (long millis : new long[]{0, -1, 11}) {
+            var path = temp.resolve("state-" + millis);
+            var store = new CheckpointStore(path, format);
+            var arguments = ORDER.replace("]", ",{\"$type\":\"$duration\",\"value\":" + millis + "}]");
+            var id = DurableWorker.start(store, bundle, ENTRY, arguments, DEFAULT_BINDINGS, () -> now);
+            var trace = new ArrayList<String>();
+            var worker = DurableWorker.open(store, bundle, DEFAULT_BINDINGS, () -> now).withTrace(trace::add);
+            var waiting = withPolicies(Map.of(CHARGE, new Policy(1, 10)), () -> worker.resume(id));
+            var table = waiting.state().getAwaitableTable();
+            var charge = table.getAll().values().stream()
+                    .filter(handle -> CHARGE.equals(handle.operation().name())).findFirst().orElseThrow();
+            var expected = PaymentBinding.invalid(id, charge.getId(), now, CHARGE);
+            assertEquals(expected, charge.getResult());
+            assertTrue(charge.operation().attempts().isEmpty());
+            assertTrue(trace.toString().contains("RegisterTimer"));
+            assertFalse(trace.toString().contains("Dispatch"));
+            assertTrue(store.inspect(initialBuild(store), ignored -> {}).dispatchKeys().isEmpty());
+            var reopened = DurableWorker.open(new CheckpointStore(path, format), bundle, DEFAULT_BINDINGS,
+                    () -> Long.MAX_VALUE);
+            assertThrows(IllegalStateException.class, () -> reopened.dispatch(charge.getId(), request -> fail()));
+            assertEquals(waiting.revision(), reopened.fireTimer(charge.getId()).revision());
+            var done = reopened.fireTimers();
+            assertEquals(expected, done.state().terminalResult());
+            assertTrue(done.state().getAwaitableTable().get(charge.getId()).operation().attempts().isEmpty());
+            assertEquals(done.revision(), reopened.fireTimers().revision());
+        }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void repairsDeploymentPolicyBeforeCreatingAnyWork(String format) throws Exception {
         var path = temp.resolve("state");
         var store = new CheckpointStore(path, format);

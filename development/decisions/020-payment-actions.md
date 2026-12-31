@@ -1,6 +1,9 @@
 # 020 — Pin linked payment actions and validate family outcomes
 
-Proposed for [037](../versions/037-action-bindings/README.md) at
+**Accepted 2026-12-31 after independent review, [PR 114 review](https://github.com/geomagilles/relang/pull/114#pullrequestreview-6577992013)
+and [JVM verification](../versions/037-action-bindings/verification.md).**
+
+Applies to [037](../versions/037-action-bindings/README.md) at
 `3195b864788809ef6384afd13fcf26a0c424f2ac`, with current declaration
 syntax and the 067 positional rule. Applies to the [snapshot policy](../../specs/v0.1/contracts/05-snapshot-rfc-policy.md)
 and [matching-build recovery](004-matching-build.md).
@@ -62,3 +65,29 @@ family evidence under [RFC 007](007-arbitrary-integer-snapshots.md).
 Managed Confirmed carries the error and receipt together. A bare final
 Invalidated cannot substitute for them. The step host supplies that
 ActionFailed in NoEffect with the original ID and decision timestamp.
+
+### Why the last attempt requires a complete verdict
+
+[§9.2](https://github.com/geomagilles/relang/blob/34a4e6ba79ef26ebf0c10d4b02c6ab68f8d92b2a/specs/v0.1/relang-spec-v0.1-canonique.md#92-recovery-by-operation)
+requires committing a terminal family failure once every attempt is
+proved ineffective and no further attempt is possible. RFC 007 requires
+the binding's verified error fields in that same decision. The managed
+host must therefore assemble the fence and family error before submitting
+the final verdict. A bare fence proves that the operation had no effect.
+It supplies neither the error variant nor its reason. Treating the proof
+identifier as the reason would expose opaque evidence to the program.
+
+The managed API has a narrower input contract here. It rejects a bare
+final fence before admission, so the owner can still show OutcomeUnknown
+while the provider already knows there was no effect. The host supplies
+the proof as the receipt and the verified failure as the value in one
+Confirmed event for that attempt. Committing it clears uncertainty and
+settles the family failure atomically. No retry or automatic fallback
+is allowed during the gap. This binding requires a deterministic provider
+that can supply both pieces of evidence.
+
+PaymentWorkerTest.exhaustedPaymentWaitsForVerifiedErrorEvidence covers
+rejection, restart, confirmation and redelivery. StepActionBindingTest
+checks the corresponding no-effect verdict, missing and foreign binding
+versions and changed signatures. PaymentWorkerTest also exercises both
+checkpoint encodings across repair, independent waits and process death.
