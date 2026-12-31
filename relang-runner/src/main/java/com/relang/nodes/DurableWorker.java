@@ -45,6 +45,7 @@ public final class DurableWorker {
     private final String bindings;
     private final LongSupplier clock;
     private final Consumer<Boundary> hook;
+    private final ExecutionTrace trace;
 
     public DurableWorker(CheckpointStore store, Source source, String bindings,
                          LongSupplier clock, Consumer<Boundary> hook) {
@@ -53,6 +54,12 @@ public final class DurableWorker {
 
     DurableWorker(CheckpointStore store, ManagedPayloads payloads, String bindings,
                   LongSupplier clock, Consumer<Boundary> hook) {
+        this(store, payloads, bindings, clock, hook, new ExecutionTrace(null));
+    }
+
+    private DurableWorker(CheckpointStore store, ManagedPayloads payloads, String bindings,
+                          LongSupplier clock, Consumer<Boundary> hook, ExecutionTrace trace) {
+        this.trace = trace;
         this.store = store;
         this.source = payloads.source();
         this.payloads = payloads;
@@ -64,6 +71,11 @@ public final class DurableWorker {
 
     public DurableWorker(CheckpointStore store, Source source) {
         this(store, source, ResumableState.DEFAULT_BINDINGS, System::currentTimeMillis, ignored -> {});
+    }
+
+    /** Return a worker emitting best-effort JSON lines to a synchronous, non-reentrant sink. */
+    public DurableWorker withTrace(Consumer<String> sink) {
+        return new DurableWorker(store, payloads, bindings, clock, hook, new ExecutionTrace(Objects.requireNonNull(sink)));
     }
 
     /** Admit a named root before the first workflow transition. */
@@ -231,7 +243,7 @@ public final class DurableWorker {
         if (current == null && pending != null && pending.input().event() instanceof Start start && start.deferred()) {
             var root = IntegerLimits.evaluate(store.profile(), () -> namedRoot(pending));
             try {
-                current = new Loaded(store.commit(null, root, pending, List.of()), root);
+                current = commit(null, root, pending, List.of(), null);
             } catch (IntegerLimits.Breach breach) {
                 store.retainLimit(null, pending, breach);
                 throw breach;
@@ -311,15 +323,16 @@ public final class DurableWorker {
         if (pending != null && pending.input().event().equals(input.event())) {
             return view.replayBlocked() ? loaded : replay(loaded, pending, builder);
         }
+        var ticket = new Ticket("internal/" + input.eventId(), input.timestamp(), input, build, false);
         if (pending == null && loaded != null && input.event() instanceof Resume) {
             var state = loaded.state();
             var table = state.getAwaitableTable();
             if (state.closed() || state.hostBlocked() || table.blocked()
                     || state.getAwaitedHandleId() != null && table.get(state.getAwaitedHandleId()).isPending()) {
+                trace.transition("idle", loaded, ticket, List.of(), view);
                 return loaded;
             }
         }
-        var ticket = new Ticket("internal/" + input.eventId(), input.timestamp(), input, build, false);
         return evaluate(loaded, ticket, builder, hostChange(input.event(), loaded));
     }
 
@@ -337,7 +350,11 @@ public final class DurableWorker {
         var current = target(input.executionId());
         var ticket = new Ticket("external/" + sourceId, acceptedAt, input, build(source, bindings), false);
         if (sourceId.isBlank()) throw new IllegalArgumentException("Missing delivery identity");
-        if (store.consumed(current.revision(), ticket)) return current;
+        var consumed = store.consumedAt(current.revision(), ticket);
+        if (consumed != null) {
+            trace.transition("duplicate", current, ticket, List.of(), consumed);
+            return current;
+        }
         return evaluate(current, ticket, contextBuilder(), hostChange(input.event(), current));
     }
 
@@ -448,8 +465,10 @@ public final class DurableWorker {
         }
         var commands = ExecutionProtocol.commands(input, decision.result());
         if (after.equals(before)) {
-            if (control && ticket.sourceId().startsWith("internal/")) return loaded;
-            store.commit(revision, state, ticket, commands, original);
+            if (!control || !ticket.sourceId().startsWith("internal/")) {
+                var committed = store.commitEvent(revision, state, ticket, commands, original);
+                trace.transition("idle", loaded, ticket, List.of(), committed);
+            }
             return loaded;
         }
         var boundary = resolution && !decision.advanced() ? null
@@ -460,7 +479,7 @@ public final class DurableWorker {
         if (boundary != null) hook.accept(boundary);
         Loaded saved;
         try {
-            saved = new Loaded(store.commit(revision, state, ticket, commands, original), state);
+            saved = commit(revision, state, ticket, commands, original);
         } catch (IntegerLimits.Breach breach) {
             if (admit || !control && event instanceof Confirmed) store.retainLimit(revision, ticket, breach);
             throw breach;
@@ -473,9 +492,9 @@ public final class DurableWorker {
                 if (deferred.result() instanceof Applied<ResumableStateProto> applied) {
                     var terminal = ResumableState.fromProto(applied.state());
                     var retained = ExecutionProtocol.commands(input, deferred.result());
-                    var committed = store.commit(revision, terminal, ticket, retained, original);
+                    var committed = commit(revision, terminal, ticket, retained, original);
                     hook.accept(Boundary.AFTER_RESOLUTION);
-                    return new Loaded(committed, terminal);
+                    return committed;
                 }
             }
             if (admit) {
@@ -497,6 +516,14 @@ public final class DurableWorker {
         return saved;
     }
 
+    private Loaded commit(CheckpointStore.Revision revision, ResumableState state, Ticket ticket,
+                          List<Issued> commands, Ticket original) throws IOException {
+        var committed = store.commitEvent(revision, state, ticket, commands, original);
+        var saved = new Loaded(committed.revision(), state);
+        trace.transition("commit", saved, ticket, commands, committed);
+        return saved;
+    }
+
     /** Reapply only the verified verdict to the original graph. Never replay speculative guest work. */
     private boolean commitEvidence(Loaded loaded, Ticket ticket, Context.Builder builder,
                                    CheckpointStore.Unpersistable failure) throws IOException {
@@ -509,8 +536,8 @@ public final class DurableWorker {
         var result = ManagedProtocol.guestError(before, input, applied.state(), failure.getMessage());
         if (!(result instanceof EvidenceCommitted<ResumableStateProto> evidence)) return false;
         try {
-            store.commit(loaded.revision(), ResumableState.fromProto(evidence.state()), ticket,
-                    ExecutionProtocol.commands(input, evidence));
+            commit(loaded.revision(), ResumableState.fromProto(evidence.state()), ticket,
+                    ExecutionProtocol.commands(input, evidence), null);
         } catch (CheckpointStore.Unpersistable nested) {
             // A composite resolution can itself exceed the limit. Keep the original receipt parked.
             failure.addSuppressed(nested);
@@ -591,6 +618,7 @@ public final class DurableWorker {
                     input, build(source, bindings), false));
             break;
         }
+        trace.transition("idle", loaded, view.pending(), List.of(), view);
         return loaded;
     }
 
@@ -637,7 +665,7 @@ public final class DurableWorker {
         });
         root.hostBlockers(List.of());
         root.cancelStart();
-        return new Loaded(store.commit(null, root, pending, List.of()), root);
+        return commit(null, root, pending, List.of(), null);
     }
 
     public Loaded cancel() throws IOException {
@@ -705,7 +733,13 @@ public final class DurableWorker {
         if (time >= op.deadline()) {
             return retireUnsent(intent, id, attempt, time, "Expired before provider invocation");
         }
-        var result = provider.send(new Request(id, attempt.id(), op.name(), op.argument(), op.deadline(), key));
+        final Object result;
+        try {
+            result = provider.send(new Request(id, attempt.id(), op.name(), op.argument(), op.deadline(), key));
+        } finally {
+            // Keep trace callbacks outside the final revision fence and provider invocation.
+            trace.dispatch(intent.revision(), id, attempt.id(), time);
+        }
         hook.accept(Boundary.AFTER_DISPATCH);
         var resolved = confirm(id, attempt.id(), result, "provider response");
         acknowledge(id, provider);

@@ -43,10 +43,11 @@ public final class FileRunner {
             String root,
             String entry,
             String arguments,
-            String stepRequest
+            String stepRequest,
+            boolean trace
     ) {
         public Config(String filePath, boolean inspect, int inspectPort, String stateIn, String stateOut, String stateFormat) {
-            this(filePath, inspect, inspectPort, stateIn, stateOut, stateFormat, null, null, null, null);
+            this(filePath, inspect, inspectPort, stateIn, stateOut, stateFormat, null, null, null, null, false);
         }
 
         public Config(String filePath) {
@@ -96,7 +97,7 @@ public final class FileRunner {
             var source = target.bundle() == null
                     ? LaunchTarget.prepareScript(Source.newBuilder("relang", file).build(), config.arguments())
                     : target.prepareModule(config);
-            return execute(source, builder, config.stateIn(), config.stateOut(), config.stateFormat());
+            return execute(source, builder, config);
         } catch (IOException e) {
             System.err.println("Error reading file: " + e.getMessage());
             return ExitCodes.ERROR;
@@ -130,7 +131,10 @@ public final class FileRunner {
     }
 
     /** The native interpreter and compiled programs share the same fenced checkpoint protocol. */
-    public static int execute(Source source, Context.Builder builder, String input, String output, String format) {
+    public static int execute(Source source, Context.Builder builder, Config config) {
+        var input = config.stateIn();
+        var output = config.stateOut();
+        var format = config.stateFormat();
         try {
             var sourceStore = input == null ? null : new CheckpointStore(Path.of(input), format);
             var loaded = sourceStore == null ? null : sourceStore.read(saved ->
@@ -143,6 +147,7 @@ public final class FileRunner {
                 }
                 var store = new CheckpointStore(destination, format);
                 var worker = new DurableWorker(store, source);
+                if (config.trace()) worker = worker.withTrace(System.err::println);
                 if (loaded != null && !inPlace) {
                     sourceStore.copyTo(loaded.revision(), store);
                 }

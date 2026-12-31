@@ -18,12 +18,51 @@ relang [options] [file.re | file.relang]
 | `--state-in PATH` | Verify the checkpoint with `PATH.inbox` and `PATH.blobs`. A pending event also requires `--state-out` to resume. |
 | `--state-out PATH` | Save the checkpoint and its journal on suspension or completion. Use a new path when starting. To update an existing execution, supply the same path for both options. |
 | `--state-format FORMAT` | Select `json` (default) or `protobuf` for the checkpoint. The journal always uses Protobuf. |
+| `--trace` | Write one JSON object per worker observation to standard error. Requires `--state-out`. |
 | `--inspect` | Enable the Chrome DevTools inspector. |
 | `--inspect.port N` | Choose the inspector port. The default is 4711. Use 0 for an available port. |
 | `-h`, `--help` | Print usage. |
 
 Keep the [checkpoint and journal](reference-state-format.md) together. Resume with the
 same build, source and host bindings. Using `--state-in` alone does not save execution progress.
+
+## Tracing a saved execution
+
+To find out why a run stopped, add `--trace` when you start it and again
+when you resume it. Follow the [shipping example](howto-suspend-resume.md)
+with a fresh checkpoint. The first process saves a timer and exits with 75.
+When the timer is due, the second process prints `Result: 42` and exits with 0.
+Tracing leaves standard output, exit codes and checkpoint contents unchanged.
+
+Read the two records with `phase` set to `commit` in order.
+
+1. The `Start` event leaves the execution `Suspended`. Check `blockers` and
+   `waitIds` to see why it stopped. Find the timer's `operationId` in `commands`.
+2. The `TimerFired` event has the same `executionId` and timer `operationId`, a new
+   `eventId` and a later `revision`. Its `state` is `Completed`.
+
+If you resume too early, an `idle` record can have a new event ID. The
+checkpoint revision stays the same and the worker issues no commands.
+Wait until the timer is due before resuming again.
+
+The event `timestamp` is the original emission time in UTC milliseconds.
+The `commands` array preserves the order of the new commands committed
+with that event. Within an execution, identify each command by the event ID
+and its zero-based `commandIndex`. Two operations can finish in a different
+order. Match each reply by operation ID.
+
+An [embedded JVM worker](reference-recovery.md#tracing-provider-attempts)
+can also report a `dispatch` attempt. The file launcher does not send
+requests to a provider.
+
+Trace records omit arguments, payloads and result values. Standard error
+can also contain ordinary diagnostics, including source text. Review it
+before sharing. A crash or a failed output stream can leave gaps even after
+a commit. Use the [checkpoint and journal](reference-state-format.md#managed-worker-journal)
+for recovery. Enabling tracing later only shows new observations.
+
+Tracing is off by default. An input-only preview, the interactive session
+and [step mode](reference-cli.md#one-event-per-process) cannot use `--trace`.
 
 ## Module arguments
 

@@ -1,0 +1,94 @@
+package com.relang.nodes;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.relang.execution.ExecutionProtocol.*;
+import com.relang.nodes.CheckpointStore.Loaded;
+import com.relang.nodes.CheckpointStore.Revision;
+import com.relang.nodes.CheckpointStore.Ticket;
+
+import java.util.List;
+import java.util.function.Consumer;
+import java.util.regex.Pattern;
+
+/** Best-effort projections only. Never serialize an event, command, provider key or guest value. */
+record ExecutionTrace(Consumer<String> sink) {
+    private static final Pattern UUID = Pattern.compile("[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}");
+
+    // The store also accepts producer tickets directly, without DurableWorker.deliver's prefix.
+    private static String eventId(Ticket ticket) {
+        var id = ticket.input().eventId();
+        if (ticket.input().event() instanceof Start && id.equals("start")) return id;
+        if (ticket.sourceId().equals("internal/" + id) && UUID.matcher(id).matches()) return id;
+        return "sha256:" + ResumableState.computeSourceHash(id);
+    }
+
+    static String executionId(String id) {
+        return UUID.matcher(id).matches() ? id : "sha256:" + ResumableState.computeSourceHash(id);
+    }
+
+    private static JsonObject line(String phase, Revision revision) {
+        var line = new JsonObject();
+        line.addProperty("phase", phase);
+        line.addProperty("executionId", executionId(revision.executionId()));
+        line.addProperty("revision", revision.version());
+        return line;
+    }
+
+    void dispatch(Revision revision, String operation, String attempt, long timestamp) {
+        if (sink == null) return;
+        try {
+            var line = line("dispatch", revision);
+            line.addProperty("operationId", operation);
+            line.addProperty("attemptId", attempt);
+            line.addProperty("timestamp", timestamp);
+            sink.accept(line.toString());
+        } catch (RuntimeException ignored) {
+            // Diagnostics must not swallow a provider exception or interrupt confirmation.
+        }
+    }
+
+    void transition(String phase, Loaded saved, Ticket ticket, List<Issued> commands,
+                    CheckpointStore.Observation observation) {
+        if (sink == null) return;
+        try {
+            var line = line(phase, saved.revision());
+            var input = ticket.input();
+            line.addProperty("eventId", eventId(ticket));
+            // A duplicate may arrive with a different timestamp. Only the original emission counts.
+            if (!phase.equals("duplicate")) line.addProperty("timestamp", input.timestamp());
+            line.addProperty("event", input.event().getClass().getSimpleName());
+            var target = switch (input.event()) {
+                case Completion e -> e.operationId();
+                case TimerFired e -> e.operationId();
+                case SignalMatched e -> e.operationId();
+                case Confirmed e -> e.operationId();
+                case Withdrawn e -> e.operationId();
+                case Invalidated e -> e.operationId();
+                default -> null;
+            };
+            if (target != null) line.addProperty("operationId", target);
+            var batch = new JsonArray();
+            for (var issued : commands) {
+                var item = new JsonObject();
+                item.addProperty("commandIndex", issued.id().commandIndex());
+                item.addProperty("kind", issued.command().getClass().getSimpleName());
+                item.addProperty("operationId", issued.command().operationId());
+                batch.add(item);
+            }
+            line.add("commands", batch);
+            var view = ExecutionDescription.from(saved.state(), saved.state().header().getCodeVersion(),
+                    ManagedManifest.details(observation.blockers()), observation.verified());
+            line.addProperty("state", view.state());
+            var blockers = new JsonArray();
+            view.blockers().forEach(blockers::add);
+            line.add("blockers", blockers);
+            var waits = new JsonArray();
+            view.waitIds().forEach(waits::add);
+            line.add("waitIds", waits);
+            sink.accept(line.toString());
+        } catch (RuntimeException ignored) {
+            // The input has already been handled. Never retry because of trace output.
+        }
+    }
+}

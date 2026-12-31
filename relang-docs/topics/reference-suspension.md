@@ -68,7 +68,9 @@ delivers its firing.
 
 - With the [file launcher](howto-suspend-resume.md), start with `--state-out`
   and keep the checkpoint, journal and blob directory together. Leave the
-  lock file in place. A suspended run exits with status 75.
+  lock file in place. A suspended run exits with status 75. To see which
+  operation woke the program, [trace the execution](reference-cli.md#tracing-a-saved-execution)
+  across both processes.
 - With a [step host](reference-step.md), save the response and command batch
   together. Supply one event against the latest state.
 - With either host, keep the same program and compatible runtime identity.

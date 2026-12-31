@@ -1,5 +1,6 @@
 package com.relang.nodes;
 
+import com.google.gson.JsonParser;
 import com.relang.module.ModuleBundle;
 import com.relang.proto.ResumableStateProtos.IntegerProfile;
 import org.graalvm.polyglot.Source;
@@ -9,6 +10,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -52,6 +54,11 @@ class WorkerQuotaTest {
         return new CheckpointStore(temp.resolve("state"), format, ignored -> {}, profile);
     }
 
+    private static java.util.List<String> traceBlockers(String line) {
+        return JsonParser.parseString(line).getAsJsonObject().getAsJsonArray("blockers").asList()
+                .stream().map(reason -> reason.getAsString()).toList();
+    }
+
     @ParameterizedTest @CsvSource({"protobuf,true", "protobuf,false", "json,true", "json,false"})
     void laterBreachDoesNotHoldEarlierValidReceipt(String format, boolean manualHold) throws Exception {
         var profile = IntegerLimits.defaults().toBuilder().setMagnitudeBits(3).build();
@@ -76,7 +83,13 @@ class WorkerQuotaTest {
         assertThrows(IllegalStateException.class, () ->
                 recovered.invalidate(last, new DurableWorker.Invalidation(second, "fenced", true, true)));
         assertEquals(held, reopened.manifest());
-        var settled = recovered.run(recovered.load());
+        var trace = new ArrayList<String>();
+        var traced = recovered.withTrace(trace::add);
+        var settled = traced.run(recovered.load());
+        var expected = recovered.describe(root.revision().executionId());
+        assertTrue(expected.blockers().contains("ResourceLimit"));
+        assertFalse(expected.blockers().contains("OutcomeUnknown"));
+        assertEquals(expected.blockers(), traceBlockers(trace.getLast()));
         assertEquals(7L, settled.state().getAwaitableTable().get(ids.getFirst()).getResult());
         assertEquals(manualHold, settled.state().hostBlocked());
         assertEquals(ids.getFirst(), settled.state().getAwaitedHandleId());
@@ -84,7 +97,9 @@ class WorkerQuotaTest {
         assertEquals(settled.revision(), recovered.confirm(ids.getFirst(), attempt, 7L, "ok").revision());
         recovered.acknowledge(ids.getFirst(), req -> fail("resent"));
         assertTrue(reopened.acknowledged(settled.revision(), ids.getFirst()));
-        assertEquals(settled.revision(), recovered.run(settled).revision());
+        assertEquals(settled.revision(), traced.run(settled).revision());
+        assertEquals(2, trace.size());
+        assertEquals(expected.blockers(), traceBlockers(trace.getLast()));
         recovered.cancel();
         var canceled = recovered.load();
         assertEquals(32L, canceled.state().getAwaitableTable().get(ids.getLast()).getResult());

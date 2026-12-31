@@ -1,9 +1,11 @@
 package com.relang;
 
+import com.google.gson.JsonParser;
 import com.relang.conformance.EventScenario;
 import com.relang.nodes.CheckpointStore;
 import com.relang.nodes.DurableWorker;
 import com.relang.nodes.ReLangRecord;
+import com.relang.nodes.ResumableState;
 import org.graalvm.polyglot.Source;
 import com.relang.proto.ResumableStateProtos.ResumableStateProto;
 import org.junit.jupiter.api.BeforeAll;
@@ -13,6 +15,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -49,6 +52,47 @@ public class NativeInterpreterTest {
     void replaysEventsAcrossInterpreterRestarts(@TempDir Path work) throws Exception {
         for (var scenario : EventScenario.discover(Path.of("../conformance/events"))) {
             scenario.checkProcess(List.of(nativeBinary.toString(), scenario.directory().resolve("program.re").toString()), work);
+        }
+    }
+
+    @Test
+    void tracesTheSameAdmittedEventsAsTheJvm(@TempDir Path temp) throws Exception {
+        var program = samplesDir.resolve("checkpoint.re");
+        var source = Source.create("relang", Files.readString(program));
+        var original = Files.createDirectory(temp.resolve("jvm"));
+        var store = new CheckpointStore(original.resolve("state.pb"), "protobuf");
+        var trace = new ArrayList<String>();
+        var worker = new DurableWorker(store, source).withTrace(trace::add);
+        CheckpointStore.Loaded previous = null;
+        for (var event : List.of("Start", "TimerFired")) {
+            // Interrupt after admission so both processes replay identical IDs and event times.
+            var start = previous == null;
+            long time = start ? 1000 : 2000;
+            class InterruptedCommit extends RuntimeException {}
+            var interrupted = new DurableWorker(store, source, ResumableState.DEFAULT_BINDINGS, () -> time, boundary -> {
+                if (boundary == DurableWorker.Boundary.BEFORE_CREATION
+                        || boundary == DurableWorker.Boundary.BEFORE_TERMINAL) throw new InterruptedCommit();
+            });
+            var input = previous;
+            assertThrows(InterruptedCommit.class, () -> interrupted.run(input));
+            var copy = temp.resolve(event);
+            try (var files = Files.walk(original)) {
+                for (var path : files.toList()) Files.copy(path, copy.resolve(original.relativize(path)));
+            }
+            trace.clear();
+            previous = worker.run(previous);
+            assertEquals(1, trace.size());
+            var state = copy.resolve("state.pb").toString();
+            var result = start
+                    ? runRelang(program, "--trace", "--state-format", "protobuf", "--state-out", state)
+                    : runRelang(program, "--trace", "--state-format", "protobuf", "--state-in", state, "--state-out", state);
+            assertEquals(start ? EX_TEMPFAIL : EX_OK, result.exitCode(), result.stderr());
+            assertEquals(start ? "State saved to: " + state : "Result: 20", result.stdout().strip());
+            var observed = JsonParser.parseString(result.stderr()).getAsJsonObject();
+            assertEquals(JsonParser.parseString(trace.getFirst()), observed);
+            assertEquals(event, observed.get("event").getAsString());
+            assertEquals(time, observed.get("timestamp").getAsLong());
+            assertEquals(start ? "Suspended" : "Completed", observed.get("state").getAsString());
         }
     }
 

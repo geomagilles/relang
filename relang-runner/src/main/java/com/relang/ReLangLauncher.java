@@ -55,6 +55,7 @@ public class ReLangLauncher {
                   --state-in <file>     Load execution state before running
                   --state-out <file>    Save state when execution suspends
                   --state-format <fmt>  State format: json (default) | protobuf
+                  --trace               Trace managed transitions to stderr (requires --state-out)
                   --inspect             Enable Chrome DevTools debugger
                   --inspect.port <p>    Inspector port (default 4711, use 0 for a free port)
                   --help, -h            Show this help

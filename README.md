@@ -78,6 +78,8 @@ sleep 1
 
 Keep the checkpoint, its `.inbox` journal and its `.blobs` directory together.
 Resume with the same source, runtime build and host bindings.
+Add [`--trace`](relang-docs/topics/reference-cli.md#tracing-a-saved-execution) to both
+commands to follow the timer on standard error while keeping the result on standard output.
 See [checkpoint recovery](relang-docs/topics/howto-suspend-resume.md) for details.
 
 ## Language at a glance
