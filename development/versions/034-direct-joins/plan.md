@@ -11,7 +11,7 @@ currently excludes composite waits. This increment must support a working join i
 - [x] Contrast `a and b and c` with `a and (b and c)` and `a and namedBC` for namedBC bound to b and c. Repeat through a source-hiding annotation. The chain has three direct operands with left-associated results. Each nested case selects the original inner handle at the second position. Compare IDs and collected values before and after restart.
 - [x] Share b across `a or b` and `b and c` while waiting on the join. Document and exercise any remaining legacy race cancellation when a wins. Exclude unsafe mixed graphs before effects until 035. Do not promise noncancellation of races here.
 - [x] Run `./gradlew conformanceJvm` and the new focused tests.
-- [ ] Compare effects after restart in the native step runner. Run `conformanceNative` and the library and reference runner cases on [merged 036](verification.md#pending-native-qualification).
+- [x] Compare effects after restart in the native step runner. Run `conformanceNative` and the library and reference runner cases on [merged 036](../036-positional-await/verification.md#combined-native-qualification).
 - [x] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).
 
 ## Language Guide coverage
