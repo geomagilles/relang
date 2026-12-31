@@ -12,7 +12,7 @@ currently excludes composite waits. This increment must support a working join i
 - [x] Share b across `a or b` and `b and c` while waiting on the join. Document and exercise any remaining legacy race cancellation when a wins. Exclude unsafe mixed graphs before effects until 035. Do not promise noncancellation of races here.
 - [x] Run `./gradlew conformanceJvm` and the new focused tests.
 - [ ] Run `conformanceNative` and the library and reference runner cases on [merged 036](verification.md#pending-native-qualification).
-- [ ] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).
+- [x] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).
 
 ## Language Guide coverage
 

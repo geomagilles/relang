@@ -1,6 +1,6 @@
 # RFC 017 — Preserve direct joins in step execution
 
-**2026-12-31 · Proposed for [034](../versions/034-direct-joins/README.md)**
+**2026-12-31 · Accepted after independent review, PR 106 review and JVM verification for [034](../versions/034-direct-joins/README.md)**
 
 [§6.4 at 2f7998c](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#64-composition)
 requires an identity, direct edges and a stable decision for a join.

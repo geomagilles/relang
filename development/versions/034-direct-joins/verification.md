@@ -103,3 +103,26 @@ updated tree with ./gradlew --no-daemon --continue :relang-core:test
 2,364 core tests and guide checks. The Java reference tests compiled.
 The focused JVM probe, affected independent reviews and local audits
 passed. Full standard verification remains pending.
+
+## 2026-12-31 UTC — Full standard verification
+
+Claude cleared the four points on PR 106 at
+`8a6dbebcc5f2059b1a5b241a77abb9b133e440ad` after reviewing RFC 017.
+The final review was by inspection. Codex reported no findings.
+Local checks on macOS arm64 with GraalVM 25, JDK 21 for IntelliJ,
+Node 24, Python 3.13 and Docker passed. The review corrections passed
+`./gradlew --no-daemon --continue verifyFast` in 10m 50s.
+`./gradlew --no-daemon --continue verifyAll` passed on the clean reviewed
+commit in 4m 25s, reusing unchanged results.
+
+- Core 2,364, runner 657, LSP 63, compiler 19, IntelliJ 37 and
+  documentation 323 passed without JUnit failures or skips.
+  All 268 JVM fixtures, 13 adapter checks, 56 Python tests, grammar,
+  client and packaged VS Code checks passed.
+- Writerside passed 181 inspections without warnings or errors.
+  Confirmed direct and nested joins, the depth bound and
+  join_resolution_time in the rendered webHelpRL2-all.zip chapters.
+- Gradle skipped the conditional Kotlin configuration error check and
+  three searchable-options tasks. All required standard checks passed.
+  Native execution remains [pending](#pending-native-qualification).
+  The completion update changes only development records.
