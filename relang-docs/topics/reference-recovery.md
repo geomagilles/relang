@@ -141,14 +141,36 @@ the process stops or the callback throws a runtime exception.
 
 An operation ID identifies the work. An attempt ID identifies one try.
 The managed worker's `request.commandKey()` identifies the committed command
-across retries. Pass that key to a provider that deduplicates sends and
-retains receipts for the redelivery period.
+across retries. Before sending, record the attempt under the current
+store revision. After a crash, check the attempt journal before
+authorizing a send. A worker that lost ownership must stop sending.
+
+The trusted adapter checks the provider evidence against the saved
+binding, execution, operation, attempt, key, payload and scope. The
+runtime checks correlation and the typed result. An unavailable adapter,
+failed conversion or negative lookup leaves delivery uncertain.
+A key alone cannot prevent a delayed request from taking effect.
+A provider cannot report a runtime `ActionTimedOut` as a reply.
+An expired deadline can settle an uncertain send only after proof
+that the attempt had no effect and cannot take effect later.
 
 | Evidence after interruption | Next step |
 | --- | --- |
 | The provider recorded success or definitive failure | Confirm that outcome with the original receipt. |
 | The provider proves there was no effect and delayed sends have been fenced off | Invalidate the uncertain attempt. Let policy decide whether another attempt is eligible. |
 | The connection broke and the provider outcome is unknown | Keep the attempt outstanding. Obtain evidence before attempting another send. |
+
+An attempt can return to dispatch only after the provider has ruled
+out both a past effect and a future effect from delayed sends. Each
+earlier attempt must already have been invalidated. Check the saved
+policy in this order.
+
+1. An effective cancellation settles the operation with `ActionCanceled`.
+2. Otherwise an expired deadline settles it with `ActionTimedOut`.
+3. If attempts remain, the host may send under a new attempt ID.
+   Preserve the original operation and command key.
+4. An exhausted generic worker request yields `ActionFailed` with
+   `HostError`.
 
 For a payment with no attempts left, a fence alone cannot explain the
 failure. If cancellation and deadline enforcement do not apply, the worker
@@ -158,8 +180,29 @@ includes the typed error in its fenced verdict.
 
 An identical confirmation of the same attempt, receipt and value leaves the
 checkpoint unchanged even after restart. A conflicting confirmation cannot
-replace the earlier evidence. Repeating an interrupted acknowledgment does
-not require executing the provider action again.
+replace the earlier evidence. A newly signed receipt counts as different
+evidence even if the value agrees. Neither a late success nor a late
+failure from a fenced attempt can settle a newer attempt. If only the
+acknowledgment was lost, repeat the acknowledgment without sending again.
+
+### When the caller can continue
+
+During [reconciliation](reference-step.md#reconciling-lost-replies),
+every uncertain operation blocks guest code, including operations whose
+handles the program discarded. Independent resolutions can still commit.
+A deadline cannot settle the uncertain send. A separate timer can win
+a race and keep that decision through a restart.
+
+Reconcile each attempt individually. Once the final uncertainty clears,
+a ready caller can continue with the recorded winner if other blockers
+also permit it. For a live owner, resolve any
+[resource limit](reference-recovery.md#resource-limits-and-panic) before
+processing a retained result.
+
+A closed owner cannot run again. At closure the reference runner
+[commits verified reservations](reference-state-format.md#reconciliation-state)
+and archives resource diagnostics. A verified late receipt still updates
+delivery history without changing the owner outcome.
 
 ## Signals during reconciliation
 

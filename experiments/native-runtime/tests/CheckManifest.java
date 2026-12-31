@@ -169,6 +169,7 @@ final class CheckManifest {
         host.enqueue("tick-and-wide", wide(pending, 64), 13);
         host.setDeadlines(java.util.List.of());
         host.start("closed", script("closed", "let h = dispatch(\"external\", 1); 42;"), 10);
+        host.start("closed-late", script("closed-late", "let h = dispatch(\"external\", 1); 42;"), 10);
     }
 
     private void noResend(WorkflowRunner host, String id) throws Throwable {
@@ -214,7 +215,9 @@ final class CheckManifest {
         var uncertain = host.read("uncertain").response().getCommands(0);
         host.enqueueTick("uncertain", Long.MAX_VALUE, Long.MAX_VALUE);
         host.processNext("uncertain");
-        check(host.complete("uncertain", echo(uncertain), Long.MAX_VALUE).response()
+        var attempt = host.describe("uncertain").outstanding().getFirst().attempts().getFirst();
+        host.confirm("uncertain", attempt.id(), echo(uncertain), "confirmed", Long.MAX_VALUE);
+        check(host.processNext("uncertain").response()
                 .getState().getResult().getLongValue() == 7, uncertain);
         for (var id : java.util.List.of("reply-first", "tick-first")) {
             host.processNext(id);
@@ -228,6 +231,15 @@ final class CheckManifest {
         host.complete("closed", over.build(), 22);
         var done = host.describe("closed");
         check(done.state().equals("Completed") && done.archived().size() == 1, done);
+        var late = host.read("closed-late").response().getCommands(0);
+        host.publish("closed-late", late.getOperationId(), command -> {});
+        var sent = host.describe("closed-late").outstanding().getFirst().attempts().getFirst();
+        host.enqueueTick("closed-late", 12, 12);
+        host.confirm("closed-late", sent.id(), wide(late, 64), "verified", 22);
+        host.confirm("closed-late", sent.id(), wide(late, 64), "verified", 23);
+        var settled = host.describe("closed-late");
+        check(settled.archived().size() == 1 && settled.outstanding().isEmpty() && settled.decisions().size() == 1, settled);
+        check(host.processNext("closed-late").response().getState().getResult().getLongValue() == 42, settled);
         for (String id : new String[]{INPUT, ENOUGH}) {
             noResend(host, id);
             var saved = store.read(id).journal();

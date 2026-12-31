@@ -466,11 +466,12 @@ public final class DurableWorker {
                 if (admitted.parked()) throw new IllegalStateException("Input requires explicit retry");
                 if (!ticket.equals(admitted)) return replay(loaded, admitted, builder);
             } catch (CheckpointStore.Occupied occupied) {
-                if (!(event instanceof Confirmed || event instanceof Invalidated || event instanceof Withdrawn)) {
+                if (!(event instanceof Confirmed || event instanceof Invalidated || event instanceof Withdrawn
+                        || event instanceof SignalAccepted && occupied.awaitingVerdict)) {
                     throw occupied;
                 }
-                // The verified verdict is a host write. Rebind the existing input at commit without
-                // letting this evidence run guest code ahead of it.
+                // Evidence and signal buffering can commit without letting a later
+                // match or guest instruction overtake the original input.
                 evaluation = ManagedTransition.prepare(payloads, bindings, before, input, builder, true);
                 admit = false;
             }
@@ -681,10 +682,15 @@ public final class DurableWorker {
         var time = clock.getAsLong();
         for (var h : loaded.state().getAwaitableTable().getAll().values()) {
             if (operationId != null && !operationId.equals(h.getId())) continue;
-            if (view.queuedTimers().contains(h.getId()) || !due(loaded.state(), h, time)) continue;
+            if (view.queuedTimers().contains(h.getId())) continue;
+            // Keep an explicit deadline observation even for a possibly applied request.
+            // Eligibility belongs to this ledger position, never the eventual replay.
+            boolean excluded = operationId != null && h.operation().uncertain()
+                    && h.operation().deadline() <= time;
+            if (!excluded && !due(loaded.state(), h, time)) continue;
             var input = envelope(loaded, new TimerFired(h.getId(), time), time);
-            store.retainTick(loaded.revision(), new Ticket("internal/" + input.eventId(), time,
-                    input, build(source, bindings), false));
+            var sourceId = excluded ? ManagedInbox.excludedDeadline(input) : "internal/" + input.eventId();
+            store.retainTick(loaded.revision(), new Ticket(sourceId, time, input, build(source, bindings), false));
             break;
         }
         trace.transition("idle", loaded, view.pending(), List.of(), view);
@@ -761,17 +767,12 @@ public final class DurableWorker {
         if (handle == null || !handle.isPending() || !ManagedTransition.eligible(state, handle)) {
             throw new IllegalStateException("Operation not pending");
         }
-        if (!state.closed() && table.blocked()) {
-            // A retained receipt is verified but cannot enter the guest graph yet.
-            // It fences its own operation, not an independent committed dispatch.
-            var retained = store.verdictsAt(loaded.revision());
-            for (var candidate : table.getAll().values()) {
-                if (candidate.operation().uncertain() && (candidate.getId().equals(id)
-                        || retained.stream().noneMatch(r -> r instanceof Confirmed receipt
-                        && receipt.operationId().equals(candidate.getId())))) {
-                    throw new IllegalStateException("OutcomeUnknown");
-                }
-            }
+        // A committed sibling can start while an earlier attempt is being reconciled.
+        // Once the wait is ready, give the caller the first chance to withdraw work.
+        var awaited = state.getAwaitedHandleId();
+        if (handle.operation().uncertain() || !state.closed() && table.blocked()
+                && awaited != null && !table.get(awaited).isPending()) {
+            throw new IllegalStateException("OutcomeUnknown");
         }
         var op = handle.operation();
         if (op.kind() != Operation.Kind.REQUEST) throw new IllegalStateException("Expected a request");
@@ -786,6 +787,7 @@ public final class DurableWorker {
     }
 
     public Loaded dispatch(String id, Provider provider) throws IOException {
+        Objects.requireNonNull(provider, "Missing provider");
         var intent = beginDispatch(load(), id, false);
         var op = intent.state().getAwaitableTable().get(id).operation();
         var attempt = op.attempts().getLast();
@@ -794,7 +796,7 @@ public final class DurableWorker {
         // Admit the send only after all host callbacks. Cancellation after this fence is best effort.
         final String key;
         try {
-            key = store.commandKey(intent.revision(), id);
+            key = store.authorizeSend(intent.revision(), id);
         } catch (SnapshotException stale) {
             retireUnsent(load(), id, attempt, time, "Revision changed before provider invocation");
             throw stale;

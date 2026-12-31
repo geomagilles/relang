@@ -10,6 +10,7 @@ import com.relang.nodes.StateValueCodec;
 import com.relang.proto.ResumableStateProtos.LocalValue;
 import com.relang.proto.StepProtos.Completion;
 import com.relang.proto.StepProtos.Continue;
+import com.relang.proto.StepProtos.Control;
 import com.relang.proto.StepProtos.Dispatch;
 import com.relang.proto.StepProtos.SetBlockers;
 import com.relang.proto.StepProtos.StepRequest;
@@ -138,6 +139,7 @@ public record EventScenario(String id, Path directory, List<Long> initial, List<
             }
             previous = actual;
         }
+        if (id.equals("direct-race")) reconcileRace(builder, input, output, errors, previous);
         // Blocker changes and cancellation belong to the host. A guest request cannot override them.
         for (var invalid : List.of(StepRequest.newBuilder().setStart("root").addBlockers("InvalidPolicy"),
                 StepRequest.newBuilder().setState(previous.getState()).setSetBlockers(SetBlockers.getDefaultInstance()),
@@ -146,6 +148,31 @@ public record EventScenario(String id, Path directory, List<Long> initial, List<
             run(builder, id + " host-only control", 1, errors);
             if (Files.size(output) != 0 || !Files.readString(errors).contains("Invalid step request encoding or control")) {
                 throw new AssertionError(id + " expected a control rejection " + Files.readString(errors));
+            }
+        }
+    }
+
+    private static void reconcileRace(ProcessBuilder builder, Path input, Path output, Path errors,
+                                      StepResponse start) throws Exception {
+        var commands = start.getCommandsList();
+        var state = start.getState();
+        for (int i = 0; i < commands.size(); i++) {
+            var command = commands.get(i);
+            var control = Control.newBuilder().setLifecycle("Running").setGeneration(1).setRevision(i + 1);
+            commands.stream().skip(i).map(Dispatch::getOperationId).sorted().forEach(control::addUncertainOperationIds);
+            var event = StepRequest.newBuilder().setState(state).setNowMillis(110 + i).setControl(control)
+                    .setCompletion(Completion.newBuilder().setOperationId(command.getOperationId())
+                            .setValue(command.getArgument()));
+            Files.write(input, StepWire.request(event.build()));
+            run(builder, "reconcile race " + i, 0, errors);
+            var response = StepWire.response(Files.readAllBytes(output));
+            state = response.getState();
+            if (response.getCommandsCount() != 0 || state.getReconciliationReady() != (i == 0)
+                    || !state.getJoins(0).getWinner().equals(commands.getFirst().getOperationId())
+                    || i == 0 && !state.getCheckpoint().getAwaitedHandleId().equals(
+                            start.getState().getCheckpoint().getAwaitedHandleId())
+                    || i == 1 && state.getResult().getLongValue() != 42) {
+                throw new AssertionError("Unexpected reconciliation result " + response);
             }
         }
     }

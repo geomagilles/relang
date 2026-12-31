@@ -12,7 +12,7 @@ from ._native import ClosedError, LibraryError, Native, NativeError
 from ._proto import step_pb2 as step
 from .outcomes import IntegerProfile, Panic, PolicyError, ResourceDiagnostic
 
-__all__ = ["Module", "Response", "Command", "Settlement", "Control", "IntegerProfile", "Panic",
+__all__ = ["Module", "Response", "Command", "Settlement", "Timer", "TimerFired", "Control", "IntegerProfile", "Panic",
            "PolicyError", "ResourceDiagnostic", "ClosedError", "LibraryError", "NativeError"]
 
 
@@ -27,16 +27,20 @@ class Control:
     canceled_operation_ids: tuple[str, ...] = ()
     fault_code: Optional[str] = None
     withdrawable_operation_ids: tuple[str, ...] = ()
+    uncertain_operation_ids: tuple[str, ...] = ()
 
     def _proto(self):
         for number in (self.generation, self.revision):
             if type(number) is not int or not 0 < number < 1 << 64:
                 raise ValueError("Expected positive control generation and revision")
-        for ids in (self.blocker_ids, self.canceled_operation_ids, self.withdrawable_operation_ids):
+        for ids in (self.blocker_ids, self.canceled_operation_ids, self.withdrawable_operation_ids,
+                    self.uncertain_operation_ids):
             checked = {values._text(item, name=True) for item in ids}
             if tuple(sorted(checked, key=lambda s: s.encode("utf-16-be"))) != ids:
                 raise ValueError("Expected sorted unique control IDs")
-        return step.Control(generation=self.generation, revision=self.revision, lifecycle=self.lifecycle,
+        if set(self.uncertain_operation_ids).intersection(self.withdrawable_operation_ids):
+            raise ValueError("An uncertain operation cannot be withdrawn as unsent")
+        return step.Control(uncertain_operation_ids=self.uncertain_operation_ids, generation=self.generation, revision=self.revision, lifecycle=self.lifecycle,
                             blocker_ids=self.blocker_ids, canceled_operation_ids=self.canceled_operation_ids,
                             withdrawable_operation_ids=self.withdrawable_operation_ids, fault_code=self.fault_code)
 
@@ -112,6 +116,7 @@ class Response:
     timers: tuple[Timer, ...] = ()
     withdrawn_timer_ids: tuple[str, ...] = ()
     settled_timer: Optional[TimerFired] = None
+    reconciliation_ready: bool = False
 
     @property
     def done(self) -> bool:
@@ -229,6 +234,7 @@ def _response(wire: bytes, profile: IntegerProfile, execution_id: str, validatin
             commands=commands,
             timers=timers,
             withdrawn_timer_ids=withdrawn,
+            reconciliation_ready=state.reconciliation_ready,
             execution_id=state.execution_id,
             module_id=state.module_id,
             created_at=state.created_at,
@@ -268,6 +274,8 @@ def _saved_state(state: bytes, profile: IntegerProfile) -> step.StepState:
 def _event(state: bytes, now_millis: int, profile: IntegerProfile, control: Optional[Control]) -> step.StepRequest:
     saved = _saved_state(state, profile)
     if control is None:
+        if saved.reconciliation_ready:
+            raise ValueError("Reconciliation requires the current control projection")
         # The request authorizes event processing. The saved position fences guest re-entry.
         canceled = (op.command.operation_id for op in saved.operations if op.cancellation_requested)
         control = Control(canceled_operation_ids=tuple(sorted(canceled, key=lambda s: s.encode("utf-16-be"))))

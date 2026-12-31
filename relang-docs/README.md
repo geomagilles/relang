@@ -75,6 +75,10 @@ For a [timer](examples/time/step-clock.re), `timer(61000)` checks the
 absolute deadline. Number registrations separately from dispatches,
 starting at zero. Use `wait=timer0` for the first wait and `fire=0@62000`
 to deliver a firing observed at 62000. The event clock still comes first.
+For [reconciliation](examples/step/reconcile.re), add `unknown=0,1`
+after the input to supply the uncertain command indices at the start
+of the transition. Use `ready=timer0` to check a committed timer winner
+whose caller remains suspended.
 See [state formats](topics/reference-state-format.md).
 
 [ExampleSurfaceTest](src/test/java/com/relang/docs/ExampleSurfaceTest.java)

@@ -76,13 +76,6 @@ public final class PaymentBinding {
                 && record.getFields().size() == 1 && record.getFields().get("id") instanceof String;
     }
 
-    /** A provider cannot enforce a runtime deadline by sending a completion. */
-    public static void checkProviderVerdict(Object value) {
-        if (value instanceof ReLangFailure failure && failure.getMessage().equals("ActionTimedOut")) {
-            throw new IllegalArgumentException("Expected a runtime deadline verdict");
-        }
-    }
-
     public static void checkReply(String action, Object argument, Object value) {
         if (!supports(action)) throw new IllegalArgumentException("Unknown payment action");
         if (value instanceof ReLangFailure failure && failure.getMessage().startsWith("Action")

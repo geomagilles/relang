@@ -87,6 +87,12 @@ For a confirmed provider outage, pass
 `values.Failure.payment(execution_id, command.operation_id, failed_at, command.action, reason)`
 to `complete`. Use the same observation time and reply on redelivery.
 
+For [reconciliation](../relang-docs/topics/reference-step.md#reconciling-lost-replies),
+include the sorted tuple of pending `uncertain_operation_ids` in `Control`
+before each transition. Include the operation being confirmed. A true
+`response.reconciliation_ready` means the saved wait resolved while the
+caller stayed blocked. Supply explicit `control=` on the next call.
+
 For guest `tasks.cancel()`, set `Control.withdrawable_operation_ids` only for
 unsent pending commands whose dispatch you can exclude under that lock.
 Keep an uncertain send pending until you have evidence of its outcome.

@@ -434,6 +434,10 @@ class GoldenRecoveryTest {
             var primary = start.state().getAwaitedHandleId();
             var intent = worker.beginPoll(start, primary);
             var attempt = intent.state().getAwaitableTable().get(primary).operation().attempts().getFirst();
+            var uncertain = new DurableWorker(new CheckpointStore(path, format), source, "v1", () -> 1900, ignored -> {});
+            assertTrue(uncertain.describe(id).blockers().contains("OutcomeUnknown"));
+            assertEquals(intent.revision(), uncertain.resume(id).revision());
+            assertEquals(1, store.commands().size(), "No backup before a verified failure");
             var failure = ReLangFailure.host(id, primary, 2000, "echo", "offline");
             var receipt = new Confirmed(primary, attempt.id(), StateValueCodec.toProto(failure), "provider");
             var event = new Envelope(id, "receipt", 2000, receipt);

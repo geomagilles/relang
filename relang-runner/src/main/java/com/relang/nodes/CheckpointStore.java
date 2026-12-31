@@ -373,6 +373,8 @@ public final class CheckpointStore {
                 throw new SnapshotException(null, "Stale timer admission");
             }
             if (queuedTimers(current.inbox()).contains(tick.operationId())) return null;
+            var timer = ManagedTransition.timer(current.saved().state().getAwaitableTable(), tick.operationId());
+            require(timer.operation().uncertain() == ticket.sourceId().equals(excludedDeadline(ticket.input())));
             var inbox = current.inbox().toBuilder();
             inbox.getPreviousBuilder().addRetained(input(ticket));
             verifyCommands(inbox.getPrevious(), current.saved().state());
@@ -459,7 +461,12 @@ public final class CheckpointStore {
     }
 
     static final class Occupied extends IllegalStateException {
-        Occupied() { super("Another input is pending"); }
+        final boolean awaitingVerdict;
+        Occupied() { this(false); }
+        Occupied(boolean awaitingVerdict) {
+            super("Another input is pending");
+            this.awaitingVerdict = awaitingVerdict;
+        }
     }
 
     public Ticket admit(Revision expected, Ticket proposed) throws IOException {
@@ -471,25 +478,33 @@ public final class CheckpointStore {
     record Admission(Ticket ticket, Commit duplicate) {}
 
     Admission admitEvent(Revision expected, Ticket proposed) throws IOException {
+        // Only retainTick may certify deadline exclusion against the locked attempt.
+        if (proposed.sourceId().equals(excludedDeadline(proposed.input()))) {
+            throw new IllegalArgumentException("Reserved deadline identity");
+        }
         return locked(current -> current.fence(expected), current -> {
             var inbox = current.inbox() == null ? claim(proposed.input().executionId(), proposed.build()) : current.inbox();
             if (ManagedInbox.consumed(inbox, proposed)) return current.duplicate(proposed);
             if (current.saved() != null && current.saved().state().closed()) throw new IllegalStateException("Execution closed");
             var prior = current.pending();
             if (prior != null) {
-                if (matches(prior, proposed)) {
+                if (matches(prior, proposed) || evidenceTarget(proposed.input().event()) != null
+                        && prior.input().event().equals(proposed.input().event())) {
                     return current.saved() != null && current.replayBlocked()
                             ? current.duplicate(prior) : new Admission(prior, null);
                 }
                 for (var input : inbox.getPrevious().getRetainedList()) {
                     var retained = ticket(inbox, input);
                     if (matches(retained, proposed)) return current.duplicate(retained);
+                    if (retained.input().event() instanceof TimerFired
+                            && retained.sourceId().equals(excludedDeadline(retained.input()))
+                            && evidenceTarget(proposed.input().event()) != null) continue;
                     if (ManagedManifest.target(retained.input().event()).equals(ManagedManifest.target(proposed.input().event()))) {
                         if (retained.input().event().equals(proposed.input().event())) return current.duplicate(retained);
                         throw new IllegalStateException("Conflict with retained verdict");
                     }
                 }
-                throw new Occupied();
+                throw new Occupied(evidenceTarget(prior.input().event()) != null);
             }
             if (proposed.parked()) throw new IllegalArgumentException("Cannot admit a parked input");
             setPending(current, inbox, proposed, "admit");
@@ -632,6 +647,7 @@ public final class CheckpointStore {
 
     private static boolean obsoleteSchedule(Ticket pending, ResumableState next) {
         if (pending.input().event() instanceof TimerFired timer) {
+            if (pending.sourceId().equals(excludedDeadline(pending.input()))) return true;
             // Admission changes the inbox without advancing the checkpoint revision. An intent
             // on this request would make the admitted deadline impossible to replay.
             var handle = next.getAwaitableTable().get(timer.operationId());
@@ -975,6 +991,17 @@ public final class CheckpointStore {
             }
         }
         throw new IllegalStateException("Missing committed dispatch");
+    }
+
+    /** Admission can reserve a verdict without changing the checkpoint revision. */
+    String authorizeSend(Revision expected, String operationId) throws IOException {
+        return locked(current -> {
+            current.fence(expected);
+            for (var verdict : verdicts(current.inbox().getPrevious())) {
+                if (operationId.equals(evidenceTarget(verdict))) throw new Occupied();
+            }
+            return commandKey(current.inbox(), dispatch(current.inbox(), operationId).issued().id());
+        });
     }
 
     public String commandKey(Revision expected, String operationId) throws IOException {

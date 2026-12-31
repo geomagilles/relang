@@ -42,6 +42,11 @@ The result type includes the successful alternatives on the left and all
 alternatives on the right. For `!Int` and an integer backup, the result is
 `Int`. If the backup can fail too, the result remains fallible.
 
+A lost provider reply leaves the operation pending. Even a fallback
+that starts another provider request must wait for a verified failure.
+A confirmed success skips the fallback. See
+[reconciling lost replies](reference-step.md#reconciling-lost-replies).
+
 When the left side is a name such as the parameter `reply` below, the
 backup can use that name as a failure. The worker supplies the failed
 request's ID through its metadata. After the expression, the name keeps

@@ -255,6 +255,15 @@ public final class StepProgram {
         }
         if (restored != null) restored.actions().timeouts = timeouts;
         var canceled = checkedIds(previous, request.getControl().getCanceledOperationIdsList());
+        var control = request.getControl();
+        if ((previous.getReconciliationReady() || control.getUncertainOperationIdsCount() != 0)
+                && !request.hasCancel() && !request.hasSetBlockers()
+                && (control.getGeneration() == 0 || control.getRevision() == 0
+                    || !control.getLifecycle().equals("Running") || control.hasFaultCode()
+                    || control.getBlockerIdsCount() != 0 || !control.getUnknownFields().asMap().isEmpty())) {
+            throw new StepException(INVALID_REQUEST, "Reconciliation requires the current control projection");
+        }
+        var uncertain = uncertainIds(request);
         var withdrawable = checkedIds(previous, request.getControl().getWithdrawableOperationIdsList());
         if (!withdrawable.isEmpty() && (!previous.hasCheckpoint() || request.getValidateOnly()
                 || request.hasCancel() || request.hasSetBlockers() || request.getControl().getRevision() == 0
@@ -270,7 +279,7 @@ public final class StepProgram {
         var closed = isClosed(previous);
         if (request.hasCancel() && !closed) {
             requestCancellation(next);
-            return response(previous, next.clearBlockers().setCanceled(Continue.getDefaultInstance()), List.of());
+            return response(previous, next.clearReconciliationReady().clearBlockers().setCanceled(Continue.getDefaultInstance()), List.of());
         }
         if (request.hasSetBlockers() && !closed) {
             var blockers = request.getSetBlockers().getBlockersList();
@@ -279,7 +288,7 @@ public final class StepProgram {
             }
             return response(previous, next.clearBlockers().addAllBlockers(blockers), List.of());
         }
-        var settlements = settle(request, next, canceled, position.origins());
+        var settlements = settle(request, next, canceled, uncertain, position.origins());
         for (var operation : next.getOperationsList()) {
             var id = operation.getCommand().getOperationId();
             if (withdrawable.contains(id) && (operation.getCancellationRequested() || canceled.contains(id)
@@ -307,7 +316,11 @@ public final class StepProgram {
             default -> Trigger.DEFER;
         };
         var awaited = closed ? null : restored.state().getAwaitedHandleId();
-        var result = TransitionEngine.advance(handles, awaited, closed, previous.getBlockersCount() != 0, trigger,
+        // The journal describes the locked revision before this event. A verified verdict
+        // clears its own operation only. Other resolutions still propagate through the graph.
+        var blocked = previous.getBlockersCount() != 0 || next.getOperationsList().stream()
+                .anyMatch(op -> op.getReplyDigest().isEmpty() && uncertain.contains(op.getCommand().getOperationId()));
+        var result = TransitionEngine.advance(handles, awaited, closed, blocked, trigger,
                 () -> evaluate(restored, previous, next),
                 () -> {
                     if (closed) {
@@ -318,6 +331,7 @@ public final class StepProgram {
                     }
                     if (!resolving) return response(previous, next, List.of());
                     // Preserve early resolutions and aliases without touching the saved continuation.
+                    next.setReconciliationReady(awaited != null && !handles.get(awaited).isPending());
                     next.setCheckpoint(snapshot(restored.state(), handles));
                     return response(previous, next, restored.actions());
                 });
@@ -364,6 +378,7 @@ public final class StepProgram {
     private StepResponse evaluate(Prepared restored, StepState previous, StepState.Builder next) {
         var state = restored.state();
         var run = restored.run();
+        next.clearReconciliationReady();
         var handles = state.getAwaitableTable();
         try {
             var result = next.hasStart() ? run.start(restored.arguments()) : run.resume(state);
@@ -466,6 +481,11 @@ public final class StepProgram {
     // Only the step protocol can restore this state. Managed worker envelopes use a separate reader.
     private Position restore(StepState saved, boolean admission) {
         checkStoredSize(saved);
+        if (saved.getReconciliationReady() && (!saved.hasCheckpoint()
+                || !saved.getCheckpoint().hasAwaitedHandleId()
+                || saved.getOperationsList().stream().noneMatch(op -> op.getReplyDigest().isEmpty()))) {
+            throw new StepException(INVALID_REQUEST, "Expected a parked wait and an outstanding operation");
+        }
         var joinDepths = checkStateDepth(saved, false);
         if (!id().equals(saved.getModuleId())) {
             throw new StepException(WRONG_MODULE, "State belongs to a different module");
@@ -503,7 +523,7 @@ public final class StepProgram {
             }
             if (!saved.hasCheckpoint()) throw new IllegalArgumentException("Missing checkpoint");
             var checkpoint = saved.getCheckpoint();
-            checkHandles(checkpoint, saved.getNextOperation());
+            checkHandles(checkpoint, saved.getNextOperation(), saved.getReconciliationReady());
             var state = ResumableState.fromProto(checkpoint);
             origins.validateLocals(state);
             // Reject unknown fields and lossy or ambiguous values anywhere in the wire graph.
@@ -670,7 +690,7 @@ public final class StepProgram {
         return origins;
     }
 
-    private static void checkHandles(ResumableStateProto checkpoint, long next) {
+    private static void checkHandles(ResumableStateProto checkpoint, long next, boolean ready) {
         if (checkpoint.hasHeader() || checkpoint.hasSourceHash() || checkpoint.hasTerminalResult()
                 || checkpoint.getSignalsCount() != 0 || !checkpoint.getChecksum().isEmpty()) {
             throw new IllegalArgumentException("Unexpected worker state in step checkpoint");
@@ -678,8 +698,8 @@ public final class StepProgram {
         var handles = checkpoint.getAwaitablesMap();
         if (checkpoint.hasAwaitedHandleId()) {
             var awaited = handles.get(checkpoint.getAwaitedHandleId());
-            if (awaited == null || !awaited.getStatus().equals("PENDING")) {
-                throw new IllegalArgumentException("Missing pending wait");
+            if (awaited == null || ready == awaited.getStatus().equals("PENDING")) {
+                throw new IllegalArgumentException("Inconsistent wait readiness");
             }
         }
         var sequences = new HashSet<Long>();
@@ -912,9 +932,7 @@ public final class StepProgram {
         try {
             ReLangFailure.requireExternal(value);
             checkDispatch(value, origins.execution(), command);
-            if (!hostVerdict && PaymentBinding.supports(command.getAction())) {
-                PaymentBinding.checkProviderVerdict(value);
-            }
+            if (!hostVerdict) TransitionEngine.checkProviderVerdict(value);
             checkCancellation(value, operation, hostVerdict);
             // Only the top-level failure can introduce a new local origin. Its identity must still be unique.
             ReLangFailure.forEach(value, failure -> origins.validate(failure, failure == value));
@@ -996,7 +1014,21 @@ public final class StepProgram {
         return Set.copyOf(ids);
     }
 
-    private List<Completion> settle(StepRequest request, StepState.Builder next, Set<String> canceled, Origins origins) {
+    static Set<String> uncertainIds(StepRequest request) {
+        var control = request.getControl();
+        if (control.getUncertainOperationIdsCount() == 0) return Set.of();
+        var ids = checkedIds(request.getState(), control.getUncertainOperationIdsList());
+        if (control.getRevision() == 0 || control.getGeneration() == 0
+                || control.getWithdrawableOperationIdsList().stream().anyMatch(ids::contains)
+                || request.getState().getOperationsList().stream().anyMatch(op ->
+                        !op.getReplyDigest().isEmpty() && ids.contains(op.getCommand().getOperationId()))) {
+            throw new StepException(INVALID_REQUEST, "Expected uncertain pending operations at a committed revision");
+        }
+        return ids;
+    }
+
+    private List<Completion> settle(StepRequest request, StepState.Builder next, Set<String> canceled,
+                                    Set<String> uncertain, Origins origins) {
         if (request.hasTick()) {
             var tick = request.getTick();
             var excluded = checkedIds(request.getState(), tick.getExcludedOperationIdsList());
@@ -1007,7 +1039,7 @@ public final class StepProgram {
                 var action = operation.getCommand();
                 var id = action.getOperationId();
                 if (!operation.getReplyDigest().isEmpty() || operation.getCancellationRequested()
-                        || canceled.contains(id) || excluded.contains(id) || !action.hasDeadlineMillis()
+                        || canceled.contains(id) || uncertain.contains(id) || excluded.contains(id) || !action.hasDeadlineMillis()
                         || tick.getFiredAt() < action.getDeadlineMillis()) continue;
                 var failure = timeout(next.getExecutionId(), action, tick.getFiredAt());
                 try {
@@ -1051,23 +1083,36 @@ public final class StepProgram {
     }
 
     private static void validateProof(StepRequest request, StepOperation operation, boolean canceled) {
-        var action = operation.getCommand();
-        var execution = request.getState().getExecutionId();
-        var time = request.getNowMillis();
-        var supplied = checkExternalValue(request.getNoEffect().getFailure());
-        ReLangFailure expected;
-        if (canceled || operation.getCancellationRequested()) {
-            if (!(supplied instanceof ReLangFailure failure) || !failure.getMessage().equals("ActionCanceled")) {
-                throw new StepException(INVALID_REQUEST, "Expected a cancellation verdict");
+        var state = request.getState();
+        var proof = request.getNoEffect();
+        if (proof.getReservedBeforeClosure()) {
+            if (!state.hasCanceled() || !operation.getCancellationReason().equals("owner")) {
+                throw new StepException(INVALID_REQUEST, "Expected prior reservation before owner cancellation");
             }
-            var reason = operation.getCancellationRequested() ? operation.getCancellationReason() : "requested";
+            operation = operation.toBuilder().clearCancellationRequested().clearCancellationReason().build();
+        } else if (canceled && !operation.getCancellationRequested()) {
+            operation = operation.toBuilder().setCancellationRequested(true).setCancellationReason("requested").build();
+        }
+        var supplied = checkExternalValue(proof.getFailure());
+        if (!(supplied instanceof ReLangFailure failure)
+                || !noEffectFailure(state.getExecutionId(), operation, request.getNowMillis(), failure).equals(failure)) {
+            throw new StepException(INVALID_REQUEST, "Mismatched no-effect verdict");
+        }
+    }
+
+    /** Project an already fenced terminal verdict using the policy captured by the operation. */
+    public static ReLangFailure noEffectFailure(String execution, StepOperation operation, long time, ReLangFailure failure) {
+        var action = operation.getCommand();
+        ReLangFailure expected;
+        if (operation.getCancellationRequested()) {
+            var reason = operation.getCancellationReason();
             expected = ReLangFailure.create("ActionCanceled", execution, action.getOperationId(), time, Map.of(
                     "actionType", family(action.getAction()), "actionName", action.getAction(), "canceledAt", new ReLangTimestamp(time),
                     "reason", new ReLangRecord("CancellationReason", Map.of("code", reason))));
         } else if (action.hasDeadlineMillis() && action.getDeadlineMillis() <= time) {
             expected = timeout(execution, action, time);
         } else if (PaymentBinding.supports(action.getAction())) {
-            if (!(supplied instanceof ReLangFailure failure) || !failure.getMessage().equals("ActionFailed")
+            if (failure == null || !failure.getMessage().equals("ActionFailed")
                     || !"payments".equals(failure.member("actionType"))) {
                 throw new StepException(INVALID_REQUEST, "Expected verified payment error evidence");
             }
@@ -1078,7 +1123,7 @@ public final class StepProgram {
             expected = ReLangFailure.dispatch(execution, action.getOperationId(), time, action.getAction(),
                     "Dispatch attempts exhausted");
         }
-        if (!expected.equals(supplied)) throw new StepException(INVALID_REQUEST, "Mismatched no-effect verdict");
+        return expected;
     }
 
     /**
@@ -1112,7 +1157,7 @@ public final class StepProgram {
         }
         requestCancellation(next);
         StepTimers.close(next);
-        return next.clearBlockers().setPanic(terminal.getTerminalPanic()).build();
+        return next.clearReconciliationReady().clearBlockers().setPanic(terminal.getTerminalPanic()).build();
     }
 
     /**
@@ -1199,6 +1244,7 @@ public final class StepProgram {
     private static ResumableStateProto snapshot(ResumableState state, AwaitableTable handles) {
         var graph = new SnapshotHandles();
         for (var frame : state.framesInnermostFirst()) graph.includeFrame(frame);
+        if (state.getAwaitedHandleId() != null) graph.include(handles.get(state.getAwaitedHandleId()));
         for (var handle : handles.getAll().values()) {
             if (handle.isPending()) graph.include(handle);
         }

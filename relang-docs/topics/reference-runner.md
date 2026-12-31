@@ -96,6 +96,20 @@ settle a previously sent operation. If the runner reports an unknown execution,
 check the store path and ID before creating anything. A new execution would
 have a different history.
 
+## Recovering an interrupted send
+
+A Java host using `WorkflowRunner.publishAttempt` receives the attempt
+ID and command in its callback. The runner saves the attempt before
+invoking the callback. If it stops during publication, treat `SENDING`
+as an unknown outcome after restart. Check the attempt history in
+`describe` before authorizing any further send.
+
+Use `confirm` to queue a verified completion with its original attempt
+ID and receipt. Use `invalidate` with a `Fence` only when the provider
+proves that the attempt had no effect and cannot take effect later.
+A terminal verdict joins the input queue. A permitted retry uses the
+saved budget and deadline. See [retrying a command safely](reference-recovery.md#retrying-a-command-safely).
+
 ## Linked payment commands
 
 For the [checkout module](reference-operations.md#typed-payment-actions),

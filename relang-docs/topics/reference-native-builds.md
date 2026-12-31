@@ -99,6 +99,11 @@ owner cancellation and blockers separately. Direct step requests carrying either
 For an individual action, the control projection can include
 [proof that the command is still unsent](reference-step.md#withdrawing-a-command).
 
+On each affected step, pass the locked
+[uncertain operation IDs](reference-state-format.md#reconciliation-state)
+in the control projection. Persist `reconciliation_ready` with the returned
+state even if the response emits no commands.
+
 A single response can contain multiple commands. Persist them with the new state before
 running effects. Use operation IDs as idempotency keys and serialize updates to each
 execution. Send completions individually, even when two effects finish together.

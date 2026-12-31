@@ -120,6 +120,11 @@ Keep the handle for multiple executions and events. After a restart, select the 
 then load the original module and supply the saved state with the next event. Tear down the isolate before
 releasing the library.
 
+A step host must supply the [locked attempt projection](../relang-docs/topics/reference-state-format.md#reconciliation-state)
+on every event affected by an uncertain send. Send sorted, unique
+`uncertain_operation_ids` and preserve `reconciliation_ready` on restart.
+Deploy matching protobuf bindings, runtime, journal and program together.
+
 The earlier experimental integer `relang_step` has moved to the benchmark-only `relang_step_long`.
 Rebuild callers against the generated header and recompile programs. The old prototype snapshots and
 modules have a different format. See the [Java 25 runner and interoperability checks](../experiments/native-runtime/README.md).

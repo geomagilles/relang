@@ -33,6 +33,18 @@ on every step. For durable execution, save the state, commands and settled
 actions together before sending work. Validate restored state with the
 matching module before continuing.
 
+## Reconciling direct commands
+
+Build `Control.uncertain_operation_ids` from the locked attempt journal
+before each call. Pass a sorted tuple of unique pending IDs, including
+the operation whose result you are submitting. Keep these IDs separate
+from `withdrawable_operation_ids`.
+
+If `Response.reconciliation_ready` is true, the saved wait has resolved
+but the caller has yet to run. Commit the state and supply the current
+`control=` on the next call. The default control cannot reconstruct
+unknown attempts after restart. See the [two-command example](reference-step.md#reconciling-lost-replies).
+
 ## Firing a compiled timer
 
 Commit `Response.timers` with the returned state. Each new timer has

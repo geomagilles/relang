@@ -173,6 +173,29 @@ In the following program the provider returns `true`, so `or` short-circuits.
 
 <code-block lang="text" src="../examples/step/boolean-or.re"/>
 
+## Reconciling lost replies
+
+A timer can win a race while the program is still suspended. Suppose
+the host sent both commands below and lost both replies. The host
+records both outcomes as unknown, even though the program kept only
+the first handle.
+
+<code-block lang="text" src="../examples/step/reconcile.re"/>
+
+The host records the timer firing at 2 ms and delivers it at 3 ms.
+The timer wins. The program cannot yet read the winner. At 5 ms the
+host verifies the first result and delivers it. The second command
+still blocks the caller. At 7 ms the host delivers the second verified
+result. The caller runs once, sees the original timer winner and reads
+the new event clock. It returns `true`.
+
+Here `unknown` lists command indices **before** each event and
+`ready` identifies the winner of the suspended race. Keep the saved
+decision across a restart. A manual resume or an elapsed deadline
+cannot establish whether a provider acted. Follow the
+[recovery rules](reference-recovery.md#retrying-a-command-safely)
+before sending any command again.
+
 ## Withdrawing a command
 
 A [cancellation request](reference-cancellation.md#checking-an-external-action)

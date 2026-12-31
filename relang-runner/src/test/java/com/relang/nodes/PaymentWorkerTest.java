@@ -7,6 +7,7 @@ import com.relang.nodes.PaymentBinding.Policy;
 import com.relang.proto.ResumableStateProtos.LocalValue;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
@@ -314,6 +315,72 @@ class PaymentWorkerTest {
         repaired.acknowledge(op, provider);
         assertEquals(1, effects.get());
         assertEquals(1, acknowledgments.get());
+    }
+
+    @ParameterizedTest @CsvSource({"json,true", "json,false", "protobuf,true", "protobuf,false"})
+    void queuedDeadlineCannotOvertakeAnUncertainPayment(String format, boolean paid) throws Exception {
+        var path = temp.resolve("state");
+        var small = IntegerLimits.defaults().toBuilder().setSnapshotBytes(32_768).build();
+        var store = new CheckpointStore(path, format, ignored -> {}, small);
+        var bundle = new ModuleBundle("checkout", Map.of("payments", checkout().sources().get("payments"),
+                "checkout", """
+                        import * as payments from payments
+                        import Order, ChargeResult from payments
+                        fn process(order: Order): ChargeResult | Failure {
+                            let a = payments.charge(order)
+                            let b = payments.charge(Order("other", 2))
+                            await a
+                            await b
+                        }
+                        """));
+        var execution = DurableWorker.start(store, bundle, ENTRY, ORDER, DEFAULT_BINDINGS, () -> 1000);
+        var worker = DurableWorker.open(store, bundle, DEFAULT_BINDINGS, () -> 1000);
+        var root = worker.resume(execution);
+        var ids = List.copyOf(root.state().getAwaitableTable().getAll().keySet());
+        var id = ids.getLast();
+        var sent = worker.beginPoll(root, id);
+        var attempt = sent.state().getAwaitableTable().get(id).operation().attempts().getFirst().id();
+        var large = receipt("x".repeat(48_000));
+        assertThrows(IntegerLimits.Breach.class, () -> worker.dispatch(ids.getFirst(), ignored -> large));
+        var afterDeadline = DurableWorker.open(store, bundle, DEFAULT_BINDINGS, () -> 62_000);
+        afterDeadline.fireTimer(id);
+        var queued = store.manifest().getAsJsonArray("inputs").asList().getLast().getAsJsonObject();
+        assertEquals("tick", queued.get("kind").getAsString());
+        assertEquals(id, queued.get("operationId").getAsString());
+        assertEquals(62_000, queued.get("acceptedAt").getAsLong());
+        var through = queued.get("ledgerThrough");
+        var before = store.manifest();
+        assertThrows(IllegalArgumentException.class, () -> afterDeadline.confirm(id, attempt, 7L, "invalid result"));
+        assertEquals(before, store.manifest());
+        var restarted = DurableWorker.open(new CheckpointStore(path, format, ignored -> {}, small),
+                bundle, DEFAULT_BINDINGS, () -> 63_000);
+        assertTrue(restarted.load().state().getAwaitableTable().get(id).operation().uncertain());
+        Object expected;
+        if (paid) {
+            expected = receipt("verified");
+            restarted.confirm(id, attempt, expected, "proof");
+        } else {
+            expected = ReLangFailure.create("ActionTimedOut", execution, id, 63_000, Map.of(
+                    "actionType", "payments", "actionName", CHARGE,
+                    "timeout", new ReLangDuration(PaymentBinding.DEFAULT.timeoutMillis())));
+            restarted.invalidate(id, new DurableWorker.Invalidation(attempt, "fenced", true, true));
+        }
+        store.migrateProfile(execution, store.manifest().get("generation").getAsLong(), IntegerLimits.defaults());
+        var migrated = new CheckpointStore(path, format);
+        var recovered = DurableWorker.open(migrated, bundle, DEFAULT_BINDINGS, () -> 99_000);
+        var settled = recovered.run(recovered.load());
+        assertEquals(expected, settled.state().terminalResult());
+        var inputs = migrated.manifest().getAsJsonArray("inputs").asList();
+        var tick = inputs.stream().map(item -> item.getAsJsonObject())
+                .filter(item -> item.get("kind").getAsString().equals("tick")).findFirst().orElseThrow();
+        assertEquals(through, tick.get("ledgerThrough"));
+        assertEquals("superseded", tick.get("rejection").getAsString());
+        assertEquals(1, migrated.manifest().getAsJsonArray("ledger").asList().stream()
+                .map(item -> item.getAsJsonObject()).filter(entry -> entry.get("kind").getAsString().equals("terminal")
+                        && entry.get("operationId").getAsString().equals(id)).count());
+        assertThrows(IllegalStateException.class, () -> recovered.confirm(id, attempt, receipt("different"), "proof"));
+        assertEquals(settled.revision(), recovered.fireTimer(id).revision());
+        assertThrows(IllegalStateException.class, () -> recovered.dispatch(id, ignored -> fail("resent")));
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})

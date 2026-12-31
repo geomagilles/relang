@@ -160,7 +160,9 @@ As in the trace, execution IDs outside the lowercase UUID format appear
 as SHA-256 hashes. Failure IDs are visible. Use opaque IDs without private data.
 Check outstanding work even after the execution closes. `OutcomeUnknown`
 means a send may have reached the provider. Obtain [delivery evidence](reference-recovery.md#retrying-a-command-safely)
-before retrying.
+before retrying. A ready race can leave `OutcomeUnknown` without `Wait`.
+Check every outstanding attempt, even if the application has discarded
+its handle. Supply each verified `Confirmed` or `Invalidated` separately.
 
 A writer can advance the execution immediately after inspection. If the
 launcher reports a concurrent write, retry against a stable store.
@@ -303,7 +305,9 @@ resume, fenced no-effect verdict or [timer firing](reference-step.md#delivering-
 For a timer, use the binary `timer_fired` field. The JSON `--event` option
 belongs to managed execution. The host manages owner cancellation and blockers outside this interface.
 For a live continuation, the host can supply [proof of unsent work](reference-step.md#withdrawing-a-command)
-in `withdrawable_operation_ids`.
+in `withdrawable_operation_ids`. Include all uncertain operation IDs in
+the [control projection](reference-state-format.md#reconciliation-state),
+including the one whose verified outcome you are delivering.
 Commit the entire response
 before dispatching its commands. Use a fresh output path to preserve the
 previous commit if a request fails.

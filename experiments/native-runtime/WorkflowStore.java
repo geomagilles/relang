@@ -341,6 +341,10 @@ final class WorkflowStore {
         }
     }
 
+    int nextLedgerSequence(String id) throws IOException {
+        return Math.incrementExact(selected(id, true).document().getAsJsonArray("ledger").size());
+    }
+
     Saved read(String id) throws IOException {
         return selected(id, true).saved();
     }
@@ -533,6 +537,18 @@ final class WorkflowStore {
                     result.add(block);
                 }
             }
+            if (state.hasCheckpoint()) {
+                for (var key : WorkflowRunner.unresolved(state, journal)) {
+                    var block = new JsonObject();
+                    block.addProperty("id", "OutcomeUnknown/" + key);
+                    block.addProperty("reason", "OutcomeUnknown");
+                    block.addProperty("operationId", key);
+                    block.add("deliveryId", null);
+                    block.add("diagnostic", null);
+                    block.add("policy", null);
+                    result.add(block);
+                }
+            }
             var reasons = new java.util.LinkedHashSet<>(journal.getBlockersList());
             reasons.addAll(state.getBlockersList());
             if (reasons.contains("ResourceLimit") && result.isEmpty()) {
@@ -576,7 +592,7 @@ final class WorkflowStore {
             check(through >= 0 && through <= ledger.size());
             var input = new JsonObject();
             input.addProperty("ordinal", Integer.toString(index));
-            input.addProperty("kind", event.hasCompletion() ? "reply" : event.hasTick() ? "tick" : event.hasTimerFired() ? "timer" : "resume");
+            input.addProperty("kind", event.getNoEffect() ? "no_effect" : event.hasCompletion() ? "reply" : event.hasTick() ? "tick" : event.hasTimerFired() ? "timer" : "resume");
             input.addProperty("acceptedAt", Long.toString(event.getAcceptedAt()));
             input.addProperty("ledgerThrough", Integer.toString(through));
             input.addProperty("operationId", event.hasCompletion() || event.hasTimerFired() ? operationId(event) : null);
@@ -587,7 +603,15 @@ final class WorkflowStore {
                 for (String field : input.keySet()) check(input.get(field).equals(original.get(field)));
                 check(consumed || original.get("state").getAsString().equals("pending"));
             }
-            var body = blob(event.hasCompletion() ? event.getCompletion().toByteArray()
+            if (event.getNoEffect()) {
+                check(through > 0 && event.getEventId().equals("fenced/" + through));
+                var fence = ledger.get(through - 1).getAsJsonObject();
+                check(fence.get("kind").getAsString().equals("fenced")
+                        && fence.get("attemptId").getAsString().equals(event.getAttemptId()));
+            }
+            var body = blob(event.getNoEffect() ? com.relang.proto.StepProtos.NoEffect.newBuilder()
+                    .setOperationId(operationId(event)).setFailure(event.getCompletion().getValue()).build().toByteArray()
+                    : event.hasCompletion() ? event.getCompletion().toByteArray()
                     : event.hasTimerFired() ? event.getTimerFired().toByteArray() : new byte[0]);
             input.add("body", body);
             input.addProperty("state", rejected ? "rejected" : consumed ? "consumed" : "pending");
@@ -641,12 +665,22 @@ final class WorkflowStore {
         private final Set<String> entries = new java.util.HashSet<>();
 
         private void ledgerEntry(String operation, String kind, byte[] body) throws IOException {
-            if (!entries.add(kind + "/" + operation)) return;
+            ledgerEntry(operation, null, kind, body);
+        }
+
+        private final java.util.Map<String, byte[]> recorded = new java.util.HashMap<>();
+
+        private void ledgerEntry(String operation, String attempt, String kind, byte[] body) throws IOException {
+            var key = kind + "/" + operation + "/" + attempt;
+            if (!entries.add(key)) {
+                if (attempt != null) check(Arrays.equals(body, recorded.remove(key)));
+                return;
+            }
             check(!verify);
             var entry = new JsonObject();
             entry.addProperty("sequence", Integer.toString(ledger.size() + 1));
             entry.addProperty("operationId", operation);
-            entry.add("attemptId", null);
+            entry.addProperty("attemptId", attempt);
             entry.addProperty("kind", kind);
             entry.add("body", blob(body));
             ledger.add(entry);
@@ -658,12 +692,16 @@ final class WorkflowStore {
                 var entry = item.getAsJsonObject();
                 var operation = entry.get("operationId").getAsString();
                 var kind = entry.get("kind").getAsString();
+                var attempt = entry.get("attemptId").isJsonNull() ? null : entry.get("attemptId").getAsString();
+                var key = kind + "/" + operation + "/" + attempt;
                 check(entry.size() == 5 && entry.get("sequence").getAsString().equals(Integer.toString(++sequence))
-                        && operations.containsKey(operation) && entry.get("attemptId").isJsonNull()
-                        && entries.add(kind + "/" + operation));
+                        && operations.containsKey(operation) && entries.add(key));
                 var body = fetch(Ref.parse(entry.getAsJsonObject("body")));
+                if (attempt != null) {
+                    recorded.put(key, body);
+                    continue;
+                }
                 switch (kind) {
-                    case "attempt" -> check(AttemptProto.parseFrom(body).getId().equals(operation));
                     case "evidence", "terminal" -> check(Completion.parseFrom(body).getOperationId().equals(operation));
                     case "cancel" -> {
                         var op = operations.get(operation);
@@ -706,9 +744,6 @@ final class WorkflowStore {
             }
             outbox.add(item);
             actions.add(action(command, operation.getCreatedAt(), body));
-            if (publication == Publication.SENDING || publication == Publication.SENT) {
-                ledgerEntry(id, "attempt", AttemptProto.newBuilder().setId(id).setStartedAt(now).build().toByteArray());
-            }
             if (operation.getCancellationRequested()) ledgerEntry(id, "cancel", operation.getCancellationReason().getBytes(UTF_8));
         }
 
@@ -735,7 +770,7 @@ final class WorkflowStore {
                         && fired.getUnknownFields().asMap().isEmpty() && fired.hasFiredAt()
                         && event.getAcceptedAt() == fired.getFiredAt()
                         && fired.getFiredAt() >= timer.getCommand().getDeadlineMillis());
-                if (event.getOrdinal() < journal.getConsumedCount() && event.getRejection().isEmpty()) {
+                if (inputs.get(Math.toIntExact(event.getOrdinal())).getAsJsonObject().get("state").getAsString().equals("consumed")) {
                     check(timer.hasFiredAt() && timer.getFiredAt() == fired.getFiredAt()
                             && timer.getResolutionOrder() > order);
                     order = timer.getResolutionOrder();
@@ -746,12 +781,31 @@ final class WorkflowStore {
             check(registrations.values().stream().noneMatch(StepTimer::hasFiredAt));
         }
 
-        private void deliveries(Journal journal, StepState state) throws IOException {
+        private void attemptLedger(Journal journal, StepState state) throws IOException {
             var operations = new java.util.HashMap<String, StepOperation>();
             for (var op : state.getOperationsList()) check(operations.put(op.getCommand().getOperationId(), op) == null);
             history(operations);
-            var ids = operations.keySet();
+            for (var attempt : journal.getAttemptsList()) {
+                var id = attempt.getAttemptId();
+                ledgerEntry(attempt.getOperationId(), id, "attempt", AttemptProto.newBuilder()
+                        .setId(id).setStartedAt(attempt.getStartedAt()).build().toByteArray());
+                if (attempt.hasFencedAt()) {
+                    ledgerEntry(attempt.getOperationId(), id, "fenced", attempt.toByteArray());
+                }
+            }
+            for (var event : java.util.stream.Stream.concat(journal.getConsumedList().stream(),
+                    journal.getInboxList().stream()).toList()) {
+                if (!event.getAttemptId().isEmpty() && !event.getNoEffect()) {
+                    ledgerEntry(operationId(event), event.getAttemptId(), "evidence", event.getReceiptBytes().toByteArray());
+                }
+            }
+            check(recorded.isEmpty());
+        }
+
+        private void deliveries(Journal journal, StepState state) throws IOException {
+            var ids = new java.util.HashSet<String>();
             for (var op : state.getOperationsList()) {
+                ids.add(op.getCommand().getOperationId());
                 var id = op.getCommand().getOperationId();
                 delivery(op, journal.getPublicationOrDefault(id, Publication.UNSENT));
             }
@@ -759,7 +813,7 @@ final class WorkflowStore {
             var settled = new java.util.HashSet<String>();
             for (var event : journal.getConsumedList()) {
                 if (!event.getRejection().isEmpty()) continue;
-                if (event.hasCompletion()) {
+                if (event.hasCompletion() && event.getAttemptId().isEmpty()) {
                     var reply = event.getCompletion();
                     var id = reply.getOperationId();
                     check(ids.contains(id));
@@ -821,8 +875,24 @@ final class WorkflowStore {
             check(journal.getGeneration() != 1 || start.getIntegerProfile().equals(limits));
             if (state.hasStart()) check(state.getStart().getArgumentsList().equals(start.getArgumentsList()));
             if (journal.getStartPending()) check(state.hasStart());
-            for (var event : journal.getConsumedList()) input(event, true);
-            for (var event : journal.getInboxList()) input(event, false);
+            // Reconstruct existing inputs before checking their ledger references. A newly
+            // reserved verdict includes its attempt evidence in the captured prefix.
+            // Closure can settle verified reservations ahead of earlier unreserved
+            // inputs. The manifest still lists every event by its acceptance ordinal.
+            var consumed = new java.util.HashSet<Long>();
+            for (var event : journal.getConsumedList()) check(consumed.add(event.getOrdinal()));
+            long lastPending = -1;
+            for (var event : journal.getInboxList()) {
+                check(event.getOrdinal() > lastPending);
+                lastPending = event.getOrdinal();
+            }
+            var all = java.util.stream.Stream.concat(journal.getConsumedList().stream(), journal.getInboxList().stream())
+                    .sorted(java.util.Comparator.comparingLong(QueuedReply::getOrdinal)).toList();
+            int priorCount = prior("inputs").size();
+            check(priorCount <= all.size());
+            for (int i = 0; i < priorCount; i++) input(all.get(i), consumed.contains((long) i));
+            attemptLedger(journal, state);
+            for (int i = priorCount; i < all.size(); i++) input(all.get(i), consumed.contains((long) i));
             check(inputs.size() >= prior("inputs").size());
             timers(journal, response);
             deliveries(journal, state);

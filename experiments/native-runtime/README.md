@@ -202,6 +202,40 @@ uses the current runtime and two simulated releases with the same bytecode forma
 a different language family. A separate library reports a different language
 identity to test installation refusal and recovery on the original host. The benchmark build also tests two different binaries bearing the same version.
 
+### Reconcile interrupted sends
+
+Use `publishAttempt(id, key, (attemptId, command) -> ...)` when the provider
+needs an attempt ID. The runner persists this ID before calling the sender.
+The operation ID stays the same across attempts. A crash during a send
+leaves `SENDING` and an `OutcomeUnknown` entry in `describe(id)`. A live
+execution can record a winning timer while any operation remains uncertain.
+Its caller stays paused until every unknown outcome clears. A delivery
+acknowledgement alone cannot clear an interrupted attempt.
+
+For each affected operation use the pinned adapter to verify the attempt,
+operation, payload, key, binding and provider scope. Keep the original receipt
+for redelivery. The runner checks identities and types. It trusts the adapter
+to verify provider evidence.
+
+- For a verified result call
+  `confirm(id, attemptId, completion, receipt, nowMillis)`. Deliver the
+  reserved result with `processNext(id)` in queue order. Identical redelivery
+  preserves the first clock reading. Conflicts, re-signed results and old
+  attempts cannot overwrite the decision. A valid oversized receipt remains
+  queued across profile migration. A closed owner cannot run again.
+- For authoritative proof of nonapplication, fence all delayed sends before
+  calling `invalidate(id, key, fence, nowMillis, exhausted)`. Supply a
+  `WorkflowRunner.Fence` with that attempt ID and the provider evidence.
+  A negative lookup, missing receipt or elapsed deadline is insufficient.
+  The runner chooses cancellation before timeout and timeout before exhausted
+  policy. Supply the verified payment failure in `exhausted` for an exhausted
+  payment, or `null` otherwise. A remaining attempt can run only under the
+  captured delay, deadline and budget. If the saved continuation is ready,
+  call `resume` first so it can withdraw the command.
+
+See [the restart tests](tests/CheckReference.java) and the
+[reconciliation decision](../../development/decisions/022-reconciliation.md).
+
 ### Prototype format compatibility
 
 The runner needs to recover the program and runtime after a process restart. Its local store is
@@ -226,7 +260,8 @@ separate from [worker snapshots](../../relang-core/README.md#durable-execution).
 - [`ReLang-runner/7`](../../development/decisions/011-immutable-map-snapshots.md) uses snapshot format 6 for typed maps and ordered pairs and stores
   the execution ID, original and last-used runtime identities, module digest,
   snapshot format, language identity, action signatures, code version and
-  checksummed journal containing the response, inbox, publication status, writer and revision. Supply a stable versioned action manifest with
+  checksummed journal containing the response, inbox, publication status,
+  attempts, evidence, writer and revision. Supply a stable versioned action manifest with
   `new WorkflowRunner(store, bindings)` when using custom handlers. A changed
   manifest requires a new execution. Recovery reports `IncompatibleCode` for
   missing artifacts and incompatible bindings, and `UnsupportedSnapshotFormat`
