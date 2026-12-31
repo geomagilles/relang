@@ -3,11 +3,14 @@ package com.relang.bytecode;
 import com.relang.diagnostics.DiagnosticCodes;
 import com.relang.diagnostics.SourceRange;
 import com.relang.execution.ExecutionProtocol.Completion;
+import com.relang.nodes.AwaitableTable;
 import com.relang.nodes.ReLangTypeError;
 import com.relang.nodes.ReLangFailure;
 import com.relang.nodes.ReLangJson;
 import com.relang.nodes.ValueEquality;
+import com.relang.nodes.ValueTypeCheck;
 import com.relang.nodes.StateValueCodec;
+import com.relang.parser.ReLangType;
 import com.relang.proto.StepProtos.StepRequest;
 import com.relang.proto.StepProtos.StepState;
 import org.junit.jupiter.api.Test;
@@ -18,6 +21,54 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 class StructuralEqualityTest {
+    @Test
+    void aFailedHandleStillSatisfiesItsSuccessTypeAcrossCalls() throws IOException {
+        var module = ModuleFile.decode(StepProgram.compile("""
+                fn pass(h: *Int): *Int = h
+                fn inspect(h: *Int, other: *String): Bool {
+                    let result: !Int = await h
+                    let alias = pass(h as *Int)
+                    result is Failure and alias is *Int and alias == h and alias != other
+                        and alias.hasFailed() and alias.failure() != none and alias.value() == none
+                }
+                """));
+        var handles = new AwaitableTable();
+        handles.beginStep("comparison", 10);
+        var failed = handles.dispatch("read", null);
+        var other = handles.dispatch("text", null);
+        failed.fail(ReLangFailure.dispatch("comparison", failed.getId(), 10, "read", "offline"));
+        other.resolve("42");
+        var types = new ValueTypeCheck(module.program().declarations(), true);
+        var expected = new ReLangType.AwaitableType(ReLangType.IntType.INSTANCE);
+        assertTrue(types.accepts(expected, failed));
+        assertFalse(types.accepts(expected, other));
+        var program = new BytecodeProgram(module, new StepProgram.Actions(handles,
+                new ValueTypeCheck(module.program().declarations(), false)));
+        assertEquals(true, program.callDirect("inspect", new Object[] {program, 0L, failed, other}));
+        assertEquals(1, failed.observations());
+        assertEquals(0, other.observations());
+    }
+
+    @Test
+    void comparesLogicalOperationsAcrossSnapshotsWithoutObservingThem() {
+        var first = new AwaitableTable();
+        first.beginStep("comparison", 10);
+        var pending = first.dispatch("echo", null);
+        var later = new AwaitableTable();
+        later.beginStep("comparison", 10);
+        var settled = later.dispatch("echo", null);
+        settled.resolve(42L);
+        assertNotSame(pending, settled);
+        assertTrue(ValueEquality.equal(pending, settled, null));
+        assertTrue(ValueEquality.equal(settled, pending, null));
+        assertFalse(ValueEquality.equal(pending, later.dispatch("echo", null), null));
+        var other = new AwaitableTable();
+        other.beginStep("other", 10);
+        assertFalse(ValueEquality.equal(pending, other.dispatch("echo", null), null));
+        assertEquals(0, settled.observations());
+        assertTrue(pending.isPending());
+    }
+
     private static void check(String source) throws IOException {
         var program = StepProgram.load(StepProgram.compile(source));
         var state = program.step(StepRequest.newBuilder().setStart("comparison").build()).getState();

@@ -39,7 +39,10 @@ final class TypeExpansionLimit extends IllegalArgumentException {
             case ReLangType.OptionalType optional -> count(optional.inner(), depth + 1, remaining);
             case ReLangType.ListType list -> count(list.element(), depth + 1, remaining);
             case ReLangType.MapType map -> count(map.value(), depth + 1, count(map.key(), depth + 1, remaining));
-            case ReLangType.AwaitableType handle -> count(handle.inner(), depth + 1, remaining);
+            case ReLangType.AwaitableType handle -> {
+                remaining = count(handle.inner(), depth + 1, remaining);
+                yield handle.source() == null ? remaining : count(handle.source(), depth + 1, remaining);
+            }
             case ReLangType.ProductType product -> {
                 for (var part : product.components()) remaining = count(part, depth + 1, remaining);
                 yield remaining;

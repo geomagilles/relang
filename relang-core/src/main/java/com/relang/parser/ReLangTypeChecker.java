@@ -838,16 +838,16 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     private static final List<FunctionSignature> BUILTINS = List.of(
         new FunctionSignature("timer",
                 List.of(new ParamSignature("d", ReLangType.DurationType.INSTANCE, null)), 1,
-                new ReLangType.AwaitableType(ReLangType.TimestampType.INSTANCE), null),
+                ReLangType.AwaitableType.primitive(ReLangType.TimestampType.INSTANCE), null),
         new FunctionSignature("timer",
                 List.of(new ParamSignature("at", ReLangType.TimestampType.INSTANCE, null)), 1,
-                new ReLangType.AwaitableType(ReLangType.TimestampType.INSTANCE), null),
+                ReLangType.AwaitableType.primitive(ReLangType.TimestampType.INSTANCE), null),
         new FunctionSignature("request", List.of(
                 new ParamSignature("name", ReLangType.StringType.INSTANCE, null),
                 new ParamSignature("argument", ReLangType.UnknownType.INSTANCE, null),
                 new ParamSignature("attempts", ReLangType.IntType.INSTANCE, null),
                 new ParamSignature("timeout", ReLangType.DurationType.INSTANCE, null)), 4,
-                new ReLangType.AwaitableType(ReLangType.UnknownType.INSTANCE), null),
+                ReLangType.AwaitableType.primitive(ReLangType.UnknownType.INSTANCE), null),
         // now() -> Timestamp
         new FunctionSignature(
                 "now",
@@ -972,6 +972,14 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     }
 
     private ReLangType resolveName(ReLangParser.TypeRefAtomContext atom) {
+        if (atom.awaitableType() != null) {
+            var args = atom.awaitableType().typeRef();
+            if (args.size() != 2) {
+                addError(atom.awaitableType(), TypeDiagnostics.awaitableArity());
+                return ReLangType.UnknownType.INSTANCE;
+            }
+            return new ReLangType.AwaitableType(resolveType(args.getFirst()), resolveType(args.getLast()));
+        }
         if (atom.mapType() != null) {
             var key = resolveType(atom.mapType().typeRef(0));
             if (!(key instanceof ReLangType.StringType || key instanceof ReLangType.IntType
@@ -1400,9 +1408,34 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     }
 
     private boolean fitsValue(ParserRuleContext value, ReLangType actual, ReLangType target) {
-        return invalid.contains(value) || nonCompleting.contains(value) || fitsSlot(actual, target)
-                && (!hasUnknownValue(actual) || hasUnknownValue(target) || legacyDynamicValues.contains(value)
-                || contextualEmptyValues.contains(value));
+        if (invalid.contains(value) || nonCompleting.contains(value)) return true;
+        if (hasUnknownValue(actual) && !hasUnknownValue(target)
+                && !contextualEmptyValues.contains(value) && !legacyDynamicValues.contains(value)) return false;
+        if (fitsSlot(actual, target)) return true;
+        return (contextualEmptyValues.contains(value) || mixedValues.containsKey(value))
+                && fitsEmptyRows(actual, target, emptyParts(value));
+    }
+
+    // Only a genuinely empty list can acquire a source-bearing element type
+    // from its destination. Check correlated product positions independently.
+    private boolean fitsEmptyRows(ReLangType actual, ReLangType target, EmptyParts origins) {
+        if (fitsSlot(actual, target)) return true;
+        if (origins == EmptyParts.Leaf.DYNAMIC || !hasUnknownValue(actual)) return false;
+        if (actual instanceof ReLangType.UnionType || actual instanceof ReLangType.OptionalType) {
+            return choices(actual).stream().allMatch(row -> fitsEmptyRows(row, target, origins));
+        }
+        if (target instanceof ReLangType.UnionType || target instanceof ReLangType.OptionalType) {
+            return choices(target).stream().anyMatch(row -> fitsEmptyRows(actual, row, origins));
+        }
+        if (actual instanceof ReLangType.ListType list && target instanceof ReLangType.ListType expected) {
+            return list.element() instanceof ReLangType.UnknownType && origins == EmptyParts.Leaf.EMPTY
+                    || fitsEmptyRows(list.element(), expected.element(), origins);
+        }
+        if (actual instanceof ReLangType.ProductType pair && target instanceof ReLangType.ProductType expected) {
+            return fitsEmptyRows(pair.components().getFirst(), expected.components().getFirst(), origins.component(0))
+                    && fitsEmptyRows(pair.components().getLast(), expected.components().getLast(), origins.component(1));
+        }
+        return false;
     }
 
     private record ProductPath(ProductPath parent, int index) {}
@@ -1459,6 +1492,11 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             var left = assignedContext(target.components().getFirst(), pair.components().getFirst());
             var right = assignedContext(target.components().getLast(), pair.components().getLast());
             return EmptyParts.pair(left, right);
+        }
+        // A nonempty row can itself contain an empty list. Its siblings
+        // still fill this slot and must not regain a hidden handle source.
+        if (slot instanceof ReLangType.UnknownType && !(value instanceof ReLangType.UnknownType)) {
+            return EmptyParts.Leaf.DYNAMIC;
         }
         return hasUnknownValue(slot) && !hasUnknownValue(value) ? EmptyParts.Leaf.DYNAMIC : EmptyParts.Leaf.EMPTY;
     }
@@ -1879,6 +1917,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     private void checkComparison(String op, ReLangType left, ReLangType right, ReLangParser.ExprBinaryContext ctx) {
         if (left.isNumeric() && left.equals(right)) return;
         boolean equality = op.equals("==") || op.equals("!=");
+        if (equality && (identityComparison(left, right) || identityComparison(right, left))) return;
         // Testing absence does not inspect a payload, even an opaque reply inside a handle.
         if (equality && (left instanceof ReLangType.NoneType && admitsNoneTest(ctx.right, right)
                 || right instanceof ReLangType.NoneType && admitsNoneTest(ctx.left, left))) return;
@@ -1905,6 +1944,18 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             }
         }
         addError(ctx, TypeDiagnostics.invalidBinaryOperator(op, left, right, help));
+    }
+
+    private static boolean identityComparison(ReLangType source, ReLangType other) {
+        if (awaitableShape(other) == null) return false;
+        if (awaitableShape(source) != null) return true;
+        // A selection source can also be absent, a group or a list. Only a
+        // direct handle alternative can match, without inspecting its payload.
+        for (var option : choices(source)) {
+            if (option instanceof ReLangType.AwaitableType
+                    && (option.isAssignableTo(other) || other.isAssignableTo(option))) return true;
+        }
+        return false;
     }
 
     private boolean admitsNoneTest(ReLangParser.ExprContext expression, ReLangType actual) {
@@ -2774,14 +2825,18 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         if (type instanceof ReLangType.AwaitableType awaitable) return awaitable;
         if (!(type instanceof ReLangType.UnionType union) || union.alternatives().isEmpty()) return null;
         var results = new LinkedHashSet<ReLangType>();
+        var sources = new LinkedHashSet<ReLangType>();
+        boolean hidden = false;
         for (var alternative : union.alternatives()) {
             var awaitable = awaitableShape(alternative);
             if (awaitable == null) return null;
+            if (awaitable.source() == null) hidden = true;
+            else sources.add(awaitable.source());
             if (awaitable.inner() instanceof ReLangType.UnionType payload) results.addAll(payload.alternatives());
             else results.add(awaitable.inner());
         }
-        return new ReLangType.AwaitableType(results.size() == 1
-                ? results.iterator().next() : ReLangType.union(List.copyOf(results)));
+        return new ReLangType.AwaitableType(ReLangType.union(List.copyOf(results)),
+                hidden ? null : ReLangType.union(List.copyOf(sources)));
     }
 
     private ReLangType coordinate(ReLangParser.ExprContext ctx, String kind, ReLangParser.ExprContext left,
@@ -2825,7 +2880,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         if (declaration == null || declaration.kind() != DeclarationKind.SIGNAL) {
             addError(ctx, TypeDiagnostics.unknownType(name));
         }
-        return new ReLangType.AwaitableType(new ReLangType.UserType(name));
+        return ReLangType.AwaitableType.primitive(new ReLangType.UserType(name));
     }
 
     static boolean isFailure(ReLangType type) {
@@ -2863,7 +2918,8 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             addNameError(ctx, ctx.ID().getSymbol(), TypeDiagnostics.methodArity(name, arity, 0));
             return ReLangType.UnknownType.INSTANCE;
         }
-        if (type instanceof ReLangType.AwaitableType handle) {
+        var handle = awaitableShape(type);
+        if (handle != null) {
             switch (name) {
                 case "isResolved", "hasSucceeded", "hasFailed" -> { return navigationResult(ctx.op, ReLangType.BoolType.INSTANCE); }
                 case "resolvedAt" -> { return new ReLangType.OptionalType(ReLangType.TimestampType.INSTANCE); }
@@ -3215,7 +3271,8 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                     product.components().stream().map(ReLangTypeChecker::normalizedType).toList());
             case ReLangType.ListType list -> new ReLangType.ListType(normalizedType(list.element()));
             case ReLangType.MapType map -> new ReLangType.MapType(map.key(), normalizedType(map.value()));
-            case ReLangType.AwaitableType awaitable -> new ReLangType.AwaitableType(normalizedType(awaitable.inner()));
+            case ReLangType.AwaitableType awaitable -> new ReLangType.AwaitableType(normalizedType(awaitable.inner()),
+                    awaitable.source() == null ? null : normalizedType(awaitable.source()));
             default -> type;
         };
     }
@@ -3286,13 +3343,9 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         var receiverType = navigationReceiver(ctx.op, ctx.expr());
         if (nonCompleting.contains(ctx.expr())) return ReLangType.UnknownType.INSTANCE;
 
-        if (receiverType instanceof ReLangType.AwaitableType) {
-            var shape = shapes.get(ctx.expr());
-            if (shape != null && shape.kind().equals("primitive")
-                    && (fieldName.equals("id") || fieldName.equals("createdAt"))) {
-                inspected.put(ctx, shape);
-                return fieldName.equals("id") ? ReLangType.StringType.INSTANCE : ReLangType.TimestampType.INSTANCE;
-            }
+        if (awaitableShape(receiverType) != null) {
+            if (fieldName.equals("id")) return ReLangType.StringType.INSTANCE;
+            if (fieldName.equals("createdAt")) return ReLangType.TimestampType.INSTANCE;
         }
         var fields = new ArrayList<ReLangType>();
         var alternatives = choices(receiverType);
@@ -3515,7 +3568,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         if (legacyDynamicValues.contains(ctx.expr())) legacyDynamicBindings.add(declaration);
         if (contextualEmptyValues.contains(ctx.expr())) contextualEmptyBindings.add(declaration);
         if (mixedValues.containsKey(ctx.expr())) mixedBindings.put(declaration, mixedValues.get(ctx.expr()));
-        if (invalid.contains(ctx.expr())) {
+        if (invalid.contains(ctx.expr()) || ctx.typeRef() != null && invalid.contains(ctx.typeRef())) {
             unresolvedBindings.add(declaration);
         }
         return ReLangType.UnitType.INSTANCE;
@@ -4127,7 +4180,9 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         private MatchCoverage coverage;
 
         boolean fits(ReLangType input, ReLangType target) {
-            if (input.isAssignableTo(target)) return true;
+            // Assignment can widen handle results. A type test cannot discover
+            // that widened payload by inspecting a pending handle.
+            if (input.equals(target)) return true;
             if (input instanceof ReLangType.OptionalType || input instanceof ReLangType.UnionType) {
                 return choices(input).stream().allMatch(item -> fits(item, target));
             }
@@ -4155,12 +4210,14 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             }
             if (input instanceof ReLangType.AwaitableType handle) {
                 return choices(target).stream().anyMatch(option -> option instanceof ReLangType.AwaitableType candidate
+                        && (candidate.source() == null || handle.source() != null
+                            && fits(handle.source(), candidate.source()))
                         && equivalent(handle.inner(), candidate.inner()));
             }
-            return false;
+            return input.isAssignableTo(target);
         }
 
-        // Handles are invariant. Cache both directions to avoid doubling the work at each nested handle.
+        // Cache both directions to avoid doubling the work at each nested handle.
         private boolean equivalent(ReLangType a, ReLangType b) {
             var known = handles.computeIfAbsent(a, ignored -> new IdentityHashMap<>());
             var found = known.get(b);
@@ -4742,6 +4799,12 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         if (a.equals(b)) return a;
         if (a instanceof ReLangType.ListType left && b instanceof ReLangType.ListType right) {
             return TypeExpansionLimit.inferred(new ReLangType.ListType(unifyTypes(left.element(), right.element())));
+        }
+        // Preserve distinct payload alternatives for ordinary branches. If the
+        // result types agree, an erased arm hides the common source contract.
+        if (a instanceof ReLangType.AwaitableType left && b instanceof ReLangType.AwaitableType right
+                && left.inner().equals(right.inner()) && (left.source() == null || right.source() == null)) {
+            return new ReLangType.AwaitableType(left.inner());
         }
         // A choice of products retains the correlation between its positions.
         return TypeExpansionLimit.inferred(ReLangType.union(List.of(a, b)));

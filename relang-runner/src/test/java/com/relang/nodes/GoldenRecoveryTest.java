@@ -701,6 +701,56 @@ class GoldenRecoveryTest {
         }
     }
 
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void restoresHandleIdentityAcrossSourceAlternatives(String format) throws Exception {
+        var worker = identityWorker(temp, format);
+        worker.run(null);
+        var saved = worker.load().state();
+        var handles = List.copyOf(saved.getAwaitableTable().getAll().values());
+        assertEquals(2, handles.size());
+        var first = handles.getFirst();
+        var other = handles.getLast();
+        assertNotEquals(first.getId(), other.getId());
+        assertEquals(first.getId(), saved.getAwaitedHandleId());
+        assertTrue(handles.stream().allMatch(h -> h.isPending() && h.observations() == 0));
+        var locals = saved.peekFrame().getLocals();
+        for (var name : List.of("task", "extracted", "alias", "hidden", "same", "present")) {
+            assertSame(first, locals.get(name), name);
+        }
+        assertSame(other, locals.get("distinct"));
+        assertSame(ReLangNone.SINGLETON, locals.get("absent"));
+        var pair = assertInstanceOf(ReLangProduct.class, locals.get("pair"));
+        var list = assertInstanceOf(ReLangList.class, locals.get("list"));
+        for (int i = 0; i < handles.size(); i++) {
+            assertSame(handles.get(i), pair.get(i));
+            assertSame(handles.get(i), list.elements().get(i));
+        }
+
+        run(IdentityProcess.class, temp, format, "resume", 0);
+        var done = worker.load().state();
+        assertTrue(done.closed());
+        assertEquals(true, done.terminalResult());
+        var restored = List.copyOf(done.getAwaitableTable().getAll().values());
+        assertEquals(handles.stream().map(AwaitableHandle::getId).toList(),
+                restored.stream().map(AwaitableHandle::getId).toList());
+        assertEquals(List.of(1L, 2L), restored.stream().map(AwaitableHandle::sequence).toList());
+        assertEquals(List.of(1L, 0L), restored.stream().map(AwaitableHandle::observations).toList());
+        assertTrue(restored.stream().allMatch(h -> h.getCreatedAt() == 1000));
+    }
+
+    private static DurableWorker identityWorker(Path dir, String format) throws IOException {
+        var code = Files.readString(Path.of("../conformance/durability/handle-identity/program.re"));
+        return new DurableWorker(new CheckpointStore(dir.resolve("state"), format), Source.create("relang", code),
+                "test-binding", () -> 1000, ignored -> {});
+    }
+
+    static class IdentityProcess {
+        public static void main(String[] args) throws Exception {
+            var worker = identityWorker(Path.of(args[0]), args[1]);
+            worker.run(worker.load());
+        }
+    }
+
     @ParameterizedTest
     @CsvSource({"json,1m", "json,1min", "protobuf,1m", "protobuf,1min"})
     void minuteTimerSurvivesRestart(String format, String literal) throws Exception {

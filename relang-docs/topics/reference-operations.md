@@ -2,6 +2,8 @@
 
 A worker supplies the clock, delivers signals and connects requests to
 providers. Starting an operation gives you a [handle](reference-awaitables.md).
+For a primitive with successful result `T`, the handle has type
+[`Awaitable<T, *T>`](reference-awaitables.md#keeping-the-source-type).
 The [file launcher](reference-cli.md) can advance due timers on restart.
 A named provider or an incoming signal needs a host that supplies it.
 
@@ -13,8 +15,8 @@ resolves to a timestamp when the host delivers the firing.
 
 | Signature | Deadline |
 | --- | --- |
-| `timer(d: Duration): *Timestamp` | Creation time plus the delay |
-| `timer(at: Timestamp): *Timestamp` | The supplied instant |
+| `timer(d: Duration): Awaitable<Timestamp, *Timestamp>` | Creation time plus the delay |
+| `timer(at: Timestamp): Awaitable<Timestamp, *Timestamp>` | The supplied instant |
 
 An already due timer still needs a firing event. With the example
 worker the following program suspends once. Testing the handle before
@@ -74,7 +76,7 @@ with `catch return` before accessing the field.
 
 <code-block lang="text" src="../examples/operations/approval.re"/>
 
-The expression `receive<Approval>()` has type `*Approval`. The type
+The expression `receive<Approval>()` has type `Awaitable<Approval, *Approval>`. The type
 between angle brackets must name a signal. A regular record with the
 same fields cannot be used there. Change `type` to `signal` when
 the record represents an incoming message.

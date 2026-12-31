@@ -24,6 +24,10 @@ from the mixed literal itself supplies no such context.
 
 <code-block lang="text" src="../examples/lists/missing-context.re"/>
 
+A list of timers retains the [source type](reference-awaitables.md#keeping-the-source-type)
+of its elements. Reading an element by index gives you another reference
+to the same operation.
+
 ### When inference has to wait
 
 The checker can learn an element type from the corresponding position

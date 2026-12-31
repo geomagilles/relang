@@ -26,6 +26,45 @@ a timer with `await timer(1s)`.
 
 <code-block lang="text" src="../examples/awaitables/invalid-await.re"/>
 
+## Keeping the source type
+
+A handle can expose two types. In `Awaitable<T, S>`, `T` describes the
+successful result. The direct source `S` describes which handle or group
+of handles supplies it. A primitive operation is its own source. A timer
+therefore has type `Awaitable<Timestamp, *Timestamp>`. Reading the result
+with `await` still gives a timestamp or a failure.
+
+<code-block lang="text" src="../examples/awaitables/source.re"/>
+
+Here `start` infers the full timer type. Extracting a handle from the
+list preserves that type. The alias `Alarm` names it for both the
+parameter and result of `keep`. The identity cast `copy as Alarm` keeps
+the same handle. The annotation `*Timestamp` on `hidden` hides the source
+type while preserving the operation. When the example worker fires the
+timer, the resumed program sees the same ID and creation time.
+
+### Choosing an annotation
+
+Write `*T` when you only need the result contract. Use both arguments
+of `Awaitable<T, S>` when a caller needs the source type as well. A
+single argument produces `RL2020`.
+
+<code-block lang="text" src="../examples/awaitables/arity.re"/>
+
+An explicit `*T` parameter, result or binding hides the source even
+if the actual handle came from a primitive. A cast cannot recover that
+information. The checker rejects the attempt with `RL2022`.
+
+<code-block lang="text" src="../examples/awaitables/hidden-source.re"/>
+
+Reassigning a `var` declared with `*T` changes the operation it refers
+to, but the declared type still hides the source. The same rule applies
+when an expression can return a handle with a hidden source. The checker considers both branches. A destination that
+requires the full timer type then produces `RL2001`. Keep the source
+visible on both branches or accept `*Timestamp` at the destination.
+
+<code-block lang="text" src="../examples/awaitables/merged-source.re"/>
+
 ## Grouping a wait
 
 `await` takes the expression through `??`, including field access, indexing,
@@ -70,10 +109,47 @@ only one reply from the echo provider.
 
 <code-block lang="text" src="../examples/awaitables/shared-handle.re"/>
 
+## Comparing handle identity
+
+Use `==` to ask whether two names refer to the same operation. Use
+`!=` to test for different operations. You can compare any two handles,
+including ones with different result types. Comparison does not wait,
+submit work or change either type.
+
+<code-block lang="text" src="../examples/awaitables/identity.re"/>
+
+The example worker fires both timers. Even with equal delays they are
+distinct operations. Both joins use those same timers, but each join
+has its own identity. The alias still identifies the first timer after
+both restarts. See [joining operations](reference-coordination.md#waiting-for-both).
+
+### Comparing a choice with a handle
+
+A [union](reference-products.md) can contain a handle, a pair of handles
+or a list of handles. When comparing the choice with a compatible handle,
+only the active handle can match. A pair or list compares unequal even
+if every member is the same handle. An optional handle follows the same
+rule. Absence compares unequal. In this example the worker fires just
+one timer.
+
+<code-block lang="text" src="../examples/awaitables/alternatives.re"/>
+
+Equality never narrows the choice. Use a [match](reference-match.md)
+to work with a particular alternative. Comparing two lists, products
+or records containing handles would require [structural equality](reference-operators.md#structural-equality).
+The checker reports `RL2006`. Compare individual handles instead.
+
+<code-block lang="text" src="../examples/awaitables/structural.re"/>
+
 ## Inspecting a handle without waiting
 
-When the checker knows the handle is primitive, `h.id` identifies the operation
-as a `String` and `h.createdAt` gives its creation time as a `Timestamp`. The following methods read the current state.
+Every handle exposes two immutable fields. `h.id` identifies the operation
+as a `String`. `h.createdAt` gives its creation time as a `Timestamp`.
+A composite records the instant the program formed the group. These
+fields stay available after an assignment or a restart, even through
+a `*T` binding.
+
+The following methods read the current state without submitting work.
 
 | Expression | Pending | Succeeded | Failed |
 | --- | --- | --- | --- |
@@ -87,7 +163,9 @@ as a `String` and `h.createdAt` gives its creation time as a `Timestamp`. The fo
 A successful operation can return `none`. Test `hasSucceeded()` when
 that distinction matters. An earlier observation stays fixed even if the
 handle changes state later. A [snapshot read](reference-functions.md#purity-and-snapshot-reads)
-can therefore return a different answer after an event.
+can therefore return a different answer after an event. Here `earlier`
+stays false while a new call to `isResolved()` returns true after the
+worker delivers the timer event.
 
 <code-block lang="text" src="../examples/awaitables/resolution-time.re"/>
 
@@ -107,6 +185,6 @@ issuing a second request. A successful business decline would leave
 
 `*Timestamp` tells you about a result. It does not establish whether the
 handle came from one timer or a race. Keep the original inferred binding
-if you need properties specific to a primitive operation or the children
-of a group. Handles stay local to the execution. Send their results
+if you need to inspect the [children of a group](reference-coordination.md#racing-for-the-first-success).
+Handles stay local to the execution. Send their results
 across a [host boundary](reference-operations.md#sending-data-across-a-boundary).

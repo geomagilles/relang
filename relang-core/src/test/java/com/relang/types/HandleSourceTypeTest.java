@@ -1,0 +1,145 @@
+package com.relang.types;
+
+import com.oracle.truffle.api.source.Source;
+import com.relang.parser.CheckedSource;
+import com.relang.parser.ModuleLinker;
+import com.relang.parser.ReLangTypeCheckException;
+import com.relang.parser.ReLangTypeChecker;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class HandleSourceTypeTest {
+    private static CheckedSource check(String text) {
+        return ReLangTypeChecker.parseAndCheck(Source.newBuilder("relang", text, "sources.re").build());
+    }
+
+    private static void rejects(String text, String code) {
+        var failure = assertThrows(ReLangTypeCheckException.class, () -> check(text), text);
+        assertEquals(code, failure.getErrors().getFirst().code(), failure::getMessage);
+    }
+
+    @Test
+    void checksBothArgumentsAndPreservesSourceThroughAliasesAndLists() {
+        var source = check("""
+                type Clock = Awaitable<Timestamp, *Timestamp>
+                type Item = Int | String
+                type Group = Awaitable<Item | Int, *String | *Int | *String>
+                fn start() = timer(1ms)
+                fn explicit(t: Clock): Clock = t
+                fn copy() { let t = explicit(start()); let alias = t; [alias, start()][0] }
+                fn identity() = copy() as Clock
+                fn erased(): *Timestamp = copy()
+                fn hidden() = erased() as *Timestamp
+                fn metadata(t: *Timestamp) = (t.id & t.createdAt)
+                fn joined() { let pair = start() and start(); (pair.id & pair.createdAt) }
+                fn union(t: Group) = t
+                fn optional(t: *Timestamp?) = t?.createdAt
+                """);
+        for (var name : List.of("start", "explicit", "copy", "identity")) {
+            assertEquals("Awaitable<Timestamp, *Timestamp>", source.functions().get(name).returnType().displayName());
+        }
+        for (var name : List.of("erased", "hidden")) {
+            assertEquals("*Timestamp", source.functions().get(name).returnType().displayName());
+        }
+        assertEquals("Awaitable<Int | String, *Int | *String>", source.functions().get("union").returnType().displayName());
+        assertEquals("Timestamp?", source.functions().get("optional").returnType().displayName());
+        for (var type : List.of("Awaitable", "Awaitable<>", "Awaitable<Int>", "Awaitable<Int, *Int, *String>")) {
+            var failure = assertThrows(ReLangTypeCheckException.class, () -> check("fn f(x: " + type + ") = x"));
+            var error = failure.getErrors().getFirst();
+            assertEquals("RL2020", error.code());
+            assertEquals(type, error.sourceSnippet());
+        }
+    }
+
+    @Test
+    void widensSourcesSeparatelyAndHidesTheSourceIfAnyInputIsOpaque() {
+        var checked = check("""
+                type A = Awaitable<Int, *Int>
+                type B = Awaitable<String, *String>
+                fn visible(a: A, b: B) = [a, b][0]
+                fn hidden(a: *Int, b: B) = [a, b][0]
+                """);
+        assertEquals("Awaitable<Int | String, *Int | *String>",
+                checked.functions().get("visible").returnType().displayName());
+        assertEquals("*(Int | String)", checked.functions().get("hidden").returnType().displayName());
+    }
+
+    @Test
+    void declaredSourcesCannotBeRecoveredFromAnErasedHandle() {
+        var prefix = """
+                type Clock = Awaitable<Timestamp, *Timestamp>
+                fn hide(t: *Timestamp): *Timestamp = t
+                let visible = timer(0ms)
+                let hidden = hide(visible)
+                """;
+        for (var value : List.of("hidden", "[visible, hidden][0]", "if visible.isResolved() { visible } else { hidden }")) {
+            rejects(prefix + "let x: Clock = " + value, "RL2001");
+            rejects(prefix + "(" + value + ") as Clock", "RL2022");
+            rejects(prefix + "(" + value + ") as? Clock", "RL2022");
+        }
+        rejects(prefix + "hidden is Clock", "RL2015");
+        rejects(prefix + "var x: *Timestamp = visible; x = hidden; let y: Clock = x", "RL2001");
+        rejects(prefix + "if hidden == visible { let restored: Clock = hidden }", "RL2001");
+        rejects("fn f(h: *Timestamp): Awaitable<Timestamp, *Timestamp> = h", "RL2001");
+        rejects("fn f(h: Awaitable<Int, [*Int]>): Awaitable<Int, *Int> = h", "RL2001");
+        check(prefix + "var x: *Timestamp = hidden; x = visible; x.id == visible.id");
+    }
+
+    @Test
+    void comparesOnlyDirectHandlesAndCompatibleSourceAlternatives() {
+        check("""
+                type Source = *Int | (*Int & *Int) | [*Int]
+                fn test(h: *Int, source: Source, opt: *Int?, other: *String): Bool =
+                    h != other and source == h and h != source and h == opt and opt != h
+                fn opaque() { let a = request("echo", 1, 1, 1h); a == a }
+                """);
+        for (var type : List.of("*Int & *Int", "[*Int]", "Map<Int, *Int>", "*Int | [*Int]")) {
+            rejects("fn f(a: " + type + ") = a == a", "RL2006");
+        }
+        rejects("fn f(a: *Int, b: *String?) = a != b", "RL2006");
+        rejects("fn f(a: *Int, b: *Int) = a < b", "RL2006");
+    }
+
+    @Test
+    void linksTypesInBothArgumentsAcrossModuleBoundaries() {
+        var linked = ModuleLinker.link("main", Map.of(
+                "main", "import Event, listen from events\nfn main(): Awaitable<Event, *Event> = listen()",
+                "events", "signal Event { id: Int }\nfn listen() = receive<Event>()"), List.of());
+        assertEquals("Awaitable<events.Event, *events.Event>",
+                linked.checked().functions().get(linked.entry("main")).returnType().displayName());
+    }
+
+    @Test
+    void dynamicStorageCannotRestoreDirectSources() {
+        var prefix = "type Clock = Awaitable<Timestamp, *Timestamp> fn f(h: *Timestamp) { var xs = []; xs = [h]; ";
+        for (var binding : List.of("let t: Clock = xs[0]", "let ts: [Clock] = xs",
+                "let more: [Clock] = xs.append(timer(1ms))")) {
+            rejects(prefix + binding + "; unit }", "RL2001");
+        }
+        rejects("""
+                type Clock = Awaitable<Timestamp, *Timestamp>
+                fn f(h: *Timestamp) {
+                    var xs = []
+                    xs = [(h & [])]
+                    let restored: [Clock & [Int]] = xs
+                    unit
+                }
+                """, "RL2001");
+        check("type Clock = Awaitable<Timestamp, *Timestamp> let xs: [Clock] = []; xs");
+        check("type Clock = Awaitable<Timestamp, *Timestamp> let pair: [Clock] & Int = ([] & 1); pair");
+        rejects(prefix + "let pair: [Clock] & Clock = ([] & h); unit }", "RL2001");
+        check("fn choose(a: *Int, b: *String, c: Bool): *Int | *String = if c { a } else { b }");
+    }
+
+    @Test
+    void invalidArityDoesNotCauseAnotherMismatchOnUse() {
+        var failure = assertThrows(ReLangTypeCheckException.class, () -> check(
+                "let alarm: Awaitable<Timestamp> = timer(1ms); let hidden: *Timestamp = alarm"));
+        assertEquals(1, failure.getErrors().size());
+        assertEquals("RL2020", failure.getErrors().getFirst().code());
+    }
+}

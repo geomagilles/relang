@@ -11,6 +11,16 @@ Each directory has a stable ID of the form `feature/case`. Run from the reposito
 | `./gradlew :relang-native:runnerTest` | JVM step API, native library and reference runner, including [queued events](events/queued), [minutes](primitives/minutes-separated) and [conversion recovery](durability/int-to-float) |
 | `./gradlew :relang-lsp:test testVSCodeHost` | Shared [type error](diagnostics/type), [minute overflow](diagnostics/minute-overflow) and live edits |
 
+[Handle identity](durability/handle-identity) saves explicit and hidden
+sources, an extracted alias, distinct timers and each active source
+alternative before comparing them on resume. The [event case](events/handle-identity)
+compares aliases and pre-resolution observations after both reply orders.
+Reject a [missing source argument](diagnostics/handle-arity),
+a [cast restoring a hidden source](diagnostics/handle-hidden-cast),
+an [expected source after reassignment and merge](diagnostics/handle-hidden-merge) and
+structural comparisons of [lists](diagnostics/handle-list-equality) and
+[products](diagnostics/handle-product-equality) containing handles.
+
 [Transitive calls](durability/transitive-calls) preserve recursive callers
 across a timeout and a timer in the fallback. Observing that timer again
 completes immediately. The [event case](events/transitive-calls) waits in an

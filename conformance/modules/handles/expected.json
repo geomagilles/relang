@@ -1,1 +1,1 @@
-{"args": [[]], "launchError": "Entry type is not transferable: [Awaitable<Int>]"}
+{"args": [[]], "launchError": "Entry type is not transferable: [*Int]"}

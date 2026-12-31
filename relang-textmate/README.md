@@ -43,7 +43,7 @@ ordinary functions. Both editors use the shared scopes for these identifiers.
 
 | Token | Scope |
 |-------|-------|
-| `Int`, `Float`, `Bool`, `String`, `Unit`, `None`, `Bytes`, `Duration`, `Timestamp`, `Json`, `Failure` and its runtime-owned variants and member types | `support.type.relang` |
+| `Int`, `Float`, `Bool`, `String`, `Unit`, `None`, `Bytes`, `Duration`, `Timestamp`, `Json`, `Map`, [`Awaitable`](test/handle-sources.re), `Failure` and its runtime-owned variants and member types | `support.type.relang` |
 
 ### Literals
 

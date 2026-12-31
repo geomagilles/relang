@@ -32,6 +32,15 @@ first matching pattern. The checker reports missing cases before execution.
 The [restart example](../conformance/durability/typed-match/program.re)
 keeps the original subject and its bindings across suspension.
 
+## Handle types and identity
+
+A timer has type `Awaitable<Timestamp, *Timestamp>`. An explicit
+`*Timestamp` binding hides its source type while retaining its identity,
+`id` and `createdAt`. Compare handles with `==` or `!=` to test whether
+they represent the same operation. Compare individual handles inside
+records or lists. See [keeping the source type](../relang-docs/topics/reference-awaitables.md#keeping-the-source-type)
+and the [identity example](../relang-docs/examples/awaitables/identity.re).
+
 ## Fallible values
 
 `!Int` abbreviates `Int | Failure`. In `read() catch backup()`, evaluate

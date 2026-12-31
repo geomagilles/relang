@@ -38,7 +38,7 @@ class ReLangDiagnosticsEngineTest {
         var expected = List.of("first → Int\nmay suspend, impure", "second → Int\nmay suspend, impure",
                 "read → Bool\ndoes not suspend, pure, reads the current snapshot",
                 "ready → Bool\ndoes not suspend, pure, may read the current snapshot conditionally",
-                "start → Awaitable<Timestamp>\ndoes not suspend, impure",
+                "start → Awaitable<Timestamp, *Timestamp>\ndoes not suspend, impure",
                 "both → Bool\ndoes not suspend, pure, reads the current snapshot");
         for (int line = 0; line < expected.size(); line++) {
             var hover = analysis.hover(line, 3);
@@ -144,6 +144,10 @@ class ReLangDiagnosticsEngineTest {
     void completesAliasTargetsAndFieldTypes(@TempDir Path root) throws IOException {
         var family = "type Choice = Yes | No type Yes {} type No {} ";
         for (var file : List.of("main.re", "main.relang")) {
+            for (var target : List.of("Awaitable<Ye^", "Awaitable<Yes, *Ye^", "Awaitable<Ye^, *Yes>", "Awaitable<Yes, *Ye^>")) {
+                var text = family + "type Reply = " + target;
+                assertEquals(List.of("Yes"), variants(root, file, text.replace("^", ""), 0, text.indexOf('^')));
+            }
             for (var slot : List.of("type X = ", "type P { x: ", "type X = No | ", "type P { x: Int | ",
                     "type X = !", "type P { x: !")) {
                 var prefix = family + slot;

@@ -12,6 +12,10 @@ public final class ValueEquality {
     private ValueEquality() {}
 
     public static boolean equal(Object left, Object right, SourceSection location) {
+        // A restored handle can have a different Java identity and a later status.
+        if (left instanceof AwaitableHandle handle) {
+            return right instanceof AwaitableHandle other && handle.getId().equals(other.getId());
+        }
         if (left.getClass() != right.getClass()) return false;
         if (left instanceof Double a) return a.doubleValue() == (double) right;
         if (left instanceof ReLangList || left instanceof ReLangMap || left instanceof ReLangProduct

@@ -1,0 +1,6 @@
+{
+  "diagnostic": "RL2020",
+  "at": "1:11",
+  "width": 20,
+  "help": "Use Awaitable<T, S> for a visible source or *T to hide it."
+}

@@ -72,6 +72,10 @@ Connecting an external LSP client there requires separate setup.
   field are optional. The safe cast and fallback in `score as? Int ?? 0`
   give `total` type `Int`. Changing `amount` in `reading?.amount` to an
   unknown field puts `RL2010` on that field alone.
+- In the [handle example](../relang-textmate/test/handle-sources.re), hover
+  over `alarm` to see `Awaitable<Timestamp, *Timestamp>` and `hidden` to
+  see `*Timestamp`. Both names identify one operation. Comparing lists of
+  handles instead produces `RL2006` across the comparison.
 - In the [comparison example](../relang-textmate/test/equality.re), hover
   over `rounded`, `exact`, `ordered` and `distinct` to see `Bool`. Comparing
   `next > cursor` directly produces `RL2006` over the full comparison.

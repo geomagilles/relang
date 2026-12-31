@@ -183,7 +183,7 @@ exports.run = async () => {
     async function executionHover(offset) {
         const results = await vscode.commands.executeCommand('vscode.executeHoverProvider', doc.uri, doc.positionAt(offset));
         return results.flatMap(hover => hover.contents.map(item =>
-            (typeof item === 'string' ? item : item.value).replaceAll('&nbsp;', ' ').replace(/\\([.?:<>\[\]])/g, '$1')));
+            (typeof item === 'string' ? item : item.value).replaceAll('&nbsp;', ' ').replace(/\\([.*?:<>\[\]])/g, '$1')));
     }
     const self = doc.getText();
     for (const [field, type] of Object.entries({id: 'String', parentId: 'String?', createdAt: 'Timestamp'})) {
@@ -367,6 +367,26 @@ exports.run = async () => {
     await settings.update('collectionTypes', true, vscode.ConfigurationTarget.Workspace);
     await replace(effects.replace('rows()', 'rows(7)'));
     await expectHints(rows, [[rows + 7, ': [Int]']]);
+    const handles = syntaxFixture('handle-sources.re');
+    await replace(handles.slice(0, handles.indexOf('1ms') + 3));
+    await expectDiagnostics(/^RL1/);
+    const invalidIdentity = '[alarm] == [alarm]';
+    const identityStart = handles.indexOf('alarm == hidden');
+    await replace(handles.replace('alarm == hidden', invalidIdentity));
+    const identityError = await expectDiagnostics(/^RL2006$/,
+        new vscode.Range(0, identityStart, 0, identityStart + invalidIdentity.length));
+    assert.ok(!(await actionsAt(identityError)).some(action => action.edit || action.isPreferred));
+    const typeStart = handles.indexOf('Awaitable');
+    await replace(handles.slice(0, handles.indexOf('let hidden')).replace(', *Timestamp', ''));
+    await expectDiagnostics(/^RL2020$/, new vscode.Range(0, typeStart, 0, typeStart + 'Awaitable<Timestamp>'.length));
+    await checkScopes('handle-sources.re', {
+        'support.type': ['Awaitable', 'Timestamp', 'Timestamp', 'Timestamp'],
+        'keyword.operator.comparison': ['<', '>', '==', '!='],
+    });
+    for (const [name, type] of [['alarm', 'Awaitable<Timestamp, *Timestamp>'], ['hidden', '*Timestamp'], ['same', 'Bool']]) {
+        const text = await executionHover(handles.indexOf(name));
+        assert.ok(text.some(value => value.includes('let ' + name + ': ' + type)), JSON.stringify(text));
+    }
     const unwrap = syntaxFixture('unwrap.re');
     await replace(unwrap.slice(0, unwrap.indexOf('.count') + 1));
     await expectDiagnostics(/^RL1/);

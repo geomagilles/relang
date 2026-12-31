@@ -20,7 +20,7 @@ produce a Boolean. Write `count != 0` to test for a nonzero number.
 | Unit and absence | `unit`, `none` |
 | Optional, union and product | `Int?`, `Int \| String`, `Int & String` |
 | Fallible result | `!Int` means `Int \| Failure` |
-| List and awaitable | `[Int]`, `*Int` |
+| List and awaitable | `[Int]`, `*Int`, `Awaitable<Int, *Int>` |
 
 Use `unit` when a computation has finished and has no information to return.
 Use `none` for a missing [optional value](reference-optionals.md).
@@ -31,7 +31,9 @@ An empty list is present and contains zero items.
 [Records](reference-records.md) give components names. A [product](reference-products.md)
 holds both values and a union accepts either alternative. Use [lists](reference-lists.md)
 for positions and [maps](reference-maps.md) for keys. An [awaitable](reference-awaitables.md)
-represents an operation whose outcome may arrive later.
+represents an operation whose outcome may arrive later. Use
+`Awaitable<T, S>` to [keep the source type](reference-awaitables.md#keeping-the-source-type)
+or `*T` to expose only the successful result type.
 
 ## How types combine
 

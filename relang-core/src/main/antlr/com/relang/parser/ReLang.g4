@@ -196,7 +196,9 @@ typedParam
 
 typeRef : productType ('|' productType)* ;
 productType : typeRefAtom ('&' typeRefAtom)* ;
-typeRefAtom : ('*'|'!')* (ID | mapType | '[' typeRef ']' | '(' typeRef ')') '?'? ;
+typeRefAtom : ('*'|'!')* (ID | mapType | awaitableType | '[' typeRef ']' | '(' typeRef ')') '?'? ;
+// Parse incorrect arities too so the checker can point to the whole annotation.
+awaitableType : 'Awaitable' ('<' (typeRef (',' typeRef)*)? '>')? ;
 mapType : 'Map' '<' typeRef ',' typeRef '>' ;
 
 entry : key=objectKey ':' expr ;
@@ -355,7 +357,7 @@ CONST : 'const' {module}? ;
 IMPORT : 'import' {module}? ;
 EXPORT : 'export' {module}? ;
 FROM : 'from' {module}? ;
-MODULE_RESERVED : ('wait' | 'spawn' | 'is' | 'Map' | 'Awaitable') {module}? ;
+MODULE_RESERVED : ('wait' | 'spawn' | 'is' | 'Map') {module}? ;
 REMOVED_CAST : 'as!' ;
 fragment DIGITS : [0-9] ('_'? [0-9])* ;
 fragment EXP : [eE] [+-]? DIGITS ;

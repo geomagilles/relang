@@ -1,6 +1,7 @@
 package com.relang.bytecode;
 
 import com.relang.nodes.FrameState;
+import com.relang.nodes.ReLangTimestamp;
 import com.relang.nodes.SuspendedResult;
 import com.relang.parser.ReLangType;
 import com.relang.parser.ReLangTypeChecker;
@@ -14,6 +15,53 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class BytecodeBackendTest {
+    @Test
+    void restoresAllSourceAlternativesBeforeComparingHandleIdentity() throws Exception {
+        var code = """
+                type Source = *Timestamp | (*Timestamp & *Timestamp) | [*Timestamp]
+                fn same(s: Source, original: *Timestamp, expected: Bool): Bool =
+                    (s == original) == expected and (original == s) == expected
+                        and (s != original) != expected and (original != s) != expected
+                fn hidden(h: *Timestamp): *Timestamp = h
+                let a = timer(1ms)
+                let b = timer(1ms)
+                let alias = hidden(a)
+                let first = a and b
+                let second = a and b
+                let savedId = first.id
+                let savedCreation = first.createdAt
+                let selected: Source = a
+                let different: Source = b
+                let pair: Source = (a & b)
+                let list: Source = [a, b]
+                let present: *Timestamp? = a
+                let absent: *Timestamp? = none
+                let extracted = [a, b][0]
+                let cast = a as Awaitable<Timestamp, *Timestamp>
+                await a
+                same(selected, a, true) and same(different, a, false)
+                    and same(pair, a, false) and same(list, a, false)
+                    and a == present and not (present != a) and absent != a and not (a == absent)
+                    and alias == a and alias.id == a.id and alias.createdAt == a.createdAt
+                    and extracted == a and extracted.id == a.id and extracted.createdAt == a.createdAt
+                    and cast == a and cast.hasSucceeded() and not first.isResolved()
+                    and first != a and first != second and first.id != second.id
+                    and first.id == savedId and first.createdAt == savedCreation
+                """;
+        var snapshot = suspend(code, null);
+        for (var restored : List.of(snapshot, SuspendedResult.fromJson(snapshot.toJson()))) {
+            var state = restored.state();
+            var table = state.getAwaitableTable();
+            assertEquals(4, table.getAll().size());
+            var timer = table.get(state.getAwaitedHandleId());
+            timer.resolve(new ReLangTimestamp(timer.getCreatedAt() + 1));
+            try (var context = context()) {
+                context.getPolyglotBindings().putMember("resumeState", restored);
+                assertTrue(context.eval("relang", code).asBoolean());
+            }
+        }
+    }
+
     @Test
     void suspendedHandlerKeepsTheOriginalFailureAndPartialReturn() throws Exception {
         var code = """

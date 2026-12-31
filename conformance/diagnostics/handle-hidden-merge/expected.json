@@ -1,0 +1,6 @@
+{
+  "diagnostic": "RL2001",
+  "at": "5:46",
+  "width": 6,
+  "notes": [{"message": "Declared type Awaitable<Timestamp, *Timestamp>", "at": "5:11"}]
+}
