@@ -285,9 +285,15 @@ public final class StepProgram {
             if (accepted.getState().getSignalsCount() > previous.getSignalsCount()) {
                 // A withdrawal can redirect this message to another pending receive on the same channel.
                 var signal = request.getSignalAccepted();
+                long ahead = previous.getSignalsList().stream().filter(message -> message.getConsumedBy().isEmpty()
+                        && message.getType().equals(signal.getType())).count();
                 int reserve = 0;
                 for (var receive : previous.getReceivesList()) {
                     if (receive.getResolutionOrder() == 0 && receive.getType().equals(signal.getType())) {
+                        if (ahead > 0) {
+                            ahead--;
+                            continue;
+                        }
                         reserve = Math.max(reserve, position.origins().joinDepths().getOrDefault(receive.getOperationId(), 0));
                     }
                 }

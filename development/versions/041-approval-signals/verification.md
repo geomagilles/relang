@@ -65,3 +65,10 @@ StepSignalTest initially admitted a payload at 47 pairs, now accepts 46
 and refuses 47. StepProtocolTest and verifyFast passed again in the
 isolated setup (13m31s). The Reference distinguishes nesting depth from
 a snapshot byte budget and notes the limitation for later joins.
+
+Claude P3 on 7682cd4 identified an unreachable receive when a previous
+message is already buffered. Reproduced the excess depth refusal, then
+excluded one pending receive for each earlier buffered message on the
+channel. An empty queue still reserves all reachable joins. Independent
+language and reference rechecks passed, as did StepSignalTest,
+StepProtocolTest, ApprovalProcessTest and verifyFast (13m31s).

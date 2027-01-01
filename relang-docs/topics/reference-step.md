@@ -74,7 +74,9 @@ has the message. It does not mean the program has read it.
    even a different channel can have to wait.
 
 Before acknowledging a new signal, reserve enough nesting depth for
-every pending join that uses a receive on its channel. A deeply nested
+the pending joins this message can reach. Skip one pending receive for
+each earlier buffered message on the same channel. A withdrawal can move
+the new message to a later receive in that queue. A deeply nested
 message that exceeds this limit fails with `TOO_LARGE` and leaves the ID available.
 Exceeding the snapshot byte budget returns a resource diagnostic with
 disposition `reject`. A join

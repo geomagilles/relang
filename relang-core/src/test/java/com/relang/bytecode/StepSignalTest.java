@@ -182,7 +182,10 @@ class StepSignalTest {
             var duplicate = send(module, event(waiting).setSignalAccepted(decision("early", true)));
             assertEquals("early", duplicate.getAcceptedSignalId());
             assertEquals(waiting, duplicate.getState());
-            var fresh = event(waiting).setSignalAccepted(decision("fresh", true));
+            // The first buffered message owns the only deep slot. A later one cannot reach it.
+            assertEquals("later", send(module, event(waiting).setSignalAccepted(decision("later", true))).getAcceptedSignalId());
+            var empty = send(module, event(first).setResume(Continue.getDefaultInstance())).getState();
+            var fresh = event(empty).setSignalAccepted(decision("fresh", true));
             if (timers == 47) {
                 assertEquals(StepException.Kind.TOO_LARGE, assertThrows(StepException.class, () -> send(module, fresh)).kind());
             } else {
