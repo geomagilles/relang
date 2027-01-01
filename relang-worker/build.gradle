@@ -1,0 +1,16 @@
+plugins {
+    id 'java-library'
+}
+
+dependencies {
+    api project(':relang-core')
+    api libs.protobuf.java
+    testImplementation libs.junit.jupiter
+    testRuntimeOnly libs.junit.platform.launcher
+}
+
+test {
+    doFirst {
+        systemProperty 'relang.test.classpath', classpath.asPath
+    }
+}

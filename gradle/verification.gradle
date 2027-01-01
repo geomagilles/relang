@@ -36,6 +36,7 @@ tasks.register('conformanceNative', Exec) {
 }
 
 def requiredSuites = [
+    ':relang-worker:test': ['WorkerEngineTest'],
     ':relang-core:test': ['LocatedDiagnosticTest', 'WarningPipelineTest', 'StringInterpolationTest', 'ScalarTypeTest', 'StepProgramTest', 'CoreIsolationTest'],
     ':relang-runner:test': ['ScalarLiteralTest', 'DurationLiteralTest', 'GoldenRecoveryTest', 'DurableWorkerTest',
                             'LauncherProcessTest', 'WorkerLifecycleTest', 'ManagedTransitionTest',
@@ -90,12 +91,18 @@ tasks.register('verifyExecutionGraph') {
             def paths = graph.allComponents.collect { it.id }.findAll {
                 it instanceof org.gradle.api.artifacts.component.ProjectComponentIdentifier
             }*.projectPath
+            if (module == ':relang-core' && (paths.contains(':relang-worker') || graph.allComponents.any {
+                it.moduleVersion?.group in ['org.postgresql', 'org.xerial', 'org.apache.kafka', 'com.rabbitmq']
+            })) {
+                throw new GradleException("Worker infrastructure dependency in Core: ${scope}")
+            }
             if (!paths.contains(':relang-core') || paths.contains(':relang-runner') != needsRunner) {
                 throw new GradleException("Unexpected execution dependencies for ${module}:${scope}: ${paths}")
             }
         }
         ['compileClasspath', 'runtimeClasspath', 'testCompileClasspath', 'testRuntimeClasspath'].each { scope ->
             check(':relang-core', scope, false)
+            check(':relang-worker', scope, false)
             check(':relang-lsp', scope, false)
             check(':relang-runner', scope, true)
             check(':relang-compiler', scope, true)
@@ -131,7 +138,7 @@ tasks.register('pythonNativeTest', Exec) {
     commandLine 'sh', 'relang-python/check.sh', 'installed'
 }
 
-def fast = [':pythonTest', ':verifyExecutionGraph', ':relang-core:test', ':relang-runner:test', ':relang-runner:installDist', ':conformanceJvm'] + examples + grammar + client
+def fast = [':relang-worker:test', ':pythonTest', ':verifyExecutionGraph', ':relang-core:test', ':relang-runner:test', ':relang-runner:installDist', ':conformanceJvm'] + examples + grammar + client
 def additional = [':relang-compiler:test', ':relang-compiler:installDist',
                   ':relang-native:stepClasses', ':relang-native:nativeInterpreterTestClasses'] + host + plugin + site
 def nativeChecks = [':relang-runner:compileBytecodePoc', ':relang-runner:nativeBytecodeTest',

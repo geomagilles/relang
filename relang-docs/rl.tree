@@ -65,6 +65,7 @@
         </toc-element>
         <toc-element topic="reference-cli.md"/>
         <toc-element topic="reference-editors.md"/>
+        <toc-element topic="reference-worker.md"/>
         <toc-element topic="reference-runner.md"/>
         <toc-element topic="reference-state-format.md"/>
         <toc-element topic="reference-recovery.md"/>

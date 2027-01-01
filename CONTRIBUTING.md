@@ -29,6 +29,7 @@ for the full environment.
 
 ```
 relang/
+├── relang-worker/      # JVM adapter for compiled steps and explicit events
 ├── relang-runner/      # Managed JVM worker, file journal and CLI
 ├── relang-core/        # Language implementation (Truffle Bytecode DSL, parser, runtime)
 ├── relang-lsp/         # Standalone LSP server launcher
@@ -108,6 +109,14 @@ Source Code (.re)
 │ Truffle Runtime │  ← JVM guest compilation or native execution
 └─────────────────┘
 ```
+
+### JVM worker boundary
+
+The [worker adapter](relang-worker/README.md) accepts compiled modules and
+typed step requests. Core evaluates one event. The host persists the response
+and arranges external work. Keep database and broker dependencies outside
+Core. The [managed runner](relang-runner/README.md) still owns the file
+journal and launcher.
 
 ### Resumability
 
