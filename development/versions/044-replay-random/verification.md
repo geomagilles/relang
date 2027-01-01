@@ -87,3 +87,10 @@ Build outputs relative to the verification root include
 `relang-native/build/native/stepLibrary/librelang.dylib`,
 `relang-runner/build/native/bytecodePoc/runner` and
 `relang-python/build/dist/relang-0.1.0.dev0-py3-none-macosx_26_0_arm64.whl`.
+
+## 2027-01-01 UTC — Record corrections after review
+
+Removed obsolete snapshot numbers from SAVE and retained v8 as current.
+Marked reference runner coverage partial for CALL, FAIL, STEP, SAVE and
+HOST because child creation requires another scheduler. No change to
+verified build inputs or native results.
