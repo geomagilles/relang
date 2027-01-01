@@ -89,3 +89,13 @@ options tasks skipped. Empty default TextMate and native test tasks give
 no additional coverage. Grammar and packaged host checks passed.
 Native qualification remains pending as above. Only delivery records
 changed after verification.
+
+## 2027-01-01 UTC — Reference example build
+
+Claude found that reserving http.get broke the generic events.re fixture.
+StepProgramTest.compilesReferenceRunnerExamples reproduced RL2024 and
+now compiles and loads all five programs. Use fetch for the two generic
+paths. CheckEvents expects the same action. Independent host review and
+verifyFast passed in the isolated setup with 275 JVM conformance cases.
+This supersedes the earlier candidate. Repeat full verification after
+review. Native execution stays UNVERIFIED through 044.
