@@ -24,6 +24,8 @@ message QueuedReply {
   bool no_effect = 13; // replay completion.value as a fenced NoEffect verdict
   string attempt_id = 14;
   string receipt = 15;
+  SignalMatched signal_matched = 16; // queued for an explicit, replayable match
+  SignalAccepted signal_accepted = 17; // consumed with durable admission
 }
 
 enum Publication {

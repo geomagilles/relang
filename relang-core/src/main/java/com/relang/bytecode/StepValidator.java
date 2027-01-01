@@ -91,10 +91,8 @@ final class StepValidator {
         };
     }
 
-    // The protocol has no signal events.
     private void operation(BytecodePlan.Op op, Set<Integer> payloads) {
         var managed = switch (op) {
-            case BytecodePlan.Receive ignored -> true;
             case BytecodePlan.Unary unary when unary.operator() == BytecodePlan.Operator.CHECK_POSITIONS -> {
                 // A later list collection can become active after unrelated commands have been sent.
                 if (positionalDepth(unary.input().type()) >= StepProgram.MAX_JOIN_PAIRS) {

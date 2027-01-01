@@ -94,6 +94,14 @@ save the same policy fields. Complete a successful GET with
 `values.Record("HttpStatus", fields)` to
 `values.Failure.http(execution_id, command.operation_id, failed_at, error)`.
 
+For [compiled signals](../relang-docs/topics/reference-python.md#delivering-a-compiled-signal),
+call `module.accept_signal(state, execution_id, signal_id, value, now_millis=t, control=control)`
+with a tagged `values.Record`. Commit before returning `accepted_signal_id`.
+Read `response.next_signal_match` and deliver one eligible pair with
+`module.match_signal(state, signal_id, operation_id, now_millis=t, control=control)`.
+Use the latest state and control on every call. Preserve `settled_signal`
+for a terminal panic without replacement state.
+
 For [reconciliation](../relang-docs/topics/reference-step.md#reconciling-lost-replies),
 include the sorted tuple of pending `uncertain_operation_ids` in `Control`
 before each transition. Include the operation being confirmed. A true

@@ -259,9 +259,9 @@ still update the operation ledger.
 | Completion | Operation ID and value with StepRequest.now_millis. Journal.inbox saves each reply's clock and order. | Local resolution only. |
 | Confirmed, Invalidated, Withdrawn | Unsupported. The journal tracks publication, writer and revision outside the guest state. | OperationProto records attempts and evidence. Withdrawn removes the last unsent attempt and can enable a continuation. |
 | TimerFired | StepRequest.timer_fired supplies the operation ID and observed firing time. | The host supplies the saved timer ID and observed firing time. |
-| SignalAccepted, SignalMatched | Unsupported. | FIFO signal IDs and consumed_by. Acceptance and matching are separate events. |
+| SignalAccepted, SignalMatched | Commit StepState.signals before acknowledging accepted_signal_id. Deliver one pair selected by StepProgram.nextSignal(state). | FIFO signal IDs and consumed_by. Acceptance and matching are separate events. |
 | Dispatch | StepResponse.commands contains new work. StepState.operations retains history. The external host owns policy. | Requests carry the saved binding, deadline and attempt budget. |
-| Registration, release and cancellation | StepResponse.timers and withdrawn_timer_ids update the schedule. StepState.timers retains history. Receives require the worker. | Ordered handle changes identify new registrations and withdrawals. |
+| Registration, release and cancellation | StepResponse.timers and withdrawn_timer_ids update the schedule. StepState.timers retains history. StepState.receives tracks registrations and withdrawals. | Ordered handle changes identify new registrations and withdrawals. |
 
 Use `h.cancel()` or `tasks.cancel()` to request cancellation of each distinct
 pending primitive. The effective reason survives recovery. A local timer or
@@ -423,9 +423,12 @@ See [ordered products](../development/decisions/012-ordered-products.md).
 
 Keep `StepState` separate from [version 7 worker snapshots](#durable-execution). A step resumes
 against the original module digest. The worker checks the source, compiler build, backend and host
-bindings. The two formats cannot be exchanged. Use the worker for `request`, signal
-reception and other managed operations. The step compiler accepts joins
-and races on dispatch and timer handles, including mixed graphs.
+bindings. The two formats cannot be exchanged. Use the worker for `request`.
+The step compiler accepts joins and races on dispatch, timer and receive
+handles, including mixed graphs. For [signals](../relang-docs/topics/reference-step.md#delivering-a-signal),
+submit `signal_accepted` and `signal_matched` separately. Preserve the
+receipts after closure. A ready caller blocked by an uncertain attempt
+runs before any further match once the last uncertainty clears.
 For [timers](../relang-docs/topics/reference-step.md#delivering-a-timer),
 commit registrations with the checkpoint and schedule the absolute UTC
 deadline once. A tick cannot fire a timer, even after its deadline.

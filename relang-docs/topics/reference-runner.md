@@ -79,6 +79,32 @@ the current clock for the event. Run `next` to deliver the oldest queued
 input. Queue order determines delivery even for equal times. An overdue
 timer stays pending if no firing has been queued.
 
+## Sending an approval
+
+Use the shell function above with a **fresh** store. Create the
+[approval example](reference-operations.md#waiting-up-to-a-day-for-approval)
+without running its first instruction. Accept a message and then start the wait.
+
+```bash
+store=$(mktemp -d)
+root=../../relang-docs/examples/signals
+reference_runner create "$root/approval.relang" "$library" "$root" approval.decide '[]'
+reference_runner signal A Approval '{"$type":"Approval","approved":true,"reviewer":"Sam"}'
+reference_runner resume
+reference_runner describe
+```
+
+The `signal` command takes the message ID, type and one tagged JSON
+value. Its receipt follows storage. If you miss that receipt, repeat
+the identical command. The message appears once in `signals`.
+
+Find the pending `Approval` in `receives`. Run
+`reference_runner match A OPERATION_ID`, substituting its `operationId`.
+The command delivers one eligible pair and the result is `approved`.
+An identical retry leaves the consumption unchanged. A new message
+after closure fails. If a different event is already queued for
+processing, finish it first and recheck [eligibility](reference-step.md#delivering-a-signal).
+
 ## Blockers and cancellation
 
 A Java host using `WorkflowRunner.create` can install initial host blockers.

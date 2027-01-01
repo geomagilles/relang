@@ -9,6 +9,8 @@ import com.relang.proto.ResumableStateProtos.IntegerProfile;
 import com.relang.proto.StepProtos.Control;
 import com.relang.proto.StepProtos.Tick;
 import com.relang.proto.StepProtos.TimerFired;
+import com.relang.proto.StepProtos.SignalAccepted;
+import com.relang.proto.StepProtos.SignalMatched;
 import com.relang.proto.StepProtos.StepTimer;
 import com.relang.proto.StepProtos.StepTimerOrBuilder;
 import com.relang.proto.StepProtos.PolicyError;
@@ -63,7 +65,7 @@ public final class WorkflowRunner implements AutoCloseable {
     }
 
     public record RuntimeId(int abi, RuntimeVersion version, String sha256) {}
-    /** The response lists every command that the host has not acknowledged, including those of earlier steps. */
+    /** Scheduler responses list all unacknowledged commands. Signal receipts carry only the state and ID. */
     public record Execution(RuntimeId startedWith, RuntimeId runtime, StepResponse response) {}
 
     // Native module handles are scoped to a single isolate, even for identical bytecode.
@@ -187,7 +189,7 @@ public final class WorkflowRunner implements AutoCloseable {
     }
 
     private static void archive(Journal.Builder journal, ResourceDiagnostic diagnostic, QueuedReply event) {
-        journal.addArchived(diagnostic).addArchivedDeliveryIds(event == null ? "" : event.getEventId())
+        journal.addArchived(diagnostic).addArchivedDeliveryIds(event == null ? "" : WorkflowStore.deliveryId(event))
                 .addArchivedOperationIds(event == null ? "" : WorkflowStore.operationId(event));
     }
 
@@ -472,6 +474,66 @@ public final class WorkflowRunner implements AutoCloseable {
         return StepWire.response(program.runner().step(program.handle(), StepWire.frame(request)));
     }
 
+    /** Acceptance commits the typed value without executing the caller. A retry only returns its receipt. */
+    public Execution signal(String id, String signalId, String type, LocalValue value, long nowMillis) throws Throwable {
+        var admitted = admit(id);
+        var saved = admitted.saved();
+        var previous = admitted.response();
+        var state = previous.getState();
+        var signal = SignalAccepted.newBuilder().setExecutionId(id).setSignalId(signalId)
+                .setType(type).setValue(value).build();
+        var journal = saved.journal().toBuilder();
+        var request = StepRequest.newBuilder().setState(state).setSignalAccepted(signal).setNowMillis(nowMillis)
+                .setIntegerProfile(state.getIntegerProfile())
+                .setControl(projection(state, journal.getGeneration(), journal.getRevision()).toBuilder()
+                        .addAllUncertainOperationIds(uncertain(state, saved.journal()))).build();
+        var program = admitted.program();
+        var next = StepWire.response(program.runner().step(program.handle(), StepWire.frame(request)));
+        if (next.hasResourceLimit()) throw new IntegerLimits.Breach(next.getResourceLimit());
+        if (!next.getEventRefused().isEmpty()) throw new IllegalArgumentException(next.getEventRefused());
+        if (!next.hasState() || signalId.isBlank() || !signalId.equals(next.getAcceptedSignalId())) {
+            throw new IOException("Missing signal receipt");
+        }
+        if (next.getState().equals(state)) return new Execution(saved.startedWith(), saved.runtime(), next);
+        var ordinal = journal.getConsumedCount() + journal.getInboxCount();
+        journal.addConsumed(QueuedReply.newBuilder().setSignalAccepted(signal).setOrdinal(ordinal)
+                .setEventId("signal/" + ordinal).setAcceptedAt(nowMillis).setNowMillis(nowMillis));
+        // No checkpoint frame exists while the validated start is still pending.
+        if (state.hasCheckpoint()) {
+            var image = next.toBuilder().clearAcceptedSignalId().build();
+            journal.setCheckpointFrame(ByteString.copyFrom(StepWire.frame(image)));
+        }
+        var batch = previous.toBuilder().setState(next.getState()).build();
+        save(id, saved.startedWith(), admitted.pin(), saved.moduleId(), batch, journal);
+        // Only the stored scheduler batch may include outstanding commands and timers.
+        return new Execution(saved.startedWith(), admitted.pin(), next);
+    }
+
+    /** Persist the chosen pair and event clock before running guest code. Consume it only with the new state. */
+    public Execution match(String id, String signalId, String operationId, long nowMillis) throws Throwable {
+        var admitted = admit(id);
+        var saved = admitted.saved();
+        var state = admitted.response().getState();
+        var match = SignalMatched.newBuilder().setSignalId(signalId).setOperationId(operationId).build();
+        if (!operationId.isBlank() && state.getSignalsList().stream()
+                .anyMatch(s -> s.getId().equals(signalId) && s.getConsumedBy().equals(operationId))) {
+            return new Execution(saved.startedWith(), saved.runtime(), admitted.response());
+        }
+        if (!saved.journal().getFault().isEmpty() || !match.equals(StepProgram.nextSignal(state))) {
+            throw new IllegalArgumentException("Expected the first eligible signal and receive");
+        }
+        var journal = saved.journal().toBuilder();
+        if (journal.getInboxCount() == 0) {
+            var ordinal = journal.getConsumedCount();
+            journal.addInbox(QueuedReply.newBuilder().setSignalMatched(match).setOrdinal(ordinal)
+                    .setEventId("match/" + ordinal).setAcceptedAt(nowMillis).setNowMillis(nowMillis));
+            save(id, saved.startedWith(), admitted.pin(), saved.moduleId(), admitted.response(), journal);
+        } else if (!journal.getInbox(0).getSignalMatched().equals(match)) {
+            throw new IllegalStateException("Process the oldest queued event first");
+        }
+        return processNext(id);
+    }
+
     /** Journal a scheduler observation before attempting delivery. Replays keep the original emission clock. */
     public void enqueueTimer(String id, String operation, long firedAt, long emittedAt) throws Throwable {
         var admitted = admit(id);
@@ -657,6 +719,7 @@ public final class WorkflowRunner implements AutoCloseable {
         if (event.getNoEffect()) {
             request.setNoEffect(verdict(operation(admitted.response(), event.getCompletion().getOperationId()), event));
         } else if (event.hasCompletion()) request.setCompletion(event.getCompletion());
+        else if (event.hasSignalMatched()) request.setSignalMatched(event.getSignalMatched());
         else if (event.hasTimerFired()) request.setTimerFired(event.getTimerFired());
         else if (event.hasTick()) request.setTick(event.getTick());
         else request.setResume(Continue.getDefaultInstance());
@@ -972,13 +1035,17 @@ public final class WorkflowRunner implements AutoCloseable {
         }
     }
 
+    public record Signal(String signalId, String type, String consumedBy) {}
+
+    public record Receive(String operationId, String type, long resolutionOrder, boolean withdrawn) {}
+
     public record Timer(String operationId, long deadlineMillis, boolean queued) {}
 
     public record TimerDecision(String operationId, long deadlineMillis, long firedAt, long resolutionOrder) {}
 
     public record Description(String executionId, String codeVersion, long createdAt, String state,
                               List<String> reasons, List<String> diagnostics, List<String> waitIds, List<Timer> timers,
-                              List<TimerDecision> firedTimers,
+                              List<TimerDecision> firedTimers, List<Signal> signals, List<Receive> receives,
                               List<Operation> decisions, List<Operation> outstanding, List<String> causeIds,
                               List<Limit> limits, List<Limit> archived, Policy policy,
                               List<Policy> archivedPolicies, String correction, String panicId) {}
@@ -1026,6 +1093,9 @@ public final class WorkflowRunner implements AutoCloseable {
                 .sorted(java.util.Comparator.comparingLong(TimerDecision::resolutionOrder)).toList();
         return new Description(id, admitted.saved().identity().codeVersion(), state.getCreatedAt(), status,
                 List.copyOf(reasons), ExecutionDescription.diagnostics(reasons), waits, timers, firedTimers,
+                state.getSignalsList().stream().map(s -> new Signal(s.getId(), s.getType(), s.getConsumedBy())).toList(),
+                state.getReceivesList().stream().map(r -> new Receive(r.getOperationId(), r.getType(),
+                        r.getResolutionOrder(), r.getWithdrawn())).toList(),
                 operations.stream().filter(op -> op.resolutionOrder() > 0)
                         .sorted(java.util.Comparator.comparingLong(Operation::resolutionOrder)).toList(),
                 operations.stream().filter(op -> op.resolutionOrder() == 0).toList(),
@@ -1145,6 +1215,9 @@ public final class WorkflowRunner implements AutoCloseable {
                 for (var timer : control.getTimersBuilderList()) {
                     if (live(timer)) timer.setWithdrawn(true);
                 }
+                for (var receive : control.getReceivesBuilderList()) {
+                    if (receive.getResolutionOrder() == 0) receive.setWithdrawn(true);
+                }
                 for (var diagnostic : journal.getDiagnosticsList()) archive(journal, diagnostic);
                 for (int i = 0; i < journal.getInboxCount(); i++) {
                     var item = journal.getInbox(i);
@@ -1190,9 +1263,9 @@ public final class WorkflowRunner implements AutoCloseable {
             }
             var control = stepControl(state, saved.journal(), journal.getRevision(),
                     event.hasTick() ? event.getTick() : null);
-            var request = journal.getStartPending()
-                    ? StepRequest.parseFrom(journal.getStartFrame().substring(8)).toBuilder()
-                    : event.setState(state);
+            // Replaying the original start would discard signals accepted before the first instruction.
+            var request = event.setState(state);
+            if (journal.getStartPending()) request.setNowMillis(state.getCreatedAt());
             request.setControl(control).setIntegerProfile(state.getIntegerProfile());
             if (!closed) request.addAllActionTimeouts(deadlines);
             var program = admitted.program();
@@ -1318,7 +1391,7 @@ public final class WorkflowRunner implements AutoCloseable {
                 withdrawn.add(state.getTimers(i).getCommand().getOperationId());
             }
         }
-        var batch = next.toBuilder().clearSettledActions().clearSettledTimer()
+        var batch = next.toBuilder().clearSettledActions().clearSettledTimer().clearSettledSignal()
                 .clearWithdrawnTimerIds().addAllWithdrawnTimerIds(withdrawn)
                 .clearTimers().addAllTimers(timers).clearCommands().addAllCommands(outstanding)
                 .addAllCommands(next.getCommandsList()).build();

@@ -53,6 +53,12 @@ commit `timers` and `withdrawn_timer_ids` with the state. Deliver one
 clock in `now_millis`. Preserve `settled_timer` alongside a terminal panic
 if the firing settled before the panic.
 
+For a [compiled signal](../relang-docs/topics/reference-step.md#delivering-a-signal),
+commit `StepState.signals` and `StepState.receives` before acknowledging
+`accepted_signal_id`. Send a separate `signal_matched` event for one
+eligible pair. Preserve `settled_signal` on a panic without replacement
+state. Managed ABI 3 still rejects `receive`.
+
 ## Shared library
 
 To embed the [event-driven core](../relang-core/README.md#event-driven-execution) in a runner, set

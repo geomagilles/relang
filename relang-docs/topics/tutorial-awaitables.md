@@ -38,7 +38,8 @@ to `timer`. Both [duration literals](reference-time.md#duration-literals)
 set the deadline 60,000 milliseconds after timer creation.
 
 A worker can deliver records to `receive<Approval>()` after
-a corresponding `signal Approval` declaration. See the
-[worker integration example](https://github.com/geomagilles/relang/blob/specs/relang-runner/README.md).
+a corresponding `signal Approval` declaration. Try the
+[approval example](reference-operations.md#waiting-up-to-a-day-for-approval)
+to see how a message can arrive before the first wait.
 
 Next, [combine two handles](tutorial-coordination.md).

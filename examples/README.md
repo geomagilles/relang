@@ -34,6 +34,11 @@ compile [fetch.relang](bindings/fetch.relang) with [http.relang](bindings/http.r
 Pass the URL from the header to `fetch.load`. Complete command 0 with the
 tagged response in the trace. The body contains the bytes of `hello`.
 
+For [approval.relang](signals/approval.relang), start `approval.decide`
+with no arguments. [Accept the approval](../relang-docs/topics/reference-runner.md#sending-an-approval)
+and match it to the waiting receive in separate events. The trace ends
+with `approved`. A timer firing delivered first gives `escalated`.
+
 For either timer example, use the [Start and TimerFired commands](../README.md#checkpoint-and-resume)
 with the same script both times. Choose a fresh state directory and a
 unique execution ID for each run. Keep that ID in both events.

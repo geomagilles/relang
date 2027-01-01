@@ -47,6 +47,45 @@ Apply `withdrawn_timer_ids` to the scheduler when committing a response.
 Cancellation and closure can release timers. Persist the
 [timer history](reference-state-format.md#step-protocol) across restarts.
 
+## Delivering a signal
+
+An external sender can submit a [typed approval](reference-operations.md#waiting-up-to-a-day-for-approval)
+as soon as the host has stored the execution. A receipt means the host
+has the message. It does not mean the program has read it.
+
+1. For an early message, persist a start with `defer_start`. Submit
+   `signal_accepted` with the target `execution_id`, a stable `signal_id`,
+   the declared channel in `type` and the tagged record in `value`.
+   Use the declaring module's qualified name for a linked signal.
+2. Commit the returned state **before** replying with `accepted_signal_id`.
+   If the host crashes before acknowledging, retry the same ID with
+   the same channel and payload. The stored receipt survives consumption
+   and execution closure while the execution record is retained.
+3. For a deferred start, send `Resume` and commit the new state. Only
+   committed receives are eligible. On the JVM, `StepProgram.nextSignal(state)`
+   returns a candidate pair or `null`. It checks buffered messages in
+   arrival order, skipping channels with no eligible receive. Within
+   a channel the oldest message goes to the oldest pending receive.
+4. Send `signal_matched` with the chosen `signal_id` and receive
+   `operation_id`. Commit consumption, resolution, any resumed code
+   and all resulting commands together. Recheck **all** channels before
+   selecting another pair. A match can [withdraw another receive](reference-cancellation.md#withdrawing-a-receive-with-two-messages-queued).
+   During [reconciliation](reference-recovery.md#signals-during-reconciliation)
+   even a different channel can have to wait.
+
+Reject unknown executions, mismatched tags, conflicting reuse of an ID
+and fresh deliveries after closure. Keep the prior state on rejection.
+A new signal must fit the receiver's saved integer limits. For example,
+if a 64-bit magnitude limit rejects 2¹⁰⁰ in a nested field, the host
+gets a diagnostic at `signal.payload.n` with disposition `reject`.
+No message, suspension or ID reservation is committed. A larger host
+default after restart does not change this limit. Correct the field
+to 42 and retry the unused ID.
+
+See [saved signal state](reference-state-format.md#step-protocol),
+the [reference runner](reference-runner.md#sending-an-approval) and
+the [Python client](reference-python.md#delivering-a-compiled-signal).
+
 ## HTTP commands
 
 A [linked GET](reference-operations.md#http-get) dispatch carries the
@@ -286,6 +325,6 @@ values after the reply.
 ## Choosing a host
 
 The step interface supports linked payments, HTTP GET, joins and races of dispatches.
-Both step and worker hosts support timers. For generic `request` calls and signals, use a [worker](reference-operations.md). To try individual replies locally, use the [reference runner](reference-runner.md).
+Step hosts and JVM workers support timers and signals. For generic `request` calls use a [worker](reference-operations.md). To try individual replies locally, use the [reference runner](reference-runner.md).
 To supply events yourself, see [the CLI protocol](reference-cli.md#one-event-per-process),
 [native embedding](reference-native-builds.md) or [Python](reference-python.md).

@@ -85,6 +85,16 @@ Use `Resume` when a deferred entry is ready. Set `value` using the
 [module argument conventions](reference-cli.md#module-arguments) for
 one value. For a signal, supply a record matching its declaration.
 
+For [approval.decide](reference-operations.md#waiting-up-to-a-day-for-approval),
+start with `--entry approval.decide --trace`. Save the `operationId` of
+the `RegisterReceive` command, distinct from the race and timer IDs.
+Send `SignalAccepted` with `signalId` set to `A`, `signalType` set to
+`Approval` and `value` set to
+`{"$type":"Approval","approved":true,"reviewer":"Sam"}`.
+The program still waits. Send `SignalMatched` with the same `signalId`
+and the saved receive `operationId` to obtain `approved`. Use a new
+`eventId` for each event and the original `executionId` throughout.
+
 For a successful `Confirmed` reply, send `value`. For a provider failure,
 send a nonblank `reason` string such as `"provider-offline"`. Report a
 business outcome such as a declined payment in `value`. For the
@@ -311,7 +321,8 @@ See the [ABI 3 contract](https://github.com/geomagilles/relang/blob/specs/relang
 
 Supply a unique execution ID and arguments on start. Keep the same source, selected entry,
 profile and build across invocations. Send the previous state with one completion, tick,
-resume, fenced no-effect verdict or [timer firing](reference-step.md#delivering-a-timer).
+resume, fenced no-effect verdict, [timer firing](reference-step.md#delivering-a-timer)
+or [signal acceptance or match](reference-step.md#delivering-a-signal).
 For a timer, use the binary `timer_fired` field. The JSON `--event` option
 belongs to managed execution. The host manages owner cancellation and blockers outside this interface.
 For a live continuation, the host can supply [proof of unsent work](reference-step.md#withdrawing-a-command)

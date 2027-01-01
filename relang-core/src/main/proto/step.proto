@@ -12,7 +12,7 @@ option java_outer_classname = "StepProtos";
 message StepState {
   string module_id = 1;
   string execution_id = 2;
-  int64 next_operation = 3; // shared ID sequence for dispatches, timers, joins and races
+  int64 next_operation = 3; // shared ID sequence for dispatches, timers, receives, joins and races
   oneof position {
     ResumableStateProto checkpoint = 4;
     LocalValue result = 5;
@@ -30,7 +30,32 @@ message StepState {
   IntegerProfile integer_profile = 12;
   repeated StepJoin joins = 14; // direct edges and decisions in creation order
   repeated StepTimer timers = 15;
+  repeated SignalProto signals = 17; // acceptance order, retained through closure
+  repeated StepReceive receives = 18;
   bool reconciliation_ready = 16; // awaited handle resolved while an outcome remains unknown
+}
+
+message SignalAccepted {
+  string execution_id = 1;
+  string signal_id = 2;
+  string type = 3;
+  LocalValue value = 4;
+}
+
+message SignalMatched {
+  optional int64 matched_at = 3; // supplied only for terminal panic replay
+  string signal_id = 1;
+  string operation_id = 2;
+}
+
+message StepReceive {
+  string operation_id = 1;
+  string type = 2;
+  int64 ordinal = 3;
+  int64 created_at = 4;
+  int64 resolution_order = 5;
+  optional int64 canceled_at = 6;
+  bool withdrawn = 7;
 }
 
 message RegisterTimer {
@@ -125,6 +150,8 @@ message StepRequest {
     Tick tick = 13;
     NoEffect no_effect = 15;
     TimerFired timer_fired = 17;
+    SignalAccepted signal_accepted = 18;
+    SignalMatched signal_matched = 19;
   }
   int64 now_millis = 5; // host clock for this step, including now()
   repeated LocalValue arguments = 6; // positional entry values, only on start
@@ -166,6 +193,8 @@ message StepResponse {
   optional int64 join_resolution_time = 10;
   repeated RegisterTimer timers = 11; // new live registrations only
   repeated string withdrawn_timer_ids = 12;
+  string accepted_signal_id = 14; // acknowledge only after committing state
+  SignalMatched settled_signal = 15; // replay on terminal panic
   TimerFired settled_timer = 13; // replay this firing on terminal_panic
 }
 

@@ -187,6 +187,15 @@ public final class StepWire {
                             || !response.getSettledTimer().getUnknownFields().asMap().isEmpty())
                     || !response.hasState() && (response.getCommandsCount() != 0 || response.getTimersCount() != 0
                             || response.getWithdrawnTimerIdsCount() != 0)
+                    || response.hasSettledSignal() && (!response.hasTerminalPanic() || response.hasSettledTimer()
+                            || response.getSettledActionsCount() != 0 || !response.getSettledSignal().hasMatchedAt()
+                            || response.getSettledSignal().getOperationId().isBlank()
+                            || response.getSettledSignal().getSignalId().isBlank()
+                            || !response.getSettledSignal().getUnknownFields().asMap().isEmpty())
+                    || !response.getAcceptedSignalId().isEmpty() && (response.getCommandsCount() != 0
+                            || response.getTimersCount() != 0 || response.getWithdrawnTimerIdsCount() != 0
+                            || response.getSettledActionsCount() != 0 || response.getState().getSignalsList().stream()
+                                .noneMatch(signal -> signal.getId().equals(response.getAcceptedSignalId())))
                     || !validTimerCommands(response)
                     || !response.hasState() && !response.hasTerminalPanic() && response.getSettledActionsCount() != 0) {
                 throw new StepException(INVALID_REQUEST, "Inconsistent step response");

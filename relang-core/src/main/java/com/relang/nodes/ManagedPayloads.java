@@ -6,6 +6,8 @@ import com.relang.parser.ReLangType;
 import com.relang.parser.ReLangTypeChecker;
 import org.graalvm.polyglot.Source;
 
+import java.util.ArrayDeque;
+import java.util.HashMap;
 import java.util.function.Supplier;
 
 import static com.relang.parser.ReLangTypeChecker.DeclarationKind.SIGNAL;
@@ -59,17 +61,38 @@ final class ManagedPayloads {
     void validate(ResumableState state) {
         var table = state.getAwaitableTable();
         try {
+            // Withdrawals skip the FIFO. Every other successful receive has exactly one retained message.
+            var receivers = new HashMap<String, ArrayDeque<AwaitableHandle>>();
             for (var handle : table.getAll().values()) {
                 var op = handle.operation();
                 if (op.kind() == Operation.Kind.REQUEST) {
                     external(op.argument());
                     if (!handle.isPending()) external(handle.getResult());
-                } else if (op.kind() == Operation.Kind.RECEIVE && handle.isResolved()) {
-                    signal(op.name(), handle.getResult());
+                } else if (op.kind() == Operation.Kind.RECEIVE) {
+                    var declaration = types().declarations().get(op.name());
+                    if (declaration == null || declaration.kind() != SIGNAL) throw new IllegalArgumentException();
+                    if (!handle.isFailed()) receivers.computeIfAbsent(op.name(), ignored -> new ArrayDeque<>()).add(handle);
                 }
             }
-            for (var delivery : table.signals()) signal(delivery.type(), delivery.value());
-        } catch (IllegalArgumentException invalid) {
+            for (var delivery : table.signals()) {
+                if (delivery.id().isBlank()) throw new IllegalArgumentException();
+                IntegerLimits.checkValue(StateValueCodec.toProto(delivery.value()),
+                        state.header().getIntegerProfile(), "signal", "reject");
+                signal(delivery.type(), delivery.value());
+                var channel = receivers.get(delivery.type());
+                var next = channel == null ? null : channel.peek();
+                if (delivery.consumedBy().isEmpty()) {
+                    if (next != null && next.isResolved()) throw new IllegalArgumentException();
+                    continue;
+                }
+                if (next == null || !next.getId().equals(delivery.consumedBy())
+                        || !delivery.value().equals(next.getResult())) throw new IllegalArgumentException();
+                channel.remove();
+            }
+            for (var channel : receivers.values()) {
+                if (channel.stream().anyMatch(AwaitableHandle::isResolved)) throw new IllegalArgumentException();
+            }
+        } catch (IllegalArgumentException | IntegerLimits.Breach invalid) {
             throw new SnapshotException(state.header(), "Invalid external payload");
         }
     }

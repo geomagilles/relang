@@ -205,8 +205,8 @@ and [withdraw the private receive](reference-cancellation.md#keeping-the-next-si
 as soon as the timer wins, before waiting for another event.
 
 When a race has already won but an [uncertain send](reference-step.md#reconciling-lost-replies)
-prevents the caller from running, the JVM worker can still accept signals.
-It defers matching until the caller runs or the owner closes. This gives
+prevents the caller from running, the JVM worker and a [step host](reference-step.md#delivering-a-signal)
+can still accept signals. They defer matching until the caller runs or the owner closes. This gives
 the resumed caller a chance to cancel a losing receive before it takes
 a buffered signal.
 

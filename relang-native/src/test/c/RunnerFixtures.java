@@ -36,6 +36,17 @@ public final class RunnerFixtures {
         Files.write(out.resolve("payments.rbc"), StepProgram.compileModule(payments, "checkout.process"));
         var fetch = ModuleBundle.load(root, root.resolve("fetch.relang"), java.util.Map.of());
         Files.write(out.resolve("http.rbc"), StepProgram.compileModule(fetch, "fetch.load"));
+        var signals = root.resolveSibling("signals");
+        var approval = ModuleBundle.load(signals, signals.resolve("approval.relang"), java.util.Map.of());
+        Files.write(out.resolve("approval.rbc"), StepProgram.compileModule(approval, "approval.decide"));
+        Files.write(out.resolve("signal-budget.rbc"), StepProgram.compileModule("orders", """
+                type Payload { n: Int }
+                signal Reply { payload: Payload }
+                fn main(): Int | Failure {
+                    let reply = await receive<Reply>() catch return
+                    return reply.payload.n
+                }
+                """, "orders.main"));
         Files.write(out.resolve("timer.rbc"), StepProgram.compile("await timer(1ms);"));
         var panic = StepProgram.compile("let n = 0; 1 / n;");
         Files.write(out.resolve("panic.rbc"), panic);

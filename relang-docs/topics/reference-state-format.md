@@ -178,6 +178,20 @@ The outbox keeps the original command until acknowledgement. Even compact
 history grows with each operation and can exhaust the snapshot budget, which defaults to 16 MiB. A late reply can settle a pending operation after the
 owner finishes. The terminal result remains fixed.
 
+For [signal delivery](reference-step.md#delivering-a-signal), keep
+`StepState.signals` (field 17) in acceptance order. Each record includes
+the signal ID, channel type, value and `consumed_by`. An empty
+`consumed_by` marks a buffered message. After delivery it holds the
+receiving operation ID. Keep the record for duplicate acknowledgements.
+`StepState.receives` (field 18) preserves registrations in creation
+order. Skip withdrawn and resolved waits when matching. A withdrawn
+wait can have a zero resolution order when its owner has closed.
+
+If delivery causes a terminal panic without a replacement state,
+save `StepResponse.settled_signal` with the panic. Use both IDs and
+the original `matched_at` time for recovery. A new match request
+omits this time and supplies the event clock in `now_millis`.
+
 `StepState.timers` (field 15) records each timer's operation ID, creation
 order, creation time and absolute deadline. Relative timers also retain
 their duration. Keep the resolution order, firing or cancellation time

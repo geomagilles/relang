@@ -97,7 +97,9 @@ returns a complete transition with exit code 0, including on suspension.
 Worker state options apply only to ordinary builds. A compiled
 [step timer](../relang-docs/topics/reference-step.md#delivering-a-timer)
 uses a binary `timer_fired` request with the saved operation ID and
-observed UTC firing time.
+observed UTC firing time. For a [signal](../relang-docs/topics/reference-step.md#delivering-a-signal),
+use separate invocations for `signal_accepted` and `signal_matched`.
+Commit the returned state before acknowledging or selecting a pair.
 
 [JSON record casts](../conformance/types/record-decoding/program.re) carry
 the target declaration in the compiled operation. The [restart example](../conformance/durability/record-decoding/program.re)

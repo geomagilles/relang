@@ -452,7 +452,6 @@ public final class DurableWorker {
         var before = loaded == null ? null : loaded.state().toProto();
         var input = ticket.input();
         var event = input.event();
-        if (event instanceof SignalAccepted signal) IntegerLimits.checkValue(signal.value(), store.profile(), "signal", "reject");
         var evaluation = ManagedTransition.prepare(payloads, bindings, before, input, builder);
         boolean admit = !control && original == null;
         if (admit) {

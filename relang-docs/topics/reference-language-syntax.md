@@ -67,7 +67,7 @@ the events your own program needs.
 ## Awaitables and failures
 
 - [Awaitables](reference-awaitables.md) — Select a handle with `wait`, read its result with `await` and compare identity.
-- [Timers, requests and signals](reference-operations.md) — Call a typed payment action, choose a worker operation and understand what wakes it.
+- [Timers, requests and signals](reference-operations.md) — Call a typed provider or [wait for approval](reference-operations.md#waiting-up-to-a-day-for-approval).
 - [Collecting a list of handles](reference-list-await.md) — Read every outcome in input order, including failures.
 - [Joining and racing operations](reference-coordination.md) — Select both handles or the first winner and read their results.
 - [Canceling work](reference-cancellation.md) — Stop pending operations and check whether cancellation took effect.

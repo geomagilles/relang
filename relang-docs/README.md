@@ -77,6 +77,11 @@ For a [timer](examples/time/step-clock.re), `timer(61000)` checks the
 absolute deadline. Number registrations separately from dispatches,
 starting at zero. Use `wait=timer0` for the first wait and `fire=0@62000`
 to deliver a firing observed at 62000. The event clock still comes first.
+For [signals](examples/signals/approval.relang), `defer` saves a checked
+start. Use `accept=ID=JSON` with one tagged record without spaces and
+check `ack=ID`. Each new registration appears as `receive(Type)` after
+the timer registrations. Number receives independently from zero. Use
+`match=ID@0` to deliver the eligible message to the first receive.
 For [reconciliation](examples/step/reconcile.re), add `unknown=0,1`
 after the input to supply the uncertain command indices at the start
 of the transition. Use `ready=timer0` to check a committed timer winner

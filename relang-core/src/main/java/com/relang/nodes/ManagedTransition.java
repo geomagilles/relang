@@ -38,6 +38,9 @@ public final class ManagedTransition {
                                                    Envelope input) {
         try {
             return evaluate(new ManagedPayloads(source), bindings, before, input, contextBuilder()).result();
+        } catch (IntegerLimits.Breach breach) {
+            if (!breach.diagnostic().getDisposition().equals("reject")) throw breach;
+            return new Rejected<>(breach.getMessage() + " (bound " + breach.diagnostic().getBound() + ")");
         } catch (IllegalArgumentException | IllegalStateException | StateCodeMismatchException | PolyglotException error) {
             return new Rejected<>(error.getMessage());
         }
@@ -116,6 +119,8 @@ public final class ManagedTransition {
                 if (state.closed() && table.signals().stream().noneMatch(s -> s.id().equals(signal.id()))) {
                     throw new IllegalStateException("Execution closed");
                 }
+                // Both direct and worker ingress must check the receiver before the host admits this event.
+                IntegerLimits.checkValue(signal.value(), state.header().getIntegerProfile(), "signal", "reject");
                 var value = decode(signal.value());
                 FailureGraph.ingress(state, value, false);
                 payloads.signal(signal.type(), value);

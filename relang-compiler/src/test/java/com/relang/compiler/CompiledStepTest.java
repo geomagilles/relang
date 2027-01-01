@@ -1,5 +1,6 @@
 package com.relang.compiler;
 
+import com.relang.conformance.ApprovalScenario;
 import com.relang.conformance.EventScenario;
 import com.relang.conformance.HttpScenario;
 import com.relang.conformance.PaymentScenario;
@@ -31,33 +32,32 @@ class CompiledStepTest {
     }
 
     @Test
+    void approvalRestarts(@TempDir Path work) throws Exception {
+        ApprovalScenario.check(compileEntry(work, ApprovalScenario.ENTRY, ApprovalScenario.SOURCE), work);
+    }
+
+    @Test
     void linkedHttpRestarts(@TempDir Path work) throws Exception {
-        var binary = work.resolve("fetch");
-        var log = work.resolve("build.log");
-        var compiler = new ProcessBuilder(System.getProperty("relang.compiler.launcher"), "--step",
-                "--entry", HttpScenario.ENTRY, HttpScenario.SOURCE, "-o", binary.toString())
-                .redirectErrorStream(true).redirectOutput(log.toFile()).start();
-        if (!compiler.waitFor(300, TimeUnit.SECONDS)) {
-            compiler.destroyForcibly();
-            fail("Compilation timed out for fetch");
-        }
-        assertEquals(0, compiler.exitValue(), Files.readString(log));
-        HttpScenario.check(List.of(binary.toString()), work);
+        HttpScenario.check(compileEntry(work, HttpScenario.ENTRY, HttpScenario.SOURCE), work);
     }
 
     @Test
     void linkedPaymentRestarts(@TempDir Path work) throws Exception {
-        var binary = work.resolve("checkout");
+        PaymentScenario.check(compileEntry(work, PaymentScenario.ENTRY, PaymentScenario.SOURCE), work);
+    }
+
+    private static List<String> compileEntry(Path work, String entry, String source) throws Exception {
+        var binary = work.resolve("program");
         var log = work.resolve("build.log");
         var compiler = new ProcessBuilder(System.getProperty("relang.compiler.launcher"), "--step",
-                "--entry", PaymentScenario.ENTRY, PaymentScenario.SOURCE, "-o", binary.toString())
+                "--entry", entry, source, "-o", binary.toString())
                 .redirectErrorStream(true).redirectOutput(log.toFile()).start();
         if (!compiler.waitFor(300, TimeUnit.SECONDS)) {
             compiler.destroyForcibly();
-            fail("Compilation timed out for checkout");
+            fail("Compilation timed out for " + entry);
         }
         assertEquals(0, compiler.exitValue(), Files.readString(log));
-        PaymentScenario.check(List.of(binary.toString()), work);
+        return List.of(binary.toString());
     }
 
     @Test

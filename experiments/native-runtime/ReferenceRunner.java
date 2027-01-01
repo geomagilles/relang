@@ -94,6 +94,16 @@ public final class ReferenceRunner {
                     if (args.length != 3) throw usage();
                     yield host.read(id).response();
                 }
+                case "signal" -> {
+                    if (args.length != 6) throw usage();
+                    var values = ModuleLaunch.arguments("[" + args[5] + "]");
+                    if (values.size() != 1) throw usage();
+                    yield host.signal(id, args[3], args[4], StateValueCodec.toProto(values.getFirst()), now).response();
+                }
+                case "match" -> {
+                    if (args.length != 5) throw usage();
+                    yield host.match(id, args[3], args[4], now).response();
+                }
                 case "fire" -> {
                     if (args.length != 5 && args.length != 6) throw usage();
                     host.enqueueTimer(id, args[3], Long.parseLong(args[4]),
@@ -118,7 +128,7 @@ public final class ReferenceRunner {
     }
 
     private static IllegalArgumentException usage() {
-        return new IllegalArgumentException("ReferenceRunner STORE ID (start|create SOURCE LIBRARY [ROOT ENTRY ARGS_JSON] | describe | status | fire OPERATION_ID FIRED_AT_MILLIS [EMITTED_AT_MILLIS] | next [OPERATION_ID] | resume | cancel)");
+        return new IllegalArgumentException("ReferenceRunner STORE ID (start|create SOURCE LIBRARY [ROOT ENTRY ARGS_JSON] | describe | status | signal SIGNAL_ID TYPE PAYLOAD_JSON | match SIGNAL_ID OPERATION_ID | fire OPERATION_ID FIRED_AT_MILLIS [EMITTED_AT_MILLIS] | next [OPERATION_ID] | resume | cancel)");
     }
 
     public static void main(String[] args) throws Throwable {

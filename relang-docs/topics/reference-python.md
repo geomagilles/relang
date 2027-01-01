@@ -58,6 +58,24 @@ with the latest state. Supply both times in UTC milliseconds. The
 shows why these readings can differ. Keep `settled_timer` when a
 terminal panic reports the firing separately.
 
+## Delivering a compiled signal
+
+For the [approval example](reference-operations.md#waiting-up-to-a-day-for-approval),
+construct `value` as `values.Record("Approval", {"approved": True, "reviewer": "Sam"})`.
+With the current state and locked control projection, call
+`module.accept_signal(state, execution_id, "A", value, now_millis=101, control=control)`.
+Persist the new state before acknowledging `response.accepted_signal_id`.
+A rejected input has no acknowledgement. Keep the prior state and
+follow the [admission rules](reference-step.md#delivering-a-signal).
+
+For a deferred start call `resume` and commit the returned state first.
+Read `pair = response.next_signal_match` from the latest response.
+When a pair is available, call
+`module.match_signal(state, pair.signal_id, pair.operation_id, now_millis=103, control=control)`.
+Update the state and control for each call. Check again after committing.
+If a terminal panic has no replacement state, retain `settled_signal`
+with the panic. The managed script API below has no signal ingress.
+
 ## Run a script with actions
 
 ```bash
