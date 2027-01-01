@@ -1,3 +1,40 @@
 # 085 — Verification
 
-Not run. Record dated results for the [plan](plan.md), including the tested revision, environment, Lemline reuse decisions, commands, recovery traces, skips and remaining limits.
+## 2027-01-01 UTC — Focused and fast verification
+
+Implementation `2383e506152e83507b1006f4e819be6b1362766d` from `22017e85aec349c6a1b390391bcfe9a8564c716d`.
+The [pinned scope](README.md) matches the target specification tree.
+
+WorkerActionTest and ActionRunnerTest cover process death after payment,
+duplicate delivery, stale sender fencing, timer winners, policy overflow,
+lost replies, exhausted attempts, typed HTTP failure and late receipts.
+The initial focused build failed without WorkerActions and then lacked
+TruffleObject at compile time. Added the worker implementation and compile-only
+Truffle API. Ran :relang-worker:test --tests '*WorkerActionTest'
+:relang-runner:test --tests '*ActionRunnerTest' verifyExecutionGraph.
+Review led to explicit retirement of historical outcomes, linked policy repair
+and post-I/O clock sampling. Focused and complete worker checks passed again.
+Backend fixtures used SQLite JDBC 3.54.1.0, PostgreSQL 17, PGMQ 1.8.1, Kafka 4.1.1 and RabbitMQ 4.2.3.
+
+Adapted Lemline request separation and retry scheduling independently
+under the [reuse assessment](../076-worker-boundary/reuse.md) and RFC 036.
+See [linked actions](../../../relang-docs/topics/reference-worker.md#running-linked-actions),
+[runner](../../../relang-runner/README.md) and [worker](../../../relang-worker/README.md).
+Host adapters use the existing typed guest bindings, diagnostics and Core steps.
+No guest grammar, lowering, editor support or Core snapshot changes.
+
+Ran `./gradlew --no-daemon --continue :relang-worker:test verifyExecutionGraph`
+and `./gradlew --no-daemon --continue verifyFast` on macOS arm64 with the Java 21
+toolchain, Node 24 and Python 3.13. Aggregate checks used an isolated copy
+of indexed inputs excluding unrelated untracked delivery examples.
+143 worker tests, 929 runner tests and 278 JVM conformance cases passed.
+All five independent review perspectives cleared. Skill, roadmap,
+automation and specification checks passed. Claude review and full
+verification pending.
+
+## Native qualification
+
+085 UNVERIFIED through 088. Run verifyNative on the combined reviewed
+candidate to compare Core interpreter and compiled step recovery,
+the managed runner, shared library and Python hosts. The worker module
+targets the JVM.
