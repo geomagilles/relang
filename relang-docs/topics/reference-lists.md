@@ -115,6 +115,59 @@ the bounds, before using `?[`.
 
 <code-block lang="text" src="../examples/lists/saved-selector.re"/>
 
+## Mapping each item
+
+Use `map` to produce one result for each position. The following example
+doubles three prices and turns the results into labels. Both occurrences
+of 3 produce the same label, so the second label is also `Cost 6`.
+
+<code-block lang="text" src="../examples/lists/map.re"/>
+
+The signature is `[T].map { T -> U } -> [U]`. Write the body after the
+method name, outside parentheses. In nested calls, `it` refers to the
+innermost item. Name the outer item to keep it visible. An annotation
+such as `price: Int ->` can supply the element type for an empty list.
+
+For a list of `T`, the body receives one `T` as `it` or as a name before
+`->`. The last expression supplies the result. A body that produces a
+`String` gives you a list of type `[String]`. An empty input produces an
+empty list without running the body. An absent optional list skips the
+body and yields `none` with `?.map`.
+
+### What survives a wait?
+
+The receiver is evaluated once. Items run in order, and each gets fresh
+local bindings. An outer `var` keeps its updated value between items
+and after the call. Here the host delivers a timer event for each price.
+
+<code-block lang="text" src="../examples/lists/map-total.re"/>
+
+At the second wait, the first sum is already 3. Restarting from that
+checkpoint restores the partial list, the running total and the current
+amount. The second addition runs once, producing 6.
+
+If the body creates a request and waits for it, the next request starts
+only after the current item finishes. Warning `RL2031` points to `map`
+even when a helper performs the wait. Here the example worker replies
+to each `echo` with its argument. It receives 3 first and 5 only after
+the first reply. A failed reply would exit through `catch return`.
+
+<code-block lang="text" src="../examples/lists/map-requests.re"/>
+
+For independent operations, you
+can map the inputs to handles first and then [await the list](reference-list-await.md).
+This starts work for every item, including items a failure might otherwise skip.
+
+### Leaving a traversal
+
+Use the final expression to supply each value. An explicit `return`,
+including `catch return`, exits the enclosing function and skips the
+rest of every nested map in that function. A return inside a named helper
+exits only the helper. To skip individual items with `continue` or stop
+with `break`, use a [loop](reference-loops.md). Neither jump can cross
+the body boundary. Pass the body directly to `map`. You cannot store it
+in a variable or pass it to an ordinary function.
+
 ## Searching a list
 
 Lists support `find`, `any` and `all` with a predicate. Use an explicit item name

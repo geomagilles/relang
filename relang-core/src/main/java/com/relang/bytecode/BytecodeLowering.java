@@ -579,6 +579,7 @@ final class BytecodeLowering {
                 body.add(end);
             }
             case ExprCoalesceContext c -> optional(c.left, c.right, result, value -> body.add(new Copy(result, value)));
+            case ExprMapContext m -> navigate(m.op.getText(), m.receiver, result, value -> map(m, value, result));
             case ExprTraversalContext t -> navigate(t.op.getText(), t.receiver, result, value -> traverse(t, value, result));
             case ExprReceiveContext ignored -> {
                 var payload = (ReLangType.UserType) ((ReLangType.AwaitableType) type).inner();
@@ -803,6 +804,30 @@ final class BytecodeLowering {
         }
         operands.removeLast();
         body.add(new Binary(result, new BinaryOperator(kind, operatorLocation(access.op)), input, selector));
+    }
+
+    private void map(ExprMapContext map, Slot receiver, Slot result) {
+        var lambda = map.trailingLambda();
+        if (!checked.types().containsKey(lambda)) return; // The receiver never completes.
+        // The prefix shares the result slot. While suspended in the body it must be
+        // present, even for safe navigation. iterateList saves input, cursor and size
+        // immediately after this marker for BytecodeProgram.validateMapProgress.
+        var prefix = new Slot(result.index(), BytecodePlan.MAP_PREFIX + result.index(), result.type().unwrapOptional());
+        operands.add(prefix);
+        body.add(new Construct(prefix, new RecordShape("<list>", List.of()), List.of()));
+        iterateList(map, map.receiver, receiver, null, (item, labels) -> {
+            if (lambda.lambdaParameter().isEmpty()) {
+                body.add(new Copy(declare(map.method, "it", item.type()), item));
+            } else {
+                var parameter = lambda.lambdaParameter(0);
+                var binding = declare(parameter.ID().getSymbol(), checked.typeOf(parameter));
+                storeBinding(binding, item, parameter);
+            }
+            var mapped = temporary(checked.typeOf(lambda));
+            statements(lambda.statement(), mapped);
+            body.add(new Binary(prefix, new BinaryOperator(BinaryKind.APPEND, operatorLocation(map.method)), prefix, mapped));
+        });
+        operands.removeLast();
     }
 
     private void traverse(ExprTraversalContext traversal, Slot receiver, Slot result) {

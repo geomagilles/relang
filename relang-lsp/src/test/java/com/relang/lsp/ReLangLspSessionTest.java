@@ -314,6 +314,7 @@ class ReLangLspSessionTest {
             checkJoin();
             checkRace();
             checkListAwait();
+            checkImmediateMap();
             send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", URI)));
             assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
             assertTrue(actions(current).isEmpty());
@@ -323,6 +324,30 @@ class ReLangLspSessionTest {
             send("exit", null, Map.of());
             server.get(5, TimeUnit.SECONDS);
         }
+    }
+
+    private void checkImmediateMap() throws IOException {
+        var source = Files.readString(Path.of("../relang-textmate/test/immediate-map.re")).strip();
+        change(144, source.substring(0, source.length() - 1));
+        assertTrue(diagnostics(144).getFirst().get("code").getAsString().startsWith("RL1"));
+        change(145, "[1, 2].map { missing }");
+        assertError(145, "RL2002", 13, 7);
+        change(146, source);
+        var issues = diagnostics(146);
+        assertEquals(1, issues.size(), issues.toString());
+        var warning = issues.getFirst();
+        assertEquals("RL2031", warning.get("code").getAsString());
+        assertEquals(2, warning.get("severity").getAsInt());
+        assertEquals(range(1, 7, 3), warning.get("range"));
+        assertTrue(actions(warning).isEmpty());
+        assertTrue(effectHover(URI, 1, 13, 5).contains("may suspend"));
+        change(147, "[1, 2].map { request(\"echo\", it, 1, 10s) }.map { await it }");
+        assertTrue(diagnostics(147).isEmpty());
+        var corrected = "let smile = \"😀\"; let copies = [1, 2].map { it + 1 }";
+        change(148, corrected);
+        assertTrue(diagnostics(148).isEmpty());
+        assertEquals("let copies: [Int]", hover(corrected.indexOf("copies")).getAsJsonObject()
+                .getAsJsonObject("contents").get("value").getAsString());
     }
 
     private void checkListAwait() throws Exception {

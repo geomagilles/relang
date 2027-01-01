@@ -139,6 +139,10 @@ Connecting an external LSP client there requires separate setup.
   a versioned edit that replaces the declaration keyword with `var` if
   the corrected document passes analysis. Parameters and loop variables
   stay immutable. Several writes to the same binding need just one edit.
+- The [sequential map example](../relang-textmate/test/immediate-map.re)
+  reports warning `RL2031` on `map`. Its helper creates and awaits a new
+  request on every iteration. Awaiting handles from an earlier traversal
+  clears the warning. The server offers no automatic change to request order.
 - A [compound assignment](../relang-textmate/test/compound-assignment.re)
   such as `total += 2` counts as a write. For an immutable target the
   diagnostic selects `total`. For `var total = 10; total += 0.5` the mixed

@@ -18,6 +18,8 @@ Ship a repeatable deployment and recovery suite for the four supported database 
 
 Run a parent that spawns a child, waits for approval and issues a timed action. Interrupt each commit and publication boundary, restart and compare terminal results, command identities, receipts and surviving work.
 
+Repeat the [045](../045-immediate-map/README.md) fourth-item crash and reply redelivery on each transport. Require the saved result prefix and exactly one update to the shared total.
+
 ## Lemline reuse
 
 Reuse Lemline integration fixtures, broker startup tests and shutdown scenarios. Publish one backend matrix with exact versions and reproducible commands.

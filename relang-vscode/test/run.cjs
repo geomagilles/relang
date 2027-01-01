@@ -146,8 +146,7 @@ exports.run = async () => {
     function syntaxFixture(name) {
         return fs.readFileSync(path.join(__dirname, '../../relang-textmate/test', name), 'utf8').trim();
     }
-    async function checkScopes(name, expected) {
-        const source = syntaxFixture(name);
+    async function checkScopes(name, expected, source = syntaxFixture(name)) {
         await replace(source);
         await expectDiagnostics(null);
         assert.ok(await inHostStep(`saving ${name}`, () => doc.save()));
@@ -593,6 +592,20 @@ exports.run = async () => {
         const text = await executionHover(lists.indexOf(name));
         assert.ok(text.some(value => value.includes('let ' + name + ': ' + type)), JSON.stringify(text));
     }
+    const traversal = syntaxFixture('immediate-map.re');
+    await replace(traversal.slice(0, -1));
+    await expectDiagnostics(/^RL1/);
+    await replace('[1, 2].map { missing }');
+    await expectDiagnostics(/^RL2002$/, new vscode.Range(0, 13, 0, 20));
+    await replace(traversal);
+    const sequential = await expectDiagnostics(/^RL2031$/, new vscode.Range(1, 7, 1, 10));
+    assert.equal(sequential.severity, vscode.DiagnosticSeverity.Warning);
+    assert.ok(!(await actionsAt(sequential)).some(action => action.edit || action.isPreferred));
+    const fetchHover = await executionHover(traversal.lastIndexOf('fetch'));
+    assert.ok(fetchHover.some(value => value.includes('may suspend')), JSON.stringify(fetchHover));
+    await checkScopes('immediate-map.re', {
+        'meta.function.call.relang entity.name.function.call': ['map', 'request', 'map'],
+    }, '[1, 2].map { request("echo", it, 1, 10s) }.map { await it }');
     const updates = syntaxFixture('compound-assignment.re');
     await replace(prefix + 'var total = 10; total +=');
     await expectDiagnostics(/^RL1/);

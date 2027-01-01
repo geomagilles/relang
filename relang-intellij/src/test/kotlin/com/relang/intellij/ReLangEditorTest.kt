@@ -70,6 +70,17 @@ class ReLangEditorTest : BasePlatformTestCase() {
         assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
     }
 
+    fun testImmediateMapScopesAndIncompleteBody() {
+        val source = Path.of(System.getProperty("relang.grammar"), "test/immediate-map.re").readText().trim()
+        myFixture.configureByText("immediate-map.re", source.dropLast(1) + "<caret>")
+        assertScope(source.indexOf("map"), "map", "entity.name.function.call")
+        assertScope(source.lastIndexOf("fetch"), "fetch", "entity.name.function.call")
+        assertScope(source.indexOf("it)"), "it", "variable.other")
+        assertEquals("Missing closing delimiter '}'", myFixture.doHighlighting(HighlightSeverity.ERROR).single().description)
+        myFixture.type("}")
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+    }
+
     fun testRandomCallScopesAndIncompleteArgumentList() {
         val source = Path.of(System.getProperty("relang.grammar"), "test/random.re").readText().trim()
             .replace("😀", "ok")
