@@ -121,15 +121,39 @@ profile in `spawn_profile`.
    cannot resolve a spawn.
 
 Each response lists only new commands. After every commit and on restart,
-scan `StepState.operations` for spawn entries with an empty `reply_digest`.
-If `cancellation_requested` is set, prevent creation. For a live child,
-deliver `Cancel(true)` to its checkpoint and persist the outcome. The
-request alone leaves the parent handle pending until `ChildReported`.
+scan all spawn entries in `StepState.operations`. An empty `reply_digest`
+identifies an unresolved operation. Check `cancellation_requested` even
+on resolved entries. If set, prevent creation. For a live child, deliver
+`Cancel(true)` to its checkpoint and persist the outcome. A cancellation
+request alone leaves the handle pending.
 
 The embedding host owns the locks and durable records. Serialize
 cancellation with creation. Report cancellation without a child only
 after proving absence and durably preventing every later start.
 If creation won, recover the original child and use its actual outcome.
+
+### Delivering a child deadline
+
+On each request that can create a child, supply one `ChildTimeout`
+per configured target in `StepRequest.child_timeouts`. Set `function`
+and a positive `timeout_millis`. A provider with the same name keeps
+its own policy. If the policy is invalid, keep the previous state and
+retry the same input and event time after correcting the setting.
+
+Persist `Dispatch.timeout_millis` and `deadline_millis` with the intent.
+The latter is the creation time plus the timeout. A new setting leaves
+this sum unchanged. Deliver a `Tick` with the observed `fired_at` and a
+separate delivery clock in `now_millis`. The tick settles all eligible due operations in creation order. Use `excluded_operation_ids` to skip selected operations.
+Supply unique operation IDs from this execution in ascending UTF-16
+code unit order. An invalid exclusion list rejects the whole tick.
+After the owner fails, panics or is canceled, child deadlines become
+inactive. An explicit cancellation request on a live owner's child
+can still lose to a deadline.
+
+If [the deadline wins](reference-spawn.md#when-a-child-has-a-deadline)
+before `ChildReported`, commit the resolution and cancellation flag together.
+Keep the child's terminal evidence separately. A report committed first
+wins even at the deadline. Deliver language timers with `TimerFired`.
 
 ## HTTP commands
 

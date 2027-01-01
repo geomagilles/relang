@@ -136,8 +136,16 @@ public final class ExecutionProtocol {
             requireNonNull(policy);
         }
     }
-    public record Spawn(String operationId, String function, LocalValue argument, IntegerProfile profile) implements Command {
+    public record Spawn(String operationId, String function, LocalValue argument, IntegerProfile profile,
+                        Long timeoutMillis, Long deadlineMillis) implements Command {
+        public Spawn(String operationId, String function, LocalValue argument, IntegerProfile profile) {
+            this(operationId, function, argument, profile, null, null);
+        }
+
         public Spawn {
+            if ((timeoutMillis == null) != (deadlineMillis == null) || timeoutMillis != null && timeoutMillis <= 0) {
+                throw new IllegalArgumentException("Invalid child deadline");
+            }
             if (operationId.isBlank() || function.isBlank() || !argument.hasListValue()) {
                 throw new IllegalArgumentException("Invalid child intent");
             }

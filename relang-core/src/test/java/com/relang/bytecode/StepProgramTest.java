@@ -635,8 +635,8 @@ class StepProgramTest {
     void checksCompilerIdentityBeforeLoadingInstructions() throws IOException {
         var bytes = StepProgram.compile("42");
         try (var header = new java.io.DataInputStream(new java.io.ByteArrayInputStream(bytes))) {
-            assertEquals("ReLang-step/17/truffle-25.6.5.1", header.readUTF());
-            for (var tag : List.of("ReLang-step/16", "ReLang-step/18")) {
+            assertEquals("ReLang-step/18/truffle-25.6.5.1", header.readUTF());
+            for (var tag : List.of("ReLang-step/17", "ReLang-step/19")) {
                 var altered = bytes.clone();
                 var version = tag.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
                 System.arraycopy(version, 0, altered, Short.BYTES, version.length);

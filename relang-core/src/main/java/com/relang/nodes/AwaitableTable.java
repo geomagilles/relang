@@ -152,16 +152,27 @@ public class AwaitableTable implements Serializable {
     }
 
     public AwaitableHandle spawn(String function, ReLangList args) {
+        return spawn(function, args, null);
+    }
+
+    public AwaitableHandle spawn(String function, ReLangList args, Long timeoutMillis) {
         if (function.isBlank() || args == null) {
             throw new IllegalArgumentException("Invalid spawn arguments");
         }
-        var operation = new Operation(SPAWN, function, args, 0, 0, List.of());
+        var createdAt = now();
+        if (timeoutMillis != null && (timeoutMillis <= 0 || createdAt > Long.MAX_VALUE - timeoutMillis)) {
+            throw new PaymentBinding.InvalidPolicy("spawn:" + function);
+        }
+        var deadline = timeoutMillis == null ? 0 : createdAt + timeoutMillis;
+        var operation = new Operation(SPAWN, function, args, deadline, 0, List.of());
+        operation.timeoutMillis(timeoutMillis);
         operation.spawnProfile(IntegerLimits.current());
         var encoded = StateValueCodec.toProto(args);
         IntegerLimits.checkValue(encoded, operation.spawnProfile(), "spawn", "suspend");
         // A child has no access to the parent handle table, even inside a nested value.
         ManagedTransition.decode(encoded);
-        return nextOperation < 0 ? create(operation, now(), stepOperationId(executionId(), sequence)) : create(operation);
+        return nextOperation < 0 ? create(operation, createdAt, stepOperationId(executionId(), sequence))
+                : create(operation, createdAt);
     }
 
     public AwaitableHandle pending() { return create(Operation.local()); }
@@ -249,6 +260,10 @@ public class AwaitableTable implements Serializable {
             clock = () -> time;
             if (op.kind() == TIMER) {
                 handle.resolve(new ReLangTimestamp(time));
+            } else if (op.kind() == SPAWN && op.timeoutMillis() != null) {
+                handle.requestCancellation("requested");
+                handle.fail(SpawnSupport.timeoutFailure(executionId(), parentId, handle.getId(), op.name(),
+                        time, op.timeoutMillis()));
             } else if (op.kind() == REQUEST && op.timeoutMillis() != null) {
                 handle.fail(ReLangFailure.create("ActionTimedOut", executionId(), parentId, handle.getId(), time, Map.of(
                         "actionType", ActionBinding.family(op.name(), nextOperation < 0 ? "host" : "dispatch"), "actionName", op.name(),

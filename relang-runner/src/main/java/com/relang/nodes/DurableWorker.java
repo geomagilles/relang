@@ -486,7 +486,8 @@ public final class DurableWorker {
         ManagedTransition.Decision decision;
         try {
             if (event instanceof Confirmed receipt && (loaded == null || !loaded.state().closed())) IntegerLimits.checkValue(receipt.value(), store.profile(), "reply", "retain");
-            if (event instanceof ChildReported child && child.value() != null && !loaded.state().closed()) {
+            if (event instanceof ChildReported child && child.value() != null && !loaded.state().closed()
+                    && loaded.state().getAwaitableTable().get(child.operationId()).isPending()) {
                 IntegerLimits.checkValue(child.value(), store.profile(), "child", "retain");
             }
             if (event instanceof Completion reply) IntegerLimits.checkValue(reply.value(), store.profile(), "reply", "retain");
@@ -644,7 +645,8 @@ public final class DurableWorker {
 
     private static boolean scheduled(ResumableState state, AwaitableHandle h) {
         var op = h.operation();
-        return (op.kind() == Operation.Kind.TIMER || op.kind() == Operation.Kind.REQUEST) && h.isPending()
+        return (op.kind() == Operation.Kind.TIMER || op.kind() == Operation.Kind.REQUEST
+                || op.kind() == Operation.Kind.SPAWN && op.timeoutMillis() != null) && h.isPending()
                 && !op.uncertain() && ManagedTransition.eligible(state, h);
     }
 
@@ -666,7 +668,7 @@ public final class DurableWorker {
         return null;
     }
 
-    /** Deliver the next due timer or request deadline in registration order. */
+    /** Deliver the next due timer, request or child deadline in registration order. */
     public Loaded fireTimers() throws IOException {
         return fireTimers(load());
     }
@@ -718,6 +720,8 @@ public final class DurableWorker {
         var pending = view.pending();
         if (pending != null && pending.input().event() instanceof TimerFired timer
                 && (operationId == null || operationId.equals(timer.operationId()))) return replay(loaded, pending, contextBuilder());
+        if (pending != null && pending.input().event() instanceof ChildReported report
+                && (operationId == null || operationId.equals(report.operationId()))) return loaded;
         return null;
     }
 
@@ -823,6 +827,8 @@ public final class DurableWorker {
         var pending = store.pending(parent.revision(), build(source, bindings));
         if (pending != null && pending.input().event() instanceof ChildReported prior
                 && prior.operationId().equals(operationId)) return submit(parent, prior);
+        if (pending != null && pending.input().event() instanceof TimerFired tick
+                && tick.operationId().equals(operationId)) return parent;
         var time = clock.getAsLong();
         return submit(parent, envelope(parent, childOutcome(parent, operationId, time), time), contextBuilder());
     }

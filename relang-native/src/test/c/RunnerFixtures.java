@@ -52,6 +52,11 @@ public final class RunnerFixtures {
                 fn child(caller: String = self.id): String? { await timer(1ms); self.parentId }
                 await spawn child()
                 """));
+        Files.write(out.resolve("spawn-external.rbc"), StepProgram.compile("""
+                fn send(): Int { dispatch("echo", 1); 1 }
+                fn child(): Int = send()
+                await spawn child()
+                """));
         var panic = StepProgram.compile("let n = 0; 1 / n;");
         Files.write(out.resolve("panic.rbc"), panic);
         Files.write(out.resolve("record-cast.rbc"), StepProgram.compile(

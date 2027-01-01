@@ -86,6 +86,9 @@ record ExecutionTrace(Consumer<String> sink) {
                 item.addProperty("operationId", issued.command().operationId());
                 if (issued.command() instanceof RegisterTimer timer) {
                     item.addProperty("deadline", timer.deadline());
+                } else if (issued.command() instanceof Spawn spawn && spawn.deadlineMillis() != null) {
+                    item.addProperty("deadline", spawn.deadlineMillis());
+                    item.addProperty("timeoutMillis", spawn.timeoutMillis());
                 } else if (issued.command() instanceof Dispatch dispatch && dispatch.policy() instanceof Managed policy) {
                     item.addProperty("deadline", policy.deadline());
                     actionPolicy(item, dispatch.action(), policy.maxAttempts());

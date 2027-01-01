@@ -72,7 +72,7 @@ the parent receives `FunctionCanceled` with `canceledAt`. A child panic
 produces `FunctionPanicked` with `panicId`.
 
 Calling `cancel()` on the child handle requests cancellation. The handle
-stays pending until the host reports an outcome. Losing a race or finishing
+stays pending until a report or deadline resolves it. Losing a race or finishing
 the parent successfully leaves the child running. A parent that fails,
 panics or is canceled requests cancellation of its outstanding children.
 
@@ -80,3 +80,43 @@ See how the [JVM worker](reference-recovery.md#managing-a-child),
 [step host](reference-step.md#starting-a-child) or
 [Python host](reference-python.md#running-a-compiled-child) starts a child
 and reports its outcome after a restart.
+
+## When a child has a deadline
+
+The host can set a timeout for a named function. Use the same `spawn`
+expression either way. Here the host allows 10 milliseconds for
+`double`. The parent commits the call at time 100, so the deadline
+is 110. A scheduler event at 109 leaves the parent waiting.
+
+<code-block lang="text" src="../examples/spawn/deadline.re"/>
+
+At 110 the host delivers the deadline event first. The parent records
+`FunctionTimedOut` and requests cancellation in the same transition.
+The failure carries `functionName` and the configured `timeout` as a
+`Duration`. The example returns `true`. A child already running can
+still finish. Its outcome stays available separately, even if the
+parent restarts.
+
+What if the host reports the child's result first at the same instant?
+
+<code-block lang="text" src="../examples/spawn/report.re"/>
+
+The parent gets 42. The first committed resolution wins. An effective
+cancellation reported first yields `FunctionCanceled`. A request alone
+can still lose to a deadline. A delayed or
+duplicate event cannot change it. Reading the checkpoint alone never
+fires a deadline.
+
+A timer race lets the caller stop waiting while keeping the child
+available. Here the host sets no child timeout.
+
+<code-block lang="text" src="../examples/spawn/timer-race.re"/>
+
+The timer wins at 110. The second `await` still receives 42 at 111.
+
+The compiler must be able to rule out external effects for the timed
+function, including calls through helpers, parameter defaults and
+nested spawns. A provider call or another spawn disqualifies the target.
+An invalid policy blocks the parent before it creates the child handle.
+The host can [repair the policy](reference-recovery.md#scheduling-a-child-deadline)
+or remove the timeout to run an ordinary spawn.

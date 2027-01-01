@@ -11,6 +11,30 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 class FunctionEffectsTest {
+    @Test
+    void childDeadlinesRequireProvenLocalWorkAcrossHelpersDefaultsAndRecursion() {
+        var source = check("""
+                signal Ready { n: Int }
+                fn local(): Int { await timer(1ms); await receive<Ready>(); 1 }
+                fn requestData(): Int { request("echo", 1, 1, 1ms); 1 }
+                fn unsafeDefault(n: Int = requestData()) = n
+                fn omitted() = unsafeDefault()
+                fn supplied() = unsafeDefault(1)
+                fn nested(): Int { spawn local(); 1 }
+                fn indirect() = nested()
+                fn first(): Int = second()
+                fn second(): Int = if true { first() } else { requestData() }
+                fn formatted() = "${requestData()}"
+                """);
+        var effects = FunctionEffects.analyze(source);
+        assertTrue(effects.deadlineSafe("local"));
+        assertTrue(effects.deadlineSafe("supplied"));
+        for (var name : List.of("requestData", "unsafeDefault", "omitted", "nested", "indirect",
+                "first", "second", "formatted", "missing", "Ready")) {
+            assertFalse(effects.deadlineSafe(name), name);
+        }
+    }
+
     private static CheckedSource check(String text, FunctionSignature... builtins) {
         return ReLangTypeChecker.parseAndCheck(Source.newBuilder("relang", text, "effects.re").build(), List.of(builtins));
     }
@@ -107,6 +131,7 @@ class FunctionEffectsTest {
         var source = check("fn helper() = custom(); helper()", unknown);
         var effects = FunctionEffects.analyze(source);
         var summary = effects.function("helper");
+        assertFalse(effects.deadlineSafe("helper"));
         assertFalse(summary.proven());
         assertFalse(summary.pure());
         var error = assertThrows(ReLangTypeCheckException.class, () -> effects.requirePure(call(source, "helper()")));

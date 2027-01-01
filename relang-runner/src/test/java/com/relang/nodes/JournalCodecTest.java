@@ -46,6 +46,7 @@ class JournalCodecTest {
         for (var command : List.<Command>of(
                 new Dispatch("op", "send", VALUE, new External()),
                 new Spawn("op", "child", VALUE, IntegerLimits.defaults()),
+                new Spawn("op", "child", VALUE, IntegerLimits.defaults(), 10L, Long.MAX_VALUE),
                 new Dispatch("op", "send", VALUE, new Managed("provider", 7, Long.MAX_VALUE)),
                 new RegisterTimer("op", -1), new RegisterReceive("op", "type"),
                 new Release("op"), new RequestCancellation("op"))) {

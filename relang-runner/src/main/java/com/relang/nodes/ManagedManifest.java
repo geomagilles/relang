@@ -224,7 +224,7 @@ final class ManagedManifest {
         var dispatch = com.relang.proto.StepProtos.Dispatch.newBuilder().setOperationId(handle.getId())
                 .setAction(op.name()).setArgument(StateValueCodec.toProto(op.argument()));
         if (spawn) dispatch.setIsSpawn(true).setSpawnProfile(op.spawnProfile());
-        else dispatch.setDeadlineMillis(op.deadline()).setTimeoutMillis(op.timeoutMillis());
+        if (op.timeoutMillis() != null) dispatch.setDeadlineMillis(op.deadline()).setTimeoutMillis(op.timeoutMillis());
         var policy = new JsonObject();
         policy.addProperty("attemptLimit", spawn ? "1" : Integer.toString(op.maxAttempts()));
         policy.add("delays", new JsonArray());
@@ -236,9 +236,9 @@ final class ManagedManifest {
         var binding = spawn ? "spawn" : linked ? ActionBinding.version(op.name()) : "host";
         action.addProperty("actionType", spawn ? "spawn" : ActionBinding.family(op.name(), "host"));
         action.addProperty("actionName", op.name());
-        action.addProperty("timeout", spawn ? null : Long.toString(op.timeoutMillis()));
+        action.addProperty("timeout", op.timeoutMillis() == null ? null : Long.toString(op.timeoutMillis()));
         action.addProperty("createdAt", Long.toString(handle.getCreatedAt()));
-        action.addProperty("deadline", spawn ? null : Long.toString(op.deadline()));
+        action.addProperty("deadline", op.timeoutMillis() == null ? null : Long.toString(op.deadline()));
         action.add("policy", policy);
         action.add("intent", ref(SnapshotCodec.canonical(dispatch.build())));
         var result = spawn ? "ReLang-child-result/1"
@@ -350,8 +350,10 @@ final class ManagedManifest {
             var block = blocker("InvalidPolicy", target(input.event()),
                     input.event() instanceof Start ? "start" : pending.getSourceId(), null);
             var policy = block.getAsJsonObject("policy");
-            policy.addProperty("family", ActionBinding.family(previous.getInvalidPolicyAction(), "host"));
-            policy.addProperty("operation", previous.getInvalidPolicyAction());
+            var action = previous.getInvalidPolicyAction();
+            var spawn = action.startsWith("spawn:");
+            policy.addProperty("family", spawn ? "spawn" : ActionBinding.family(action, "host"));
+            policy.addProperty("operation", spawn ? action.substring("spawn:".length()) : action);
             blockers.add(block);
         }
         var retained = ManagedInbox.receipts(previous);

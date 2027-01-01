@@ -25,7 +25,7 @@ public final class FunctionEffects {
     public record Summary(boolean maySuspend, boolean pure, boolean readsSnapshot,
                           boolean conditionalSnapshotRead, boolean proven) {}
 
-    private enum Effect { SUSPEND, WORK, CANCEL, CLOCK, UNKNOWN, DYNAMIC_LOGICAL, READ, CONDITIONAL_READ }
+    private enum Effect { SUSPEND, WORK, EXTERNAL, CANCEL, CLOCK, UNKNOWN, DYNAMIC_LOGICAL, READ, CONDITIONAL_READ }
 
     // Keep one finite witness per fact. Prepending a call shares the rest of the path.
     private record Path(Token site, Path next) {}
@@ -133,8 +133,10 @@ public final class FunctionEffects {
             }
             // Only the argument binder runs in the parent. The child's own waits,
             // reads and calls have no effect on the parent's continuation.
-            if (call.SPAWN() != null) target.add(Effect.WORK, call.SPAWN().getSymbol());
-            else declaration.body().uses.add(new Use(target, null, guarded));
+            if (call.SPAWN() != null) {
+                target.add(Effect.WORK, call.SPAWN().getSymbol());
+                target.add(Effect.EXTERNAL, call.SPAWN().getSymbol());
+            } else declaration.body().uses.add(new Use(target, null, guarded));
         }
 
         // Each node only gains facts. Even recursive edges can enqueue a caller
@@ -155,6 +157,18 @@ public final class FunctionEffects {
         var node = new Node();
         roots.put(expression, node);
         declaration.defaults().put(index, node);
+    }
+
+    /** Until late child effects are supported, even a nested spawn is ineligible.
+     * The deployment policy covers every call, including omitted parameter defaults. */
+    public boolean deadlineSafe(String function) {
+        var target = declarations.get(function);
+        return target != null && checked.functions().containsKey(function) && localOnly(target.body())
+                && target.defaults().values().stream().allMatch(FunctionEffects::localOnly);
+    }
+
+    private static boolean localOnly(Node node) {
+        return node.summary().proven() && !node.facts.containsKey(Effect.EXTERNAL);
     }
 
     /** Declaration summary over all legal ways of supplying arguments. */
@@ -212,7 +226,11 @@ public final class FunctionEffects {
 
     private static void runtime(Node node, Token token, String name) {
         switch (name) {
-            case "timer", "request", "boundAction" -> node.add(Effect.WORK, token);
+            case "timer" -> node.add(Effect.WORK, token);
+            case "request", "boundAction" -> {
+                node.add(Effect.WORK, token);
+                node.add(Effect.EXTERNAL, token);
+            }
             case "now" -> node.add(Effect.CLOCK, token);
             case "json" -> { }
             default -> node.add(Effect.UNKNOWN, token);

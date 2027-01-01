@@ -242,7 +242,9 @@ and `actionName` is `"http.get"`. The error determines which fields exist.
 See [failed groups](reference-coordination.md#inspecting-a-failed-group)
 for cause order. A [child execution](reference-spawn.md#reading-failures-and-canceling-work)
 can produce `FunctionFailed`, `FunctionPanicked` or `FunctionCanceled`.
-The language has no operation to register a correction or set a child timeout.
+A [host deadline](reference-spawn.md#when-a-child-has-a-deadline)
+can also produce `FunctionTimedOut`. The language has no operation to
+register a correction.
 Returning a failure through a normal function preserves the original variant.
 
 An [explicit cancellation](reference-cancellation.md) of an action that takes effect

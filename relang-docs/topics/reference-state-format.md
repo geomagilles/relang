@@ -93,7 +93,8 @@ and outcomes. Use the store API for updates. See [reopening a JVM worker](refere
 
 ### Child records
 
-The managed journal stores `Spawn` as command 6 in RLC1 and
+The managed journal stores an ordinary `Spawn` as command 6 in RLC1
+and a timed spawn as command 7. It records
 `ChildReported` and cancellation by the parent as events 12 and 13
 in RLE1. The manifest identifies child results as `ReLang-child-result/1`.
 Keep the command's argument list, ordinal and integer profile with the
@@ -175,9 +176,14 @@ The compiled slot descriptor `SuccessfulUnknown` preserves this check.
 A [child start](reference-step.md#starting-a-child) supplies `ChildOrigin`
 in `StepRequest.child` (20). The child retains its parent ID, ordinal and
 function in `StepState.child` (19). The reporting event uses
-`StepRequest.child_reported` (21).
+`StepRequest.child_reported` (21). New child policies arrive in
+`StepRequest.child_timeouts` (23). The compiled module records whether
+each target is eligible. Keep both deadline fields on a timed dispatch.
+A winning tick records the observed firing time in the optional
+`StepOperation.child_timeout_at` (10). Preserve `cancellation_requested`
+after the parent handle resolves.
 
-The compiled module tag is `ReLang-step/17`. The compiled module carries
+The compiled module tag is `ReLang-step/18`. The compiled module carries
 the result type and linked declarations for checking data after restart.
 The reference runner uses
 `ReLang-runner/7` and `snapshotFormat` 6. Each product in a step value

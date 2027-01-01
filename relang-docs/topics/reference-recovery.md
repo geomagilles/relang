@@ -128,6 +128,38 @@ large for an open parent, the worker blocks the parent and retains
 the report. Increase the parent's profile and retry the pending
 report. A late outcome cannot reopen a closed parent.
 
+### Scheduling a child deadline
+
+Wrap each JVM transition that can create a timed child in
+`SpawnSupport.withDeadlines(Map.of("double", 10L), work)`. The setting
+applies while `work` runs. The committed `Spawn` keeps the duration and
+absolute deadline even if later settings change. Back up the deployment
+settings with the store.
+
+Use positive milliseconds. The creation time plus the duration must
+fit in a signed 64-bit timestamp. At `Long.MAX_VALUE - 10`, a duration
+of 10 succeeds and 11 overflows. The compiler must also prove the
+[child path is eligible](reference-spawn.md#when-a-child-has-a-deadline).
+
+If the worker raises `PaymentBinding.InvalidPolicy`, keep the journal.
+Inspection identifies the `spawn` family and target in `policyError`.
+No handle or command for the rejected call has committed. Repair or
+remove the setting and call `parent.resume(parentId)` under the updated
+policy. The worker rechecks the pending event with its original time.
+For a manually installed policy blocker, call `revalidatePolicy(parentId)`
+before the separate resume.
+
+Schedule the firing from `Spawn.deadlineMillis()`. Keep tracking timed
+spawns after a successful parent closes. A later timeout can resolve
+a pending handle without changing that parent's final value. Deliver a
+`TimerFired` for the spawn operation with `parent.fireTimer(id)`.
+If the deadline wins, the worker commits the timeout and
+`RequestCancellation(id)` together. After a crash, recover this
+command even when the parent has finished. Prevent stale creation.
+For an admitted child, call `parent.cancelChild(id)`. Inspect
+`parent.child(id).describe(id)` for a late success or panic.
+Neither a duplicate firing nor a late report replaces the timeout.
+
 ## Recovering a payment
 
 A JVM worker can set the policy for a [typed payment action](reference-operations.md#typed-payment-actions)

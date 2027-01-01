@@ -1126,6 +1126,11 @@ final class BytecodeLowering {
 
     private void invoke(ExprCallContext call, Slot result) {
         var function = checked.callSignatures().get(call);
+        if (call.SPAWN() != null) {
+            // Reject unsafe deployment policy before an argument or default can publish work.
+            var guard = new FunctionSignature("$checkSpawn:" + function.name(), List.of(), 0, BoolType.INSTANCE, null);
+            body.add(new Invoke(temporary(BoolType.INSTANCE), guard, List.of(), site(call)));
+        }
         var bound = new Slot[function.params().size()];
         int base = operands.size();
         if (call.callArguments() != null) {

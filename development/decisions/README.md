@@ -49,6 +49,7 @@ The [RFC 013 declaration amendment](013-transfer-contract.md#declaration-metadat
 - [RFC 023 — Bind deterministic HTTP GET](023-http-get.md) (accepted for 039)
 - [RFC 024 — Durable step signals](024-signals.md) (accepted for 041)
 - [RFC 025 — Named child executions](025-spawn.md) (accepted for 042)
+- [RFC 026 — Child deadlines](026-child-deadlines.md) (accepted for 043)
 
 Draft new RFCs and proposed amendments to contracts 08 and 10 here as numbered decisions.
 Link the affected contract and revision, the implementation increment and the

@@ -2,6 +2,8 @@ package com.relang.conformance;
 
 import com.relang.bytecode.StepProtocol;
 import com.relang.proto.StepProtos.ChildReported;
+import com.relang.proto.StepProtos.ChildTimeout;
+import com.relang.proto.StepProtos.Tick;
 import com.relang.proto.StepProtos.StepRequest;
 import com.relang.proto.StepProtos.TimerFired;
 
@@ -49,5 +51,17 @@ public final class SpawnScenario {
         var duplicate = process.send(StepRequest.newBuilder().setState(result.getState()).setNowMillis(106)
                 .setChildReported(report));
         if (!duplicate.getState().equals(result.getState())) throw new AssertionError("Duplicate settlement");
+
+        // Replay the parent's first wait under a new deployment with a deadline on the next child.
+        var timed = process.send(StepRequest.newBuilder().setState(first.getState()).setNowMillis(101)
+                .setTimerFired(TimerFired.newBuilder().setOperationId(first.getTimers(0).getOperationId()).setFiredAt(101))
+                .addChildTimeouts(ChildTimeout.newBuilder().setFunction(command.getAction()).setTimeoutMillis(4)));
+        if (timed.getCommands(0).getDeadlineMillis() != 105) throw new AssertionError("Lost child deadline");
+        var timeout = process.send(StepRequest.newBuilder().setState(timed.getState()).setNowMillis(105)
+                .setTick(Tick.newBuilder().setFiredAt(105))).getState();
+        if (!timeout.getResult().getFailure().getTypeName().equals("FunctionTimedOut")
+                || !timeout.getOperations(0).getCancellationRequested()) throw new AssertionError("Missing cancellation");
+        var late = process.send(StepRequest.newBuilder().setState(timeout).setNowMillis(106).setChildReported(report));
+        if (!late.getState().equals(timeout)) throw new AssertionError("Late report changed timeout");
     }
 }

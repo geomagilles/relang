@@ -77,7 +77,8 @@ public final class StateInspection {
             item.addProperty("operationId", operation.id());
             item.addProperty("kind", operation.kind());
             item.addProperty("status", operation.outcome());
-            if (operation.kind().equals("TIMER") || operation.kind().equals("REQUEST")) {
+            if (operation.kind().equals("TIMER") || operation.kind().equals("REQUEST")
+                    || operation.kind().equals("SPAWN") && table.get(operation.id()).operation().timeoutMillis() != null) {
                 item.addProperty("deadline", operation.deadline());
             }
             if (operation.kind().equals("REQUEST")) {

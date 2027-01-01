@@ -108,7 +108,8 @@ decodes exact JSON numbers after a wait. Use the matching runtime build.
 The compiler includes private entries for [spawned functions](../relang-docs/topics/reference-spawn.md)
 in the step module. Run each child with the same artifact and the
 [profile saved in the parent command](../relang-docs/topics/reference-step.md#starting-a-child).
-The parent evaluates omitted defaults before dispatch.
+The parent evaluates omitted defaults before dispatch. The module
+records which targets qualify for [child deadlines](../relang-docs/topics/reference-spawn.md#when-a-child-has-a-deadline).
 
 ## Running Compiled Programs
 

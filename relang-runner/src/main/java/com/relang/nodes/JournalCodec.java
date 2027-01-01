@@ -169,7 +169,7 @@ final class JournalCodec {
                 case Release ignored -> out.writeByte(4);
                 case RequestCancellation ignored -> out.writeByte(5);
                 case Spawn c -> {
-                    out.writeByte(6);
+                    out.writeByte(c.timeoutMillis() == null ? 6 : 7);
                     out.text(c.function());
                     out.value(c.argument());
                     var profile = IntegerLimits.validate(c.profile());
@@ -177,6 +177,10 @@ final class JournalCodec {
                     out.writeLong(profile.getMagnitudeBits());
                     out.writeLong(profile.getNumericInputBytes());
                     out.writeLong(profile.getSnapshotBytes());
+                    if (c.timeoutMillis() != null) {
+                        out.writeLong(c.timeoutMillis());
+                        out.writeLong(c.deadlineMillis());
+                    }
                 }
             }
         });
@@ -186,7 +190,8 @@ final class JournalCodec {
         return read(bytes, COMMAND, in -> {
             var id = new CommandId(in.text(), in.text(), in.readInt());
             var operation = in.text();
-            Command command = switch (in.readUnsignedByte()) {
+            var tag = in.readUnsignedByte();
+            Command command = switch (tag) {
                 case 1 -> new Dispatch(operation, in.text(), in.value(), switch (in.readUnsignedByte()) {
                     case 1 -> new External();
                     case 2 -> new Managed(in.text(), in.readInt(), in.readLong());
@@ -196,9 +201,10 @@ final class JournalCodec {
                 case 3 -> new RegisterReceive(operation, in.text());
                 case 4 -> new Release(operation);
                 case 5 -> new RequestCancellation(operation);
-                case 6 -> new Spawn(operation, in.text(), in.value(), IntegerLimits.validate(IntegerProfile.newBuilder()
+                case 6, 7 -> new Spawn(operation, in.text(), in.value(), IntegerLimits.validate(IntegerProfile.newBuilder()
                         .setAccountingVersion(in.readInt()).setMagnitudeBits(in.readLong())
-                        .setNumericInputBytes(in.readLong()).setSnapshotBytes(in.readLong()).build()));
+                        .setNumericInputBytes(in.readLong()).setSnapshotBytes(in.readLong()).build()),
+                        tag == 7 ? in.readLong() : null, tag == 7 ? in.readLong() : null);
                 default -> throw new IllegalArgumentException("Unknown journal command");
             };
             return new Issued(id, command);

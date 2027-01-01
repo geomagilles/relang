@@ -118,6 +118,10 @@ a canceled action's failure, the handle resolves to `FunctionFailed`
 with that `ActionCanceled` as its cause. See
 [worker recovery](reference-recovery.md#managing-a-child).
 
+A [child deadline](reference-spawn.md#when-a-child-has-a-deadline)
+resolves the handle to `FunctionTimedOut` and requests cancellation
+in one transition. A timer winning a race leaves the child eligible.
+
 ## When the execution ends
 
 The execution owns its operations. Leaving a block or returning from

@@ -115,6 +115,29 @@ class StepClosedTest {
     }
 
     @Test
+    void lateChildTimeoutsRemainReloadableAtTheSnapshotCap() throws IOException {
+        var program = StepProgram.load(StepProgram.compile("fn child() = 1\n" + "spawn child(); ".repeat(12) + "await dispatch(\"page\", 0);"));
+        var first = program.step(StepRequest.newBuilder().setStart("run")
+                .addChildTimeouts(ChildTimeout.newBuilder().setFunction("child").setTimeoutMillis(2)).build());
+        var request = StepRequest.newBuilder().setState(first.getState());
+        var completion = request.getCompletionBuilder().setOperationId(first.getCommands(12).getOperationId());
+        int sample = 3 * 1024 * 1024;
+        completion.setValue(page(sample));
+        var probe = program.step(request.build()).toBuilder().clearSettledActions().build();
+        int limit = sample + StepProgram.MAX_STATE_BYTES - StepWire.frame(probe).length;
+        completion.setValue(page(limit));
+        var full = program.step(request.build()).getState();
+        assertTrue(full.hasResult());
+        program.validate(full);
+        var tick = StepRequest.newBuilder().setState(full).setNowMillis(2)
+                .setTick(Tick.newBuilder().setFiredAt(2));
+        var projected = program.settleClosed(full, program.step(tick.build()));
+        assertTrue(projected.getSerializedSize() > StepProgram.MAX_STATE_BYTES);
+        program.validate(projected.toByteArray());
+        assertEquals(projected, program.step(tick.setState(projected).build()).getState());
+    }
+
+    @Test
     void onlyClosedLedgerGrowthMayCrossTheRawSnapshotCap() throws IOException {
         var program = StepProgram.load(StepProgram.compile("dispatch(\"pay\", 1); await dispatch(\"page\", 0);"));
         var first = program.step(StepRequest.newBuilder().setStart("run").build());
