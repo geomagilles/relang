@@ -50,16 +50,16 @@ final class SequentialRequests {
                 return null;
             }
 
-            @Override public Void visitExprMap(ExprMapContext map) {
-                if (analysis.waitsForRequest(map.trailingLambda())) {
-                    var site = map.method;
+            @Override public Void visitExprTraversal(ExprTraversalContext traversal) {
+                if (analysis.waitsForRequest(traversal.trailingLambda())) {
+                    var site = traversal.method;
                     warn.accept(new ReLangDiagnostic(DiagnosticCodes.TYPE_SEQUENTIAL_REQUEST, DiagnosticSeverity.WARNING,
-                            "This map waits for a new request before starting the next item",
+                            "This " + site.getText() + " waits for a new request before starting the next item",
                             SourceRange.fromSnippet(site.getLine(), site.getCharPositionInLine(), site.getText()),
-                            List.of(), "If requests are independent, create the handles first and await them in a second map.",
+                            List.of(), "If all requests must run and are independent, create the handles first and await them in a second traversal.",
                             List.of()));
                 }
-                return visitChildren(map);
+                return visitChildren(traversal);
             }
         }.visit(tree);
     }
@@ -548,26 +548,40 @@ final class SequentialRequests {
                 }
                 case ExprTraversalContext traversal -> {
                     var input = scan(traversal.receiver);
-                    var item = input.element();
-                    scoped(() -> {
-                        declare(traversal.item == null ? "it" : traversal.item.getText(), item);
-                        return scan(traversal.predicate);
-                    });
-                    if (!traversal.method.getText().equals("find")) yield Origin.OLD;
-                    yield switch (traversal.predicate) {
-                        case ExprTrueContext ignored -> input.component(0);
-                        case ExprFalseContext ignored -> Origin.OLD;
-                        default -> item;
+                    var body = traversal.trailingLambda();
+                    var method = traversal.method.getText();
+                    var predicate = body.last instanceof StatementExprContext last ? last.expr() : null;
+                    while (predicate instanceof ExprParenContext group) predicate = group.expr();
+                    boolean firstOnly = input.length() == 1 || switch (method) {
+                        case "find", "any" -> predicate instanceof ExprTrueContext;
+                        case "all" -> predicate instanceof ExprFalseContext;
+                        default -> false;
                     };
-                }
-                case ExprMapContext map -> {
-                    var input = scan(map.receiver);
-                    yield Origin.mapped(repeat(() -> scoped(() -> {
-                        var body = map.trailingLambda();
+                    Supplier<Origin> visit = () -> scoped(() -> {
                         var params = body.lambdaParameter();
-                        declare(params.isEmpty() ? "it" : params.getFirst().ID().getText(), input.element());
+                        var item = firstOnly ? input.component(0) : input.element();
+                        declare(params.isEmpty() ? "it" : params.getFirst().ID().getText(), item);
                         return scan(body);
-                    })));
+                    });
+                    var result = input.length() == 0 ? Origin.OLD
+                            : firstOnly ? alternatives(List.of(visit), input.length() < 0, Supplier::get)
+                            : repeat(visit);
+                    // A filter keeps the original items, never the predicate result.
+                    // A literal predicate also preserves precise input positions.
+                    yield switch (method) {
+                        case "map" -> Origin.mapped(result);
+                        case "filter" -> switch (predicate) {
+                            case ExprTrueContext ignored -> input;
+                            case ExprFalseContext ignored -> Origin.list(List.of());
+                            case null, default -> Origin.mapped(input.element());
+                        };
+                        case "find" -> switch (predicate) {
+                            case ExprTrueContext ignored -> input.component(0);
+                            case ExprFalseContext ignored -> Origin.OLD;
+                            case null, default -> input.element();
+                        };
+                        default -> Origin.OLD;
+                    };
                 }
                 default -> children(node);
             };

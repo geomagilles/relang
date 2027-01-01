@@ -139,6 +139,12 @@ Connecting an external LSP client there requires separate setup.
   a versioned edit that replaces the declaration keyword with `var` if
   the corrected document passes analysis. Parameters and loop variables
   stay immutable. Several writes to the same binding need just one edit.
+- In the [predicate example](../relang-textmate/test/immediate-predicates.re),
+  hover over `kept`, `first`, `some` and `every` for `[Int]`, `Int?`, `Bool`
+  and `Bool`. A predicate must yield `Bool`. A fresh request followed by
+  a wait in the same invocation produces `RL2031` on the method name,
+  including when a helper performs the wait. Creating a request alone
+  or observing an existing handle leaves the warning clear.
 - The [sequential map example](../relang-textmate/test/immediate-map.re)
   reports warning `RL2031` on `map`. Its helper creates and awaits a new
   request on every iteration. Awaiting handles from an earlier traversal

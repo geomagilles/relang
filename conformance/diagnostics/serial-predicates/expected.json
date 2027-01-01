@@ -1,0 +1,26 @@
+{
+  "result": "42",
+  "suspensions": 0,
+  "warnings": [
+    {
+      "diagnostic": "RL2031",
+      "at": "2:26",
+      "width": 6
+    },
+    {
+      "diagnostic": "RL2031",
+      "at": "3:26",
+      "width": 4
+    },
+    {
+      "diagnostic": "RL2031",
+      "at": "4:26",
+      "width": 3
+    },
+    {
+      "diagnostic": "RL2031",
+      "at": "5:26",
+      "width": 3
+    }
+  ]
+}
