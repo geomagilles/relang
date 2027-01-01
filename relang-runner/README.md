@@ -109,6 +109,15 @@ Check [every unknown operation](../relang-docs/topics/reference-recovery.md#when
 before allowing the caller to continue. A timer winner or successful reply
 can be recorded while the remaining operations keep guest code suspended.
 
+## Managing children
+
+Use [DurableWorker](../relang-docs/topics/reference-recovery.md#managing-a-child)
+to drive each committed spawn. Call `findOrCreateChild` for admission
+and `child` for lookup. Resume a deferred child explicitly. Apply a
+pending cancellation to an existing child with `cancelChild` and deliver
+the durable outcome with `reportChild`. Preserve the entire store,
+including sibling child directories, through recovery.
+
 ## Joining managed work
 
 For `let group = a and b`, `wait group` selects the two original handles and

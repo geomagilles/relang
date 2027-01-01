@@ -243,14 +243,15 @@ def _validate_failure(record: Record):
             raise ValueError("Invalid cancellation reason")
     if "cause" in fields or "causes" in fields:
         causes = fields.get("causes", [fields.get("cause")])
-        expected = fields.get("childExecutionId", execution["executionId"])
+        expected = execution["executionId"]
         if type(causes) is not list or ("causes" in fields and len(causes) < 2):
             raise ValueError("Invalid causes")
         for cause in causes:
             if not isinstance(cause, Failure):
                 raise ValueError("Invalid cause")
             _failure_id(cause.message)
-            if cause.message.fields["meta"].fields["execution"].fields["executionId"] != expected:
+            if "childExecutionId" not in fields and cause.message.fields["meta"].fields[
+                    "execution"].fields["executionId"] != expected:
                 raise ValueError("Wrong cause execution")
     if "failures" in fields:
         if fields["original"] is not None and not isinstance(fields["original"], Failure):

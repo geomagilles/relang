@@ -260,6 +260,7 @@ still update the operation ledger.
 | Confirmed, Invalidated, Withdrawn | Unsupported. The journal tracks publication, writer and revision outside the guest state. | OperationProto records attempts and evidence. Withdrawn removes the last unsent attempt and can enable a continuation. |
 | TimerFired | StepRequest.timer_fired supplies the operation ID and observed firing time. | The host supplies the saved timer ID and observed firing time. |
 | SignalAccepted, SignalMatched | Commit StepState.signals before acknowledging accepted_signal_id. Deliver one pair selected by StepProgram.nextSignal(state). | FIFO signal IDs and consumed_by. Acceptance and matching are separate events. |
+| Spawn, ChildReported | Use [childStart](../relang-docs/topics/reference-step.md#starting-a-child) under the host's creation lock. Supply the saved child outcome in child_reported. | Commit the Spawn intent and capture the integer profile before admission. Report each outcome separately. |
 | Dispatch | StepResponse.commands contains new work. StepState.operations retains history. The external host owns policy. | Requests carry the saved binding, deadline and attempt budget. |
 | Registration, release and cancellation | StepResponse.timers and withdrawn_timer_ids update the schedule. StepState.timers retains history. StepState.receives tracks registrations and withdrawals. | Ordered handle changes identify new registrations and withdrawals. |
 
@@ -398,7 +399,7 @@ The artifact includes the selected function, qualified declarations and exact
 source texts with relative paths. Rebuilding with a changed dependency invalidates
 the checkpoint before dispatch. Restore with the original artifact.
 
-`ReLang-step/16` stores the compiler's language identity after the format tag.
+`ReLang-step/17` stores the compiler's language identity after the format tag.
 A different runtime identity rejects the module before reading any instructions.
 The [transfer contract](../development/decisions/013-transfer-contract.md)
 also stores the linked declarations and the result type. A transmitted
@@ -445,7 +446,10 @@ it resolves in the same transition share one order.
 The step compiler rejects known joins deeper than 47 product pairs
 (48 flat scalar operands). Dynamic joins reserve space before the current
 batch is published. Structured replies must fit the remaining depth.
-After startup, send one completion, timer firing, resume, tick or fenced no-effect verdict per request. The host manages cancellation and blockers outside the framed step.
+After startup, send one event per request. The host manages owner cancellation and blockers outside the framed step.
+To propagate a committed parent cancellation to a child, send the child's
+state with the `cancel` event and `canceled_by_parent = true`. Save the
+child outcome before reporting it to the parent.
 Boolean `and` and `or` on action results remain available.
 
 ```java

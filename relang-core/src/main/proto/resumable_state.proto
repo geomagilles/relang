@@ -129,6 +129,11 @@ message SnapshotHeader {
   repeated string host_blockers = 15;
   IntegerProfile integer_profile = 16;
   PanicRecord panic = 17;
+  // Fully bound arguments are captured in the parent and retained on every child revision.
+  optional string child_function = 18;
+  repeated LocalValue child_arguments = 19;
+  optional int64 child_ordinal = 20;
+  optional int64 canceled_at = 21;
 }
 
 message IntegerProfile {

@@ -3127,6 +3127,10 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     @Override
     public ReLangType visitExprCall(ReLangParser.ExprCallContext ctx) {
         var name = ctx.ID().getText();
+        if (ctx.SPAWN() != null && !functionDeclarations.containsKey(name)) {
+            addNameError(ctx, ctx.ID().getSymbol(), TypeDiagnostics.invalidSpawnTarget());
+            return ReLangType.UnknownType.INSTANCE;
+        }
         if (FailureTypes.reserved(nominalName(name)) || expanded.get(name) instanceof ReLangType.FailureType) {
             addNameError(ctx, ctx.ID().getSymbol(), TypeDiagnostics.runtimeConstructor(name));
             return ReLangType.UnknownType.INSTANCE;
@@ -3176,7 +3180,36 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         }
         callSignatures.put(ctx, signature);
         if (inferring.isEmpty()) warningCalls.add(ctx);
+        if (ctx.SPAWN() != null) {
+            if (inferring.isEmpty() && !invalid.contains(ctx)) checkSpawn(ctx, binding);
+            return ReLangType.AwaitableType.primitive(result);
+        }
         return result;
+    }
+
+    private void checkSpawn(ReLangParser.ExprCallContext call, CallBinding binding) {
+        var target = binding.signature();
+        var token = call.ID().getSymbol();
+        for (var parameter : target.params()) {
+            if (!TransferRules.transferable(parameter.type(), userTypes)) {
+                addNameError(call, token, TypeDiagnostics.notTransferable(parameter.type()));
+                return;
+            }
+        }
+        if (!TransferRules.transferable(target.returnType(), userTypes)) {
+            addNameError(call, token, hasUnknownValue(target.returnType())
+                    ? TypeDiagnostics.unknownSpawnResult() : TypeDiagnostics.notTransferable(target.returnType()));
+            return;
+        }
+        // A nonlocal exit from a default could return a raw value where the
+        // parent expects a handle. Explicitly supplied parameters skip that default.
+        var params = functionDeclarations.get(target.name()).getRuleContext(ReLangParser.TypedParametersContext.class, 0);
+        for (var index : binding.omittedDefaults()) {
+            if (containsEarlyExit(params.typedParam(index).expr())) {
+                addNameError(call, token, TypeDiagnostics.spawnDefaultExit(target.params().get(index).name()));
+                return;
+            }
+        }
     }
 
     private CallBinding selectOverload(ReLangParser.ExprCallContext ctx, List<FunctionSignature> signatures) {

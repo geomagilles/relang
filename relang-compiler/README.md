@@ -105,6 +105,11 @@ Commit the returned state before acknowledging or selecting a pair.
 the target declaration in the compiled operation. The [restart example](../conformance/durability/record-decoding/program.re)
 decodes exact JSON numbers after a wait. Use the matching runtime build.
 
+The compiler includes private entries for [spawned functions](../relang-docs/topics/reference-spawn.md)
+in the step module. Run each child with the same artifact and the
+[profile saved in the parent command](../relang-docs/topics/reference-step.md#starting-a-child).
+The parent evaluates omitted defaults before dispatch.
+
 ## Running Compiled Programs
 
 The compiler resolves imports and re-exports from `--root`, which defaults to the

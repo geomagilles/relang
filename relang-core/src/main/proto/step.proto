@@ -32,6 +32,7 @@ message StepState {
   repeated StepTimer timers = 15;
   repeated SignalProto signals = 17; // acceptance order, retained through closure
   repeated StepReceive receives = 18;
+  ChildOrigin child = 19;
   bool reconciliation_ready = 16; // awaited handle resolved while an outcome remains unknown
 }
 
@@ -139,7 +140,24 @@ message NoEffect {
   bool reserved_before_closure = 3; // journal proves terminal verdict preceded owner cancellation
 }
 
+message ChildOrigin {
+  string parent_id = 1;
+  int64 ordinal = 2;
+  string function = 3;
+}
+
+message ChildReported {
+  string operation_id = 1;
+  oneof outcome {
+    LocalValue value = 2;
+    string panic_id = 3;
+    int64 canceled_at = 4;
+  }
+}
+
 message StepRequest {
+  bool canceled_by_parent = 22; // cancel event on a child only
+  ChildOrigin child = 20; // start only, from committed dispatch
   StepState state = 1; // absent only on start
   oneof event {
     string start = 2; // host-assigned unique execution ID
@@ -152,6 +170,7 @@ message StepRequest {
     TimerFired timer_fired = 17;
     SignalAccepted signal_accepted = 18;
     SignalMatched signal_matched = 19;
+    ChildReported child_reported = 21;
   }
   int64 now_millis = 5; // host clock for this step, including now()
   repeated LocalValue arguments = 6; // positional entry values, only on start

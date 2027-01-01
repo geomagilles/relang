@@ -96,6 +96,14 @@ final class SnapshotCodec {
         obj.addProperty("lifecycle", h.getLifecycle());
         obj.addProperty("continuationHash", HexFormat.of().formatHex(h.getContinuationHash().toByteArray()));
         if (h.hasParentExecutionId()) obj.addProperty("parentExecutionId", h.getParentExecutionId());
+        if (h.hasChildFunction()) {
+            obj.addProperty("childFunction", h.getChildFunction());
+            obj.addProperty("childOrdinal", h.getChildOrdinal());
+            var args = new JsonArray();
+            h.getChildArgumentsList().forEach(arg -> args.add(StateValueCodec.toJson(ManagedTransition.decode(arg))));
+            obj.add("childArguments", args);
+        }
+        if (h.hasCanceledAt()) obj.addProperty("canceledAt", h.getCanceledAt());
         if (h.hasStartEntry()) obj.addProperty("startEntry", h.getStartEntry());
         if (h.hasStartArguments()) obj.addProperty("startArguments", h.getStartArguments());
         var blockers = new JsonArray();
@@ -126,6 +134,14 @@ final class SnapshotCodec {
                 .setLifecycle(obj.get("lifecycle").getAsString())
                 .setContinuationHash(ByteString.copyFrom(HexFormat.of().parseHex(obj.get("continuationHash").getAsString())));
         if (obj.has("parentExecutionId")) h.setParentExecutionId(obj.get("parentExecutionId").getAsString());
+        if (obj.has("childFunction")) {
+            h.setChildFunction(obj.get("childFunction").getAsString())
+                    .setChildOrdinal(Long.parseLong(obj.get("childOrdinal").getAsString()));
+            for (var arg : obj.getAsJsonArray("childArguments")) {
+                h.addChildArguments(StateValueCodec.toProto(StateValueCodec.fromJson(arg, null)));
+            }
+        }
+        if (obj.has("canceledAt")) h.setCanceledAt(Long.parseLong(obj.get("canceledAt").getAsString()));
         if (obj.has("startEntry")) h.setStartEntry(obj.get("startEntry").getAsString());
         if (obj.has("startArguments")) h.setStartArguments(obj.get("startArguments").getAsString());
         if (obj.has("hostBlockers")) {
@@ -145,6 +161,7 @@ final class SnapshotCodec {
         obj.addProperty("kind", op.kind().name());
         obj.addProperty("name", op.name());
         obj.addProperty("deadline", op.deadline());
+        if (op.spawnProfile() != null) obj.add("spawnProfile", profile(op.spawnProfile()));
         if (op.timeoutMillis() != null) obj.addProperty("timeoutMillis", op.timeoutMillis());
         obj.addProperty("maxAttempts", op.maxAttempts());
         obj.addProperty("winner", op.winner());
@@ -173,6 +190,7 @@ final class SnapshotCodec {
                 obj.has("argument") ? StateValueCodec.fromJson(obj.get("argument"), table) : null,
                 obj.get("deadline").getAsLong(), obj.get("maxAttempts").getAsInt(), children);
         op.winner(obj.get("winner").getAsString());
+        if (obj.has("spawnProfile")) op.spawnProfile(profile(obj.getAsJsonObject("spawnProfile")));
         if (obj.has("timeoutMillis")) op.timeoutMillis(Long.parseLong(obj.get("timeoutMillis").getAsString()));
         for (var elem : obj.getAsJsonArray("attempts")) {
             var a = elem.getAsJsonObject();
@@ -187,6 +205,7 @@ final class SnapshotCodec {
                 .setDeadline(op.deadline()).setMaxAttempts(op.maxAttempts())
                 .addAllChildren(op.children()).setWinner(op.winner());
         if (op.argument() != null) result.setArgument(StateValueCodec.toProto(op.argument()));
+        if (op.spawnProfile() != null) result.setSpawnProfile(op.spawnProfile());
         if (op.timeoutMillis() != null) result.setTimeoutMillis(op.timeoutMillis());
         for (var a : op.attempts()) {
             result.addAttempts(AttemptProto.newBuilder().setId(a.id()).setStartedAt(a.startedAt())
@@ -200,6 +219,7 @@ final class SnapshotCodec {
                 obj.hasArgument() ? StateValueCodec.fromProto(obj.getArgument(), table) : null,
                 obj.getDeadline(), obj.getMaxAttempts(), obj.getChildrenList());
         op.winner(obj.getWinner());
+        if (obj.hasSpawnProfile()) op.spawnProfile(obj.getSpawnProfile());
         if (obj.hasTimeoutMillis()) op.timeoutMillis(obj.getTimeoutMillis());
         for (var a : obj.getAttemptsList()) {
             op.restoreAttempt(new Operation.Attempt(a.getId(), a.getStartedAt(),

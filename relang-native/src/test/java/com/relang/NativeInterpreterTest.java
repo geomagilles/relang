@@ -3,6 +3,7 @@ package com.relang;
 import com.google.gson.JsonParser;
 import com.relang.conformance.CliEvents;
 import com.relang.conformance.ApprovalScenario;
+import com.relang.conformance.SpawnScenario;
 import com.relang.conformance.EventScenario;
 import com.relang.conformance.HttpScenario;
 import com.relang.conformance.PaymentScenario;
@@ -62,6 +63,12 @@ public class NativeInterpreterTest {
         var launcher = List.of(nativeBinary.toString(), TimerScenario.source(work).toString());
         TimerScenario.check(launcher, work);
         TimerScenario.checkStep(launcher, work);
+    }
+
+    @Test
+    void spawnRestarts(@TempDir Path work) throws Exception {
+        SpawnScenario.check(List.of(nativeBinary.toString(), SpawnScenario.source(work),
+                "--entry", SpawnScenario.ENTRY), work);
     }
 
     @Test

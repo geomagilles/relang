@@ -54,6 +54,10 @@ public final class RunnerSession {
             if (checked.types().keySet().stream().anyMatch(ReLangParser.ExprReceiveContext.class::isInstance)) {
                 throw new Fault(-3, "Managed ABI 3 cannot deliver signals to receive expressions");
             }
+            if (checked.types().keySet().stream().anyMatch(node ->
+                    node instanceof ReLangParser.ExprCallContext call && call.SPAWN() != null)) {
+                throw new Fault(-3, "Managed ABI 3 cannot admit child executions");
+            }
             types = new ValueTypeCheck(new ReLangTypeChecker().collectTypes(checked.tree()), false);
         } catch (Fault unsupported) {
             throw unsupported;

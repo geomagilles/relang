@@ -52,9 +52,9 @@ public final class ReLangFailure implements TruffleObject, Serializable {
             case "FunctionCanceled" -> require(fields.size() == 3 && fields.get("canceledAt") instanceof ReLangTimestamp);
             case "ActionCanceled" -> require(fields.size() == 5 && fields.get("canceledAt") instanceof ReLangTimestamp
                     && validMember(record(variant, "reason", "CancellationReason")));
+            // A child can return a failure it received from another execution unchanged.
             case "FunctionFailed" -> require(fields.size() == 4 && text(fields.get("childExecutionId"))
-                    && fields.get("cause") instanceof ReLangFailure cause
-                    && cause.executionId().equals(fields.get("childExecutionId")));
+                    && fields.get("cause") instanceof ReLangFailure);
             case "FunctionPanicked" -> require(fields.size() == 4 && text(fields.get("childExecutionId"))
                     && PanicRecords.id((String) fields.get("childExecutionId")).equals(fields.get("panicId")));
             case "AndFailed" -> require(fields.size() == 2 && fields.get("cause") instanceof ReLangFailure cause

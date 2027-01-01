@@ -74,7 +74,7 @@ public final class StepWire {
             // Preserve incoming map iteration order when checking canonical scalars. Different
             // protobuf runtimes can order map entries differently, but merging duplicates loses bytes.
             if (!Arrays.equals(bytes, request.toByteArray()) || !request.getUnknownFields().asMap().isEmpty()
-                    || !request.hasIntegerProfile() || !request.hasControl() || request.hasCancel()
+                    || !request.hasIntegerProfile() || !request.hasControl() || request.hasCancel() && !request.getCanceledByParent()
                     || request.hasSetBlockers() || request.getBlockersCount() != 0) {
                 throw new StepException(INVALID_REQUEST, "Invalid step request encoding or control");
             }

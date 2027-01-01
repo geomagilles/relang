@@ -251,6 +251,11 @@ The saved format and linked host bindings must also match. Publishing a patch th
 compatibility with suspended workflows, including how they interpret saved values and dispatch actions.
 The original module digest stays fixed.
 
+For [spawned functions](../relang-docs/topics/reference-step.md#starting-a-child),
+use the compiled step API. The embedding host must serialize child
+creation with cancellation, persist child checkpoints and report terminal
+outcomes. Managed ABI 3 rejects spawn operations.
+
 ## Usage
 
 ```bash

@@ -94,10 +94,14 @@ library and compiled module together.
 | TimerFired | Deliver one [timer firing](reference-step.md#delivering-a-timer) with its registered ID, observed firing time and event clock. |
 | SignalAccepted | Store a typed message and commit the returned state before acknowledging it. |
 | SignalMatched | Deliver [one eligible pair](reference-step.md#delivering-a-signal) by signal ID and receive operation ID. |
+| ChildReported | Report the saved [child outcome](reference-step.md#starting-a-child) by operation ID. |
 | Tick | Settle eligible action deadlines. Timer registrations stay pending. |
 
 Set `defer_start` to persist a checked start before executing it. The host commits
 owner cancellation and blockers separately. Direct step requests carrying either are rejected.
+To propagate a committed parent cancellation to a child, send the child's
+state with the `cancel` event and `canceled_by_parent = true`. Save the
+child outcome before reporting it to the parent.
 For an individual action, the control projection can include
 [proof that the command is still unsent](reference-step.md#withdrawing-a-command).
 
@@ -117,6 +121,10 @@ Both step and managed hosts accept `timer`. For `request`, use a managed worker.
 and [runner prototype](https://github.com/geomagilles/relang/blob/specs/experiments/native-runtime/README.md).
 
 ## Managed runner
+
+Managed ABI 3 rejects spawn operations. To run children, use the
+[compiled step interface](reference-step.md#starting-a-child) with a
+store that serializes creation and cancellation.
 
 Use the managed API in the same `librelang` build to execute a script with
 a [file-backed journal](reference-state-format.md#managed-worker-journal).

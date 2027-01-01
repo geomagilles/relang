@@ -166,6 +166,7 @@ Omitting `fee` includes the request and its wait. Any expression you
 supply as an argument can itself call a suspending function.
 
 See [requests](reference-operations.md) and [failure propagation](reference-failures.md).
+Use [spawn](reference-spawn.md) to start a separate execution for a named function.
 
 ## Exiting during evaluation
 

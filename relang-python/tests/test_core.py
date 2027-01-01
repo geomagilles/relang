@@ -225,7 +225,7 @@ class ValuesTest(unittest.TestCase):
         meta = values.Failure.dispatch("job", "wrapper", 40, "run", "offline").message.fields["meta"]
         for wrapper in (
             values.Record("FunctionFailed", {"meta": meta, "functionName": "run",
-                                             "childExecutionId": "job", "cause": value}),
+                                             "childExecutionId": "forwarder", "cause": value}),
             values.Record("CompensationFailed", {"meta": meta, "original": value, "failures": [
                 values.Record("CompensationError", {"operationId": "undo", "cause": value})]}),
         ):
@@ -336,6 +336,113 @@ class ValuesTest(unittest.TestCase):
 
 
 class ModuleTest(unittest.TestCase):
+    def test_pending_spawns_include_late_cancellation_after_parent_migration(self):
+        profile = core.IntegerProfile(magnitude_bits=64)
+        original = core.IntegerProfile(magnitude_bits=128)
+        parent = step.StepState(module_id="build", execution_id="job", created_at=1,
+                                integer_profile=original._proto())
+        parent.checkpoint.awaited_handle_id = "child"
+        command = step.Dispatch(operation_id="child", action="http.get", is_spawn=True,
+                                spawn_profile=original._proto(), argument=LocalValue.FromString(values.encode([7])))
+        parent.operations.add(command=command, ordinal=2)
+        response = step.StepResponse(state=parent, commands=[command])
+        parsed = core._response(core._frame(response), original, "job")
+        self.assertEqual(parsed.commands, ())
+        self.assertEqual(parsed.spawns, (core.Spawn("child", "http.get", (7,), original, 2, False),))
+
+        parent.integer_profile.CopyFrom(profile._proto())
+        parent.operations[0].cancellation_requested = True
+        parent.operations[0].cancellation_reason = "requested"
+        parent.operations.add(command=step.Dispatch(operation_id="done", is_spawn=True), reply_digest=b"settled")
+        parent.operations.add(command=step.Dispatch(operation_id="other", action="echo"))
+        restored = core._response(core._frame(step.StepResponse(state=parent)), profile, "job")
+        self.assertEqual(restored.spawns, ())
+        with patch.object(core, "Native") as native, core.Module(b"code", profile=profile) as module:
+            self.assertEqual(module.pending_spawns(restored.state),
+                             (core.Spawn("child", "http.get", (7,), original, 2, True),))
+            native.return_value.validate.assert_called_once_with(module._handle, restored.state)
+            with self.assertRaises(ValueError):
+                module.cancel_child(restored.state)
+            native.return_value.step.assert_not_called()
+
+        with patch.object(core, "Native") as native, core.Module(b"code", profile=original) as module:
+            child = step.StepState(module_id="build", execution_id="child", created_at=2,
+                                   integer_profile=original._proto(),
+                                   child=step.ChildOrigin(parent_id="job", ordinal=2, function="http.get"))
+            child.checkpoint.awaited_handle_id = "waiting"
+            previous = child.SerializeToString()
+            child.canceled.SetInParent()
+            send = native.return_value.step
+            send.return_value = core._frame(step.StepResponse(state=child))
+            self.assertEqual(module.cancel_child(previous, now_millis=3).position, "canceled")
+            request = step.StepRequest.FromString(send.call_args.args[1][8:])
+            self.assertEqual(request.WhichOneof("event"), "cancel")
+            self.assertTrue(request.canceled_by_parent)
+            self.assertEqual(request.now_millis, 3)
+            self.assertEqual(request.state.execution_id, "child")
+
+    def test_child_start_uses_committed_arguments_and_profile_after_parent_migration(self):
+        profile = core.IntegerProfile(magnitude_bits=128)
+        parent = step.StepState(module_id="build", execution_id="job", created_at=1,
+                                integer_profile=profile._proto())
+        parent.checkpoint.awaited_handle_id = "child"
+        command = step.Dispatch(operation_id="child", action="lib.echo", is_spawn=True,
+                                spawn_profile=profile._proto(),
+                                argument=LocalValue.FromString(values.encode([1 << 99, None])))
+        parent.operations.add(command=command, ordinal=2)
+        response = step.StepResponse(state=parent, commands=[command])
+        parsed = core._response(core._frame(response), profile, "job")
+        self.assertEqual(parsed.commands, ())
+        self.assertEqual(parsed.spawns, (core.Spawn("child", "lib.echo", (1 << 99, None), profile, 2, False),))
+        with patch.object(core, "Native") as native, core.Module(b"code", profile=profile) as module:
+            send = native.return_value.step
+            parent.integer_profile.CopyFrom(core.IntegerProfile(magnitude_bits=64)._proto())
+            reply = step.StepResponse()
+            reply.state.CopyFrom(step.StepState(module_id="build", execution_id="child", created_at=2,
+                                                integer_profile=profile._proto(), result=LocalValue(long_value=42),
+                                                child=step.ChildOrigin(parent_id="job", ordinal=2, function="lib.echo")))
+            send.return_value = core._frame(reply)
+            self.assertEqual(module.start_child(parent.SerializeToString(), "child", now_millis=2).result, 42)
+            request = step.StepRequest.FromString(send.call_args.args[1][8:])
+            self.assertEqual(request.start, "child")
+            self.assertEqual(request.integer_profile, profile._proto())
+            self.assertEqual(request.child, reply.state.child)
+            self.assertEqual(list(request.arguments), list(command.argument.list_value.elements))
+            parent.operations[0].cancellation_requested = True
+            with self.assertRaises(ValueError):
+                module.start_child(parent.SerializeToString(), "child")
+            send.assert_called_once()
+
+    def test_spawn_is_never_delivered_as_an_action_and_reports_take_one_outcome(self):
+        profile = core.IntegerProfile()
+        parent = step.StepState(module_id="build", execution_id="job", created_at=1,
+                                integer_profile=profile._proto())
+        parent.checkpoint.awaited_handle_id = "child"
+        command = step.Dispatch(operation_id="child", action="echo", is_spawn=True,
+                                spawn_profile=profile._proto(), argument=LocalValue.FromString(values.encode([])))
+        parent.operations.add(command=command)
+        for field in ("is_spawn", "spawn_profile", "argument"):
+            bad = step.StepResponse(state=parent, commands=[command])
+            bad.commands[0].ClearField(field)
+            with self.assertRaises(core.LibraryError):
+                core._response(core._frame(bad), profile, "job")
+        with patch.object(core, "Native") as native, core.Module(b"code") as module:
+            send = native.return_value.step
+            send.return_value = core._frame(step.StepResponse(state=parent))
+            state = parent.SerializeToString()
+            for arguments in ({}, {"value": None, "panic_id": "panic"}, {"value": 0, "canceled_at": 0}):
+                with self.assertRaises(ValueError):
+                    module.report_child(state, "child", **arguments)
+            send.assert_not_called()
+            for field, value in (("value", None), ("panic_id", "p1.Y2hpbGQ"), ("canceled_at", 0)):
+                module.report_child(state, "child", **{field: value})
+                request = step.StepRequest.FromString(send.call_args.args[1][8:])
+                self.assertEqual(request.WhichOneof("event"), "child_reported")
+                self.assertEqual(request.child_reported.operation_id, "child")
+                self.assertEqual(request.child_reported.WhichOneof("outcome"), field)
+                self.assertEqual(getattr(request.child_reported, field),
+                                 LocalValue(none_value=True) if field == "value" else value)
+
     def test_signal_admission_and_delivery_are_separate_events(self):
         state = step.StepState(module_id="build", execution_id="job", created_at=1,
                                integer_profile=core.IntegerProfile()._proto())
@@ -812,6 +919,32 @@ class NativeModuleTest(unittest.TestCase):
     def setUp(self):
         self.directory = Path(os.environ["RELANG_FIXTURES"])
         self.artifact = (self.directory / "queued.rbc").read_bytes()
+
+    def test_child_and_parent_restore_separately_and_report_once(self):
+        artifact = (self.directory / "spawn.rbc").read_bytes()
+        profile = core.IntegerProfile(magnitude_bits=128)
+        with core.Module(artifact, profile=profile) as module:
+            parent = module.start("parent")
+            intent, = parent.spawns
+            self.assertEqual(parent.commands, ())
+            self.assertEqual(intent.arguments, ("parent",))
+            self.assertEqual(intent.profile, profile)
+        with core.Module(artifact, profile=profile) as module:
+            self.assertEqual(module.pending_spawns(parent.state), (intent,))
+            child = module.start_child(parent.state, intent.operation_id, now_millis=2)
+            self.assertEqual(child.execution_id, parent.awaited_handle_id)
+            timer, = child.timers
+        with core.Module(artifact, profile=profile) as module:
+            module.validate(child.state)
+            finished = module.fire_timer(child.state, timer.operation_id, 3, now_millis=3)
+            self.assertEqual(finished.result, "parent")
+        with core.Module(artifact, profile=profile) as module:
+            done = module.report_child(parent.state, child.execution_id, finished.result, now_millis=4)
+            self.assertEqual(done.result, "parent")
+            replay = module.report_child(done.state, child.execution_id, finished.result, now_millis=5)
+            self.assertEqual(replay.state, done.state)
+            self.assertEqual(replay.spawns, ())
+            self.assertEqual(module.pending_spawns(replay.state), ())
 
     def test_early_signal_survives_reopen_and_retains_receipt_after_closure(self):
         artifact = (self.directory / "approval.rbc").read_bytes()

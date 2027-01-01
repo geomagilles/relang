@@ -33,6 +33,29 @@ public final class ManagedTransition {
         return root.toProto();
     }
 
+    /** A store must fence creators and cancellation under this identity before committing the child. */
+    public static ResumableStateProto admitChild(ResumableStateProto parent, String operationId, Envelope input) {
+        if (!parent.hasHeader()) throw new IllegalArgumentException("Expected a committed parent");
+        var owner = ResumableState.fromProto(parent);
+        var intent = handle(owner.getAwaitableTable(), operationId);
+        if (intent.operation().kind() != Operation.Kind.SPAWN || !intent.isPending()
+                || intent.cancellationRequested() || !eligible(owner, intent) || !input.executionId().equals(operationId)
+                || !(input.event() instanceof Start start) || !start.deferred()
+                || !parent.getAwaitablesOrThrow(operationId).getOperation().getArgument()
+                        .getListValue().getElementsList().equals(start.arguments())) {
+            throw new IllegalArgumentException("Expected a committed child intent");
+        }
+        return IntegerLimits.evaluate(intent.operation().spawnProfile(), () -> {
+            var table = new AwaitableTable();
+            table.beginManaged(operationId, input.timestamp());
+            var child = new ResumableState();
+            child.startChild(parent, parent.getAwaitablesOrThrow(operationId), table);
+            child.hostBlockers(start.blockers());
+            child.validate();
+            return child.toProto();
+        });
+    }
+
     /** Explicit inputs for deterministic replay. Deferred named roots enter here with Resume. */
     public static Result<ResumableStateProto> apply(Source source, String bindings, ResumableStateProto before,
                                                    Envelope input) {
@@ -56,7 +79,12 @@ public final class ManagedTransition {
     static Decision evaluate(ManagedPayloads payloads, String bindings, ResumableStateProto before, Envelope input,
                              Context.Builder builder) {
         var profile = before == null ? IntegerLimits.current() : before.getHeader().getIntegerProfile();
-        return IntegerLimits.evaluate(profile, prepare(payloads, bindings, before, input, builder));
+        var prepared = prepare(payloads, bindings, before, input, builder);
+        if (input.event() instanceof ChildReported report && report.value() != null
+                && before.getHeader().getLifecycle().equals("WAITING")) {
+            IntegerLimits.checkValue(report.value(), profile, "child", "retain");
+        }
+        return IntegerLimits.evaluate(profile, prepared);
     }
 
     /** Validate on a private graph. The host can durably admit the input before invoking guest code. */
@@ -101,9 +129,12 @@ public final class ManagedTransition {
             case NoEffect ignored -> throw new IllegalArgumentException("Expected a managed event");
             case Start ignored -> throw new IllegalArgumentException("Execution already exists");
             case Resume ignored -> Trigger.RESUME;
-            case Cancel ignored -> {
+            case Cancel cancel -> {
+                if (cancel.byParent() && !state.header().hasParentExecutionId()) {
+                    throw new IllegalArgumentException("Missing parent");
+                }
                 if (state.closed()) yield null;
-                table.close(TransitionEngine.cancelExternal(true, null));
+                table.close(TransitionEngine.cancelExternal(true, null), cancel.byParent() ? "parent" : "owner");
                 yield Trigger.DEFER;
             }
             case SetBlockers update -> {
@@ -157,6 +188,17 @@ public final class ManagedTransition {
                 }
                 if (state.closed()) throw new IllegalStateException("Execution closed");
                 var value = payloads.external(decode(reply.value()));
+                FailureGraph.ingress(state, value, true);
+                TransitionEngine.resolve(h, value);
+                yield Trigger.RESOLUTION;
+            }
+            case ChildReported report -> {
+                var h = handle(table, report.operationId());
+                if (h.operation().kind() != Operation.Kind.SPAWN) throw new IllegalArgumentException("Expected a child");
+                if (!h.isPending() && ManagedProtocol.project(before, input, before) instanceof Applied<?>) yield null;
+                if (!h.isPending()) throw new IllegalArgumentException("Conflicting child outcome");
+                var value = SpawnSupport.outcome(table.executionId(), h.operation().name(), input.timestamp(), report);
+                payloads.childResult(h.operation().name(), value);
                 FailureGraph.ingress(state, value, true);
                 TransitionEngine.resolve(h, value);
                 yield Trigger.RESOLUTION;
@@ -223,7 +265,7 @@ public final class ManagedTransition {
     private static Decision execute(ManagedPayloads payloads, String bindings, ResumableStateProto before, Envelope input,
                                     ResumableState state, AwaitableTable table, Context.Builder builder) {
         var source = payloads.source();
-        var verified = input.event() instanceof Confirmed || input.event() instanceof Invalidated
+        var verified = input.event() instanceof ChildReported || input.event() instanceof Confirmed || input.event() instanceof Invalidated
                 || input.event() instanceof Withdrawn;
         // Only the input's resolution graph may survive a panic. The guest mutates
         // its private continuation and may enqueue actions before the failing site.
@@ -232,7 +274,9 @@ public final class ManagedTransition {
         try (var context = builder.allowAllAccess(true).build()) {
             var host = context.getPolyglotBindings();
             host.putMember("durableSession", session);
-            if (state != null && !state.starting()) host.putMember("resumeState", new SuspendedResult(state));
+            if (state != null && (!state.starting() || state.header().hasChildFunction())) {
+                host.putMember("resumeState", new SuspendedResult(state));
+            }
             var value = context.eval(source);
             ResumableState next;
             if (session.result() != null) {
@@ -332,6 +376,9 @@ public final class ManagedTransition {
     static boolean eligible(ResumableState state, AwaitableHandle h) {
         // A released timer is gone. A request can still reach its deadline while the
         // owner is live. Dispatch checks cancellation and uncertain attempts separately.
+        if (h.operation().kind() == Operation.Kind.SPAWN) {
+            return !h.cancellationRequested() && (!state.closed() || state.header().getLifecycle().equals("COMPLETED"));
+        }
         if (!state.closed()) return h.operation().kind() != Operation.Kind.TIMER || !h.cancellationRequested();
         return state.header().getLifecycle().equals("COMPLETED")
                 && h.operation().kind() == Operation.Kind.REQUEST && !h.cancellationRequested();

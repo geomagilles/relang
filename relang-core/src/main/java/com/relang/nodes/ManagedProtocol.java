@@ -20,6 +20,9 @@ public final class ManagedProtocol {
     /** A named root is admitted separately from its first Resume. Scripts start immediately. */
     public static Start start(ResumableStateProto initial) {
         var header = initial.getHeader();
+        if (header.hasChildFunction()) {
+            return new Start(header.getExecutionId(), header.getChildArgumentsList(), header.getHostBlockersList(), true);
+        }
         var arguments = header.hasStartArguments()
                 ? IntegerLimits.evaluate(header.getIntegerProfile(), () -> ModuleLaunch.arguments(header.getStartArguments())
                         .stream().map(StateValueCodec::toProto).toList())
@@ -68,7 +71,7 @@ public final class ManagedProtocol {
     public static Result<ResumableStateProto> guestError(ResumableStateProto before, Event event,
                                                        ResumableStateProto after, String diagnostic) {
         if (before != null && sameExecution(before, after)
-                && (event instanceof Confirmed || event instanceof Invalidated || event instanceof Withdrawn)
+                && (event instanceof ChildReported || event instanceof Confirmed || event instanceof Invalidated || event instanceof Withdrawn)
                 && after.getHeader().getStateVersion() > before.getHeader().getStateVersion()
                 && before.getHeader().getContinuationHash().equals(after.getHeader().getContinuationHash())
                 && before.getAwaitablesMap().keySet().equals(after.getAwaitablesMap().keySet())
@@ -83,6 +86,10 @@ public final class ManagedProtocol {
         var next = after.getHeader();
         return (!previous.hasPanic() || previous.getPanic().equals(next.getPanic()))
                 && previous.getExecutionId().equals(next.getExecutionId())
+                && previous.getParentExecutionId().equals(next.getParentExecutionId())
+                && previous.getChildFunction().equals(next.getChildFunction())
+                && previous.getChildArgumentsList().equals(next.getChildArgumentsList())
+                && previous.getChildOrdinal() == next.getChildOrdinal()
                 && previous.getCodeVersion().equals(next.getCodeVersion())
                 && previous.getIntegerProfile().equals(next.getIntegerProfile())
                 && (before.equals(after) || next.getStateVersion() == previous.getStateVersion() + 1);
@@ -116,6 +123,13 @@ public final class ManagedProtocol {
                 var h = handles.get(e.operationId());
                 yield pendingOrDuplicate(before, h, unchanged) && h.getOperation().getKind().equals("LOCAL")
                         && h.getResult().equals(e.value());
+            }
+            case ChildReported e -> {
+                var h = handles.get(e.operationId());
+                if (!pendingOrDuplicate(before, h, unchanged) || !h.getOperation().getKind().equals("SPAWN")) yield false;
+                var outcome = SpawnSupport.outcome(after.getHeader().getExecutionId(),
+                        h.getOperation().getName(), h.getResolvedAt(), e);
+                yield h.getResult().equals(StateValueCodec.toProto(outcome));
             }
             case TimerFired e -> {
                 var h = handles.get(e.operationId());
@@ -229,15 +243,17 @@ public final class ManagedProtocol {
             var kind = Operation.Kind.valueOf(op.getKind());
             if (old == null && !h.hasResult() && !h.getCancellationRequested()) {
                 switch (kind) {
+                    case SPAWN -> commands.add(new Spawn(id, op.getName(), op.getArgument(), op.getSpawnProfile()));
                     case REQUEST -> commands.add(new Dispatch(id, op.getName(), op.getArgument(),
                             new Managed(after.getHeader().getBindingVersion(), op.getMaxAttempts(), op.getDeadline())));
                     case TIMER -> commands.add(new RegisterTimer(id, op.getDeadline()));
                     case RECEIVE -> commands.add(new RegisterReceive(id, op.getName()));
                     case LOCAL, AND, OR -> { }
                 }
-            } else if (old != null && !old.getCancellationRequested() && h.getCancellationRequested()) {
+            } else if (h.getCancellationRequested()
+                    && (old == null ? kind == Operation.Kind.SPAWN : !old.getCancellationRequested())) {
                 switch (kind) {
-                    case REQUEST -> commands.add(new RequestCancellation(id));
+                    case REQUEST, SPAWN -> commands.add(new RequestCancellation(id));
                     case TIMER, RECEIVE -> commands.add(new Release(id));
                     case LOCAL, AND, OR -> { }
                 }

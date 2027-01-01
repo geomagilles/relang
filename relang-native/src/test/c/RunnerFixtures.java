@@ -48,6 +48,10 @@ public final class RunnerFixtures {
                 }
                 """, "orders.main"));
         Files.write(out.resolve("timer.rbc"), StepProgram.compile("await timer(1ms);"));
+        Files.write(out.resolve("spawn.rbc"), StepProgram.compile("""
+                fn child(caller: String = self.id): String? { await timer(1ms); self.parentId }
+                await spawn child()
+                """));
         var panic = StepProgram.compile("let n = 0; 1 / n;");
         Files.write(out.resolve("panic.rbc"), panic);
         Files.write(out.resolve("record-cast.rbc"), StepProgram.compile(

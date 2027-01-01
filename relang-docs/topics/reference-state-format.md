@@ -56,7 +56,8 @@ If two operands of a race refer to one operation, both positions remain
 in `causes`. JSON and Protobuf store shared composite causes by ID with
 a private `$nodes` table. References must resolve to earlier nodes.
 Cycles, duplicate definitions and unreachable entries are rejected.
-In a `FunctionFailed` value the cause belongs to the child execution.
+In a `FunctionFailed` value, `childExecutionId` identifies the reporting
+child. A forwarded cause keeps its original execution metadata.
 A compensation record can name the same forward operation more than once,
 but each failed correction needs its own failure ID.
 
@@ -89,6 +90,14 @@ the checkpoint revision and checksum. Keep the entire store together with the ma
 source, runtime build and host bindings. Back up all three paths while the worker is stopped.
 Protect all three paths as application data because they can contain provider inputs
 and outcomes. Use the store API for updates. See [reopening a JVM worker](reference-recovery.md#reopening-a-jvm-worker) for admitted and parked events.
+
+### Child records
+
+The managed journal stores `Spawn` as command 6 in RLC1 and
+`ChildReported` and cancellation by the parent as events 12 and 13
+in RLE1. The manifest identifies child results as `ReLang-child-result/1`.
+Keep the command's argument list, ordinal and integer profile with the
+[original parent and child stores](reference-recovery.md#managing-a-child).
 
 ## Execution identity
 
@@ -158,7 +167,12 @@ After a successful `catch` with an infallible fallback, a saved opaque
 reply can contain nested failures, but a top-level failure is invalid.
 The compiled slot descriptor `SuccessfulUnknown` preserves this check.
 
-The compiled module tag is `ReLang-step/16`. The compiled module carries
+A [child start](reference-step.md#starting-a-child) supplies `ChildOrigin`
+in `StepRequest.child` (20). The child retains its parent ID, ordinal and
+function in `StepState.child` (19). The reporting event uses
+`StepRequest.child_reported` (21).
+
+The compiled module tag is `ReLang-step/17`. The compiled module carries
 the result type and linked declarations for checking data after restart.
 The reference runner uses
 `ReLang-runner/7` and `snapshotFormat` 6. Each product in a step value

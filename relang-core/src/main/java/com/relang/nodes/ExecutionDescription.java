@@ -77,7 +77,9 @@ public record ExecutionDescription(String executionId, String parentId, long cre
                     || saved.closed() && handle.isPending() && handle.cancellationRequested() && op.kind() == Operation.Kind.REQUEST;
             var verified = retained.contains(handle.getId());
             var outcome = released ? "Released" : verified ? "Retained" : op.uncertain() ? "OutcomeUnknown"
-                    : canceled ? "ActionCanceled" : handle.getStatus().name();
+                    : canceled ? "ActionCanceled"
+                    : op.kind() == Operation.Kind.SPAWN && handle.getResult() instanceof ReLangFailure child
+                    ? child.getMessage() : handle.getStatus().name();
             if (!op.children().isEmpty()) {
                 if (!handle.isPending()) decisions.add(new Decision(handle.getId(), op.kind().name(),
                         op.children(), op.kind() == Operation.Kind.OR ? op.winner() : "", outcome));
@@ -88,7 +90,7 @@ public record ExecutionDescription(String executionId, String parentId, long cre
                             verified && a.outcome() == Operation.Outcome.UNKNOWN ? "CONFIRMED" : a.outcome().name())).toList();
             var work = new Work(handle.getId(), op.kind().name(), handle.sequence(), handle.cancellationRequested(),
                     outcome, op.deadline(), op.maxAttempts(), attempts, causes(handle.getResult()));
-            if (handle.isPending() && (!saved.closed()
+            if (handle.isPending() && (!saved.closed() || op.kind() == Operation.Kind.SPAWN
                     || op.kind() == Operation.Kind.REQUEST && (!handle.cancellationRequested() || op.uncertain()))) {
                 outstanding.add(work);
             } else {

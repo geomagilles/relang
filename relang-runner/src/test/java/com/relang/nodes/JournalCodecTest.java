@@ -25,7 +25,9 @@ class JournalCodecTest {
         for (var event : List.<Event>of(
                 new Start("x", List.of(VALUE, LocalValue.getDefaultInstance()), BLOCKERS, true),
                 new Start("x", List.of(), List.of(), false),
-                new Resume(), new Cancel(), new SetBlockers(BLOCKERS),
+                new Resume(), new Cancel(), new Cancel(true), new SetBlockers(BLOCKERS),
+                new ChildReported("op", VALUE, null, null), new ChildReported("op", null, "panic", null),
+                new ChildReported("op", null, null, Long.MIN_VALUE),
                 new Completion("op", VALUE), new TimerFired("op", Long.MAX_VALUE),
                 new SignalAccepted("id", "type", VALUE), new SignalMatched("op", "id"),
                 new Confirmed("op", "attempt", VALUE, "receipt"),
@@ -43,6 +45,7 @@ class JournalCodecTest {
     void preservesEveryCommandAndRejectsEveryIncompletePrefix() {
         for (var command : List.<Command>of(
                 new Dispatch("op", "send", VALUE, new External()),
+                new Spawn("op", "child", VALUE, IntegerLimits.defaults()),
                 new Dispatch("op", "send", VALUE, new Managed("provider", 7, Long.MAX_VALUE)),
                 new RegisterTimer("op", -1), new RegisterReceive("op", "type"),
                 new Release("op"), new RequestCancellation("op"))) {

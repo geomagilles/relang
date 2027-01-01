@@ -221,7 +221,7 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
                 return switch (name) {
                     case "id" -> execution.executionId();
                     case "createdAt" -> new ReLangTimestamp(execution.createdAt());
-                    case "parentId" -> ReLangNone.SINGLETON; // Only root executions can start today.
+                    case "parentId" -> execution.parentId() == null ? ReLangNone.SINGLETON : execution.parentId();
                     default -> throw new IllegalStateException("Unknown execution field " + name);
                 };
             }

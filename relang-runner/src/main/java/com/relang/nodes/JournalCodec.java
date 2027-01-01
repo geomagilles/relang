@@ -35,7 +35,7 @@ final class JournalCodec {
                     out.writeBoolean(e.deferred());
                 }
                 case Resume ignored -> out.writeByte(2);
-                case Cancel ignored -> out.writeByte(3);
+                case Cancel cancel -> out.writeByte(cancel.byParent() ? 13 : 3);
                 case SetBlockers e -> {
                     out.writeByte(4);
                     out.strings(e.blockers());
@@ -76,6 +76,20 @@ final class JournalCodec {
                     out.writeBoolean(e.noEffect());
                     out.writeBoolean(e.fenced());
                 }
+                case ChildReported e -> {
+                    out.writeByte(12);
+                    out.text(e.operationId());
+                    if (e.value() != null) {
+                        out.writeByte(1);
+                        out.value(e.value());
+                    } else if (e.panicId() != null) {
+                        out.writeByte(2);
+                        out.text(e.panicId());
+                    } else {
+                        out.writeByte(3);
+                        out.writeLong(e.canceledAt());
+                    }
+                }
                 case Withdrawn e -> {
                     out.writeByte(11);
                     out.text(e.operationId());
@@ -102,6 +116,16 @@ final class JournalCodec {
                 case 9 -> new Confirmed(in.text(), in.text(), in.value(), in.text());
                 case 10 -> new Invalidated(in.text(), in.text(), in.text(), in.flag(), in.flag());
                 case 11 -> new Withdrawn(in.text(), in.text());
+                case 12 -> {
+                    var operation = in.text();
+                    yield switch (in.readUnsignedByte()) {
+                        case 1 -> new ChildReported(operation, in.value(), null, null);
+                        case 2 -> new ChildReported(operation, null, in.text(), null);
+                        case 3 -> new ChildReported(operation, null, null, in.readLong());
+                        default -> throw new IllegalArgumentException("Unknown child outcome");
+                    };
+                }
+                case 13 -> new Cancel(true);
                 default -> throw new IllegalArgumentException("Unknown journal event");
             };
             return new Envelope(execution, id, timestamp, event);
@@ -144,6 +168,16 @@ final class JournalCodec {
                 }
                 case Release ignored -> out.writeByte(4);
                 case RequestCancellation ignored -> out.writeByte(5);
+                case Spawn c -> {
+                    out.writeByte(6);
+                    out.text(c.function());
+                    out.value(c.argument());
+                    var profile = IntegerLimits.validate(c.profile());
+                    out.writeInt(profile.getAccountingVersion());
+                    out.writeLong(profile.getMagnitudeBits());
+                    out.writeLong(profile.getNumericInputBytes());
+                    out.writeLong(profile.getSnapshotBytes());
+                }
             }
         });
     }
@@ -162,6 +196,9 @@ final class JournalCodec {
                 case 3 -> new RegisterReceive(operation, in.text());
                 case 4 -> new Release(operation);
                 case 5 -> new RequestCancellation(operation);
+                case 6 -> new Spawn(operation, in.text(), in.value(), IntegerLimits.validate(IntegerProfile.newBuilder()
+                        .setAccountingVersion(in.readInt()).setMagnitudeBits(in.readLong())
+                        .setNumericInputBytes(in.readLong()).setSnapshotBytes(in.readLong()).build()));
                 default -> throw new IllegalArgumentException("Unknown journal command");
             };
             return new Issued(id, command);

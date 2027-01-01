@@ -8,6 +8,10 @@ module, runtime, commands and replies. It supplies three deterministic handlers.
 a [local reply](reference-runner.md#local-http-replies). A command with
 no local handler stays outstanding.
 
+The example `WorkflowRunner` handles provider commands and rejects
+spawn operations. Use the [JVM worker](reference-recovery.md#managing-a-child)
+to manage child checkpoints.
+
 ## Starting and inspecting a run
 
 The two dispatches below start before the first wait. The test trace uses a

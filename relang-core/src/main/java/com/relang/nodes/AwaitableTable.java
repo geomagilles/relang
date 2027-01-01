@@ -28,6 +28,7 @@ public class AwaitableTable implements Serializable {
     // Local script defaults are lazy. Restoring a table or starting a durable event
     // must not consult ambient entropy or time before installing the host inputs.
     private String executionId;
+    private String parentId;
     private Long createdAt;
     private transient LongSupplier clock;
     private transient boolean managed;
@@ -47,6 +48,8 @@ public class AwaitableTable implements Serializable {
 
     void restoreResolutionOrder(long order) { resolutionSequence = Math.max(resolutionSequence, order); }
 
+    public String parentId() { return parentId; }
+    public void parentId(String id) { parentId = id; }
     public String executionId() {
         if (executionId == null) executionId = UUID.randomUUID().toString();
         return executionId;
@@ -146,6 +149,19 @@ public class AwaitableTable implements Serializable {
         for (var child : operation.children()) {
             parents.computeIfAbsent(child, ignored -> new ArrayList<>()).add(handle);
         }
+    }
+
+    public AwaitableHandle spawn(String function, ReLangList args) {
+        if (function.isBlank() || args == null) {
+            throw new IllegalArgumentException("Invalid spawn arguments");
+        }
+        var operation = new Operation(SPAWN, function, args, 0, 0, List.of());
+        operation.spawnProfile(IntegerLimits.current());
+        var encoded = StateValueCodec.toProto(args);
+        IntegerLimits.checkValue(encoded, operation.spawnProfile(), "spawn", "suspend");
+        // A child has no access to the parent handle table, even inside a nested value.
+        ManagedTransition.decode(encoded);
+        return nextOperation < 0 ? create(operation, now(), stepOperationId(executionId(), sequence)) : create(operation);
     }
 
     public AwaitableHandle pending() { return create(Operation.local()); }
@@ -423,11 +439,15 @@ public class AwaitableTable implements Serializable {
     }
 
     void close(boolean cancelExternal) {
+        close(cancelExternal, "owner");
+    }
+
+    void close(boolean cancelExternal, String reason) {
         for (var handle : handles.values()) {
             if (!handle.isPending()) continue;
             var kind = handle.operation().kind();
-            if (kind == TIMER || kind == RECEIVE || cancelExternal && kind == REQUEST) {
-                handle.requestCancellation("owner");
+            if (kind == TIMER || kind == RECEIVE || cancelExternal && (kind == REQUEST || kind == SPAWN)) {
+                handle.requestCancellation(reason);
             }
         }
     }

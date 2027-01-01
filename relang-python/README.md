@@ -162,6 +162,11 @@ Inspect `response.position` before using the returned state.
   checkpoint. Follow the diagnostic disposition or refusal reason. The SDK
   never automatically resubmits the event.
 
+For a [compiled child](../relang-docs/topics/reference-python.md#running-a-compiled-child),
+save `Response.spawns` with the parent state. Serialize `module.start_child`
+with cancellation in your store. Send the terminal outcome with
+`module.report_child`. The managed runner rejects spawn operations.
+
 ## Drive a managed execution
 
 Open `Runner(source, path, bindings)` in an async context. Use an absolute

@@ -102,6 +102,20 @@ public class ResumableState implements Serializable {
                 .setStartEntry(entry).setStartArguments(arguments).build();
     }
 
+    void startChild(ResumableStateProto parent, AwaitableHandleProto handle, AwaitableTable table) {
+        var owner = parent.getHeader();
+        var operation = handle.getOperation();
+        table.parentId(owner.getExecutionId());
+        capture(parent.getSourceHash(), owner.getBindingVersion(), null, table, null);
+        var child = header.toBuilder().setParentExecutionId(owner.getExecutionId())
+                .setChildOrdinal(handle.getSequence() - 1).setChildFunction(operation.getName())
+                .addAllChildArguments(operation.getArgument().getListValue().getElementsList());
+        if (owner.hasStartEntry()) {
+            child.setStartEntry(owner.getStartEntry()).setStartArguments(owner.getStartArguments());
+        }
+        header = child.build();
+    }
+
     public boolean starting() { return header.getLifecycle().equals("RUNNING"); }
     public boolean hostBlocked() { return header.getHostBlockersCount() != 0; }
 
@@ -112,7 +126,7 @@ public class ResumableState implements Serializable {
     void advanceRevision(boolean canceled) {
         var next = header.toBuilder().setStateVersion(Math.incrementExact(header.getStateVersion()))
                 .setCapturedAt(awaitableTable.now());
-        if (canceled) next.setLifecycle("CANCELED").clearHostBlockers();
+        if (canceled) next.setLifecycle("CANCELED").setCanceledAt(next.getCapturedAt()).clearHostBlockers();
         header = next.build();
     }
 
@@ -128,7 +142,7 @@ public class ResumableState implements Serializable {
     }
 
     void cancelStart() {
-        header = header.toBuilder().setLifecycle("CANCELED").build();
+        header = header.toBuilder().setLifecycle("CANCELED").setCanceledAt(header.getCapturedAt()).build();
     }
 
     void panic(PanicRecord record) {
@@ -237,12 +251,20 @@ public class ResumableState implements Serializable {
         require(header.hasStartEntry() == header.hasStartArguments()
                 && (!header.hasStartEntry() || !header.getStartEntry().isBlank() && !header.getStartArguments().isBlank()),
                 "Invalid root start record");
+        require(header.hasParentExecutionId() == header.hasChildFunction()
+                && header.hasChildFunction() == header.hasChildOrdinal()
+                && (!header.hasChildFunction() ? header.getChildArgumentsCount() == 0
+                : !header.getParentExecutionId().isBlank() && !header.getChildFunction().isBlank()
+                && header.getParentExecutionId().equals(awaitableTable.parentId()) && header.getChildOrdinal() >= 0
+                && header.getExecutionId().equals(AwaitableTable.stepOperationId(
+                        header.getParentExecutionId(), header.getChildOrdinal()))), "Invalid child start record");
         var blockers = new HashSet<String>();
         for (var blocker : header.getHostBlockersList()) {
             require(!closed() && blockers.add(blocker) && (blocker.equals("InvalidPolicy") || blocker.equals("ResourceLimit")),
                     "Invalid suspension reason");
         }
         var phase = header.getLifecycle();
+        require(header.hasCanceledAt() == phase.equals("CANCELED"), "Invalid cancellation lifecycle");
         require(header.hasPanic() == phase.equals("PANICKED"), "Invalid panic lifecycle");
         try {
             IntegerLimits.validate(header.getIntegerProfile());
@@ -251,7 +273,7 @@ public class ResumableState implements Serializable {
             throw new SnapshotException(header, invalid.getMessage());
         }
         require(switch (phase) {
-            case "RUNNING" -> header.hasStartEntry() && awaitedHandleId == null && isEmpty()
+            case "RUNNING" -> (header.hasStartEntry() || header.hasChildFunction()) && awaitedHandleId == null && isEmpty()
                     && awaitableTable.getAll().isEmpty() && !closed();
             case "WAITING" -> awaitedHandleId != null && awaitableTable.get(awaitedHandleId) != null && !isEmpty() && !closed();
             case "CHECKPOINT" -> false; // Reserved by contract 08. Only operation waits can have saved frames.
@@ -262,6 +284,10 @@ public class ResumableState implements Serializable {
             default -> false;
         }, "Invalid lifecycle or awaited handle");
         var graph = new FailureGraph(false);
+        for (var argument : header.getChildArgumentsList()) {
+            IntegerLimits.checkValue(argument, header.getIntegerProfile(), "child", "reject");
+            validateValue(ManagedTransition.decode(argument), graph);
+        }
         for (var frame : frames) {
             frame.getLocals().values().forEach(value -> validateValue(value, graph));
             frame.validatePositions(awaitedHandleId);
@@ -277,6 +303,15 @@ public class ResumableState implements Serializable {
             validateValue(handle.getResult(), graph);
             validateValue(op.argument(), graph);
             if (op.kind() == Operation.Kind.TIMER) validateTimer(handle);
+            require((op.kind() == Operation.Kind.SPAWN) == (op.spawnProfile() != null), "Missing or unexpected spawn profile");
+            if (op.kind() == Operation.Kind.SPAWN) {
+                require(op.argument() instanceof ReLangList && !op.name().isBlank() && op.deadline() == 0
+                        && op.maxAttempts() == 0 && handle.getId().equals(AwaitableTable.stepOperationId(
+                        header.getExecutionId(), handle.sequence() - 1)), "Invalid child intent");
+                var arguments = StateValueCodec.toProto(op.argument());
+                IntegerLimits.checkValue(arguments, op.spawnProfile(), "spawn", "reject");
+                ManagedTransition.decode(arguments);
+            }
             require(!handle.getId().isBlank() && handle.sequence() > 0 && orders.add(handle.sequence()), "Invalid handle identity");
             require(handle.observations() >= 0 && (!handle.isPending() || handle.observations() == 0), "Invalid read count");
             require(handle.isPending() ? handle.resolutionOrder() == 0 : handle.resolutionOrder() > 0, "Invalid resolution order");
@@ -285,9 +320,12 @@ public class ResumableState implements Serializable {
             var composite = op.kind() == Operation.Kind.AND || op.kind() == Operation.Kind.OR;
             require(switch (handle.cancellationReason()) {
                 case "" -> true;
-                case "owner" -> closed() && (op.kind() == Operation.Kind.REQUEST
+                case "owner", "parent" -> closed()
+                        && (handle.cancellationReason().equals("owner") || header.hasChildFunction() && phase.equals("CANCELED"))
+                        && (op.kind() == Operation.Kind.REQUEST || op.kind() == Operation.Kind.SPAWN
                         || handle.isPending() && (op.kind() == Operation.Kind.TIMER || op.kind() == Operation.Kind.RECEIVE));
                 case "requested" -> switch (op.kind()) {
+                    case SPAWN -> true;
                     case REQUEST -> !handle.isPending() || op.uncertain();
                     case TIMER, RECEIVE -> handle.isFailed();
                     default -> false;
@@ -396,6 +434,7 @@ public class ResumableState implements Serializable {
         }
         if (awaitableTable == null) awaitableTable = new AwaitableTable();
         awaitableTable.executionId(header.getExecutionId());
+        if (header.hasParentExecutionId()) awaitableTable.parentId(header.getParentExecutionId());
         awaitableTable.createdAt(header.getCreatedAt());
         validate(checkpointProjection);
         require(!checksum.isEmpty() && checksum.equals(toProto().getChecksum()), "Corrupt checkpoint checksum");

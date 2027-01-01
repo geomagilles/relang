@@ -38,6 +38,7 @@ final class ManagedInbox {
         var envelope = JournalCodec.envelope(input.getEnvelope());
         switch (envelope.event()) {
             case Start start -> start.arguments().forEach(ManagedTransition::decode);
+            case ChildReported child when child.value() != null -> ManagedTransition.decode(child.value());
             case Completion reply -> ManagedTransition.decode(reply.value());
             case Confirmed receipt -> ManagedTransition.decode(receipt.value());
             case SignalAccepted signal -> ManagedTransition.decode(signal.value());
@@ -101,7 +102,8 @@ final class ManagedInbox {
                 }
                 return change.setAction(CONSUME).build();
             }
-            require(closed || isControl(ledger, ticket.input().event()));
+            require(closed || isControl(ledger, ticket.input().event())
+                    || !ledger.hasPosition() && !ledger.hasPending() && ticket.input().event() instanceof Start);
             checkVerdict(ledger, ticket.input().event());
         } else {
             require(commands.isEmpty());
@@ -122,6 +124,7 @@ final class ManagedInbox {
 
     static String evidenceTarget(Event event) {
         return switch (event) {
+            case ChildReported e -> e.operationId();
             case Confirmed e -> e.operationId();
             case Invalidated e -> e.operationId();
             case Withdrawn e -> e.operationId();
@@ -134,7 +137,7 @@ final class ManagedInbox {
             return previous.hasPending()
                     && evidenceTarget(JournalCodec.envelope(previous.getPending().getEnvelope()).event()) != null;
         }
-        return event instanceof Cancel || event instanceof SetBlockers || event instanceof Confirmed
+        return event instanceof Cancel || event instanceof SetBlockers || event instanceof Confirmed || event instanceof ChildReported
                 || event instanceof Invalidated || event instanceof Withdrawn;
     }
 
@@ -216,6 +219,11 @@ final class ManagedInbox {
                 require(excluded ? timer.operation().kind() == Operation.Kind.REQUEST : !timer.operation().uncertain());
                 continue;
             }
+            if (event instanceof ChildReported child) {
+                var spawn = table.get(child.operationId());
+                require(spawn != null && spawn.isPending() && spawn.operation().kind() == Operation.Kind.SPAWN);
+                continue;
+            }
             var receipt = (Confirmed) event;
             var handle = table.get(receipt.operationId());
             require(handle != null && handle.isPending() && handle.operation().uncertain()
@@ -229,6 +237,9 @@ final class ManagedInbox {
                 require(handle != null);
                 var op = handle.operation();
                 switch (command) {
+                    case Spawn spawn -> require(registrations.add(spawn.operationId()) && op.kind() == Operation.Kind.SPAWN
+                            && spawn.function().equals(op.name()) && spawn.argument().equals(StateValueCodec.toProto(op.argument()))
+                            && spawn.profile().equals(op.spawnProfile()));
                     case Dispatch d -> {
                         require(registrations.add(d.operationId()) && op.kind() == Operation.Kind.REQUEST
                                 && d.action().equals(op.name()) && d.argument().equals(StateValueCodec.toProto(op.argument()))
@@ -244,18 +255,18 @@ final class ManagedInbox {
                     case Release release -> require(handle.cancellationRequested()
                             && (op.kind() == Operation.Kind.TIMER || op.kind() == Operation.Kind.RECEIVE));
                     case RequestCancellation cancellation -> require(handle.cancellationRequested()
-                            && op.kind() == Operation.Kind.REQUEST);
+                            && (op.kind() == Operation.Kind.REQUEST || op.kind() == Operation.Kind.SPAWN));
                 }
             }
         }
         for (var handle : table.getAll().values()) {
             if (!handle.isPending() || handle.cancellationRequested()) continue;
             if (state.header().hasPanic()) require(switch (handle.operation().kind()) {
-                case REQUEST, TIMER, RECEIVE -> false;
+                case REQUEST, TIMER, RECEIVE, SPAWN -> false;
                 default -> true;
             });
             switch (handle.operation().kind()) {
-                case REQUEST, TIMER, RECEIVE -> require(registrations.contains(handle.getId()));
+                case REQUEST, TIMER, RECEIVE, SPAWN -> require(registrations.contains(handle.getId()));
                 default -> { }
             }
         }
@@ -325,7 +336,7 @@ final class ManagedInbox {
         for (var input : ledger.getRetainedList()) {
             var retained = ticket(inbox, input);
             require(ledger.hasPosition() && ledger.hasPending() && input.hasAcceptedAt() && !input.getParked()
-                    && (retained.input().event() instanceof Confirmed
+                    && (retained.input().event() instanceof Confirmed || retained.input().event() instanceof ChildReported
                     || retained.input().event() instanceof TimerFired tick && tick.firedAt() == retained.acceptedAt()
                     && deadlines.add(tick.operationId())
                     && (retained.sourceId().equals(excludedDeadline(retained.input())) || operations.add(tick.operationId())))

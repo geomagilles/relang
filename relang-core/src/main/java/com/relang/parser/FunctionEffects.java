@@ -131,7 +131,10 @@ public final class FunctionEffects {
                     guarded |= value.exitsEarly;
                 }
             }
-            declaration.body().uses.add(new Use(target, null, guarded));
+            // Only the argument binder runs in the parent. The child's own waits,
+            // reads and calls have no effect on the parent's continuation.
+            if (call.SPAWN() != null) target.add(Effect.WORK, call.SPAWN().getSymbol());
+            else declaration.body().uses.add(new Use(target, null, guarded));
         }
 
         // Each node only gains facts. Even recursive edges can enqueue a caller

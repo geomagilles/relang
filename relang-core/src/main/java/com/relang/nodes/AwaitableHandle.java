@@ -39,7 +39,7 @@ public class AwaitableHandle implements TruffleObject, Serializable {
     public String cancellationReason() { return cancellationReason; }
 
     public void requestCancellation(String reason) {
-        if (!reason.equals("requested") && !reason.equals("owner")) {
+        if (!reason.equals("requested") && !reason.equals("owner") && !reason.equals("parent")) {
             throw new IllegalArgumentException("Invalid cancellation reason");
         }
         if (!cancellationRequested()) cancellationReason = reason;
@@ -150,6 +150,7 @@ public class AwaitableHandle implements TruffleObject, Serializable {
                     throw new IllegalArgumentException("Unconfirmed cancellation verdict");
                 }
             }
+            case SPAWN -> SpawnSupport.checkFailure(owner.executionId(), id, operation.name(), failure);
             case RECEIVE, TIMER -> {
                 TransitionEngine.checkAction(failure, owner.executionId(), id, actionType(), actionName());
                 if (!failure.getMessage().equals("ActionCanceled")) throw new IllegalArgumentException("Invalid local failure");

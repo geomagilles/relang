@@ -303,7 +303,8 @@ expr
     | 'match' expr '{' matchArm[false]+ '}'         # ExprMatchSubject
     | 'match' '{' matchArm[true]+ '}'              # ExprMatchSubjectless
     | {intParseCall()}? ID '.' ID '(' callArguments? ')'         # ExprIntParse
-    | {sameLine(1, 2)}? ID '(' callArguments? ')'                  # ExprCall
+    | {_input.LA(1) == SPAWN ? sameLine(2, 3) : sameLine(1, 2)}?
+      SPAWN? ID '(' callArguments? ')'                            # ExprCall
     | {allowsTrailingLambda()}? ID ({sameLine(-1, 1)}? '(' callArguments? ')')? trailingLambda # ExprTrailingLambda
     | ID                                                          # ExprId
     | INT                                                         # ExprInt
@@ -361,7 +362,8 @@ CONST : 'const' {module}? ;
 IMPORT : 'import' {module}? ;
 EXPORT : 'export' {module}? ;
 FROM : 'from' {module}? ;
-MODULE_RESERVED : ('spawn' | 'is' | 'Map') {module}? ;
+SPAWN : 'spawn' ;
+MODULE_RESERVED : ('is' | 'Map') {module}? ;
 REMOVED_CAST : 'as!' ;
 fragment DIGITS : [0-9] ('_'? [0-9])* ;
 fragment EXP : [eE] [+-]? DIGITS ;

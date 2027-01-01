@@ -373,6 +373,17 @@ exports.run = async () => {
     await settings.update('collectionTypes', true, vscode.ConfigurationTarget.Workspace);
     await replace(effects.replace('rows()', 'rows(7)'));
     await expectHints(rows, [[rows + 7, ': [Int]']]);
+    const spawn = syntaxFixture('spawn.re');
+    const childArgument = spawn.lastIndexOf('icon');
+    await replace(spawn.slice(0, childArgument));
+    await expectDiagnostics(/^RL1/);
+    await replace(spawn.slice(0, childArgument) + '42)');
+    await expectDiagnostics(/^RL2001$/, new vscode.Range(0, childArgument, 0, childArgument + 2));
+    await checkScopes('spawn.re', {'keyword.control': ['await', 'spawn']});
+    const childHover = await executionHover(spawn.lastIndexOf('child'));
+    assert.ok(childHover.some(text => text.includes('Awaitable') && text.includes('does not suspend, impure')),
+        JSON.stringify(childHover));
+    await expectHints(spawn.indexOf('spawn'), []);
     const handles = syntaxFixture('handle-sources.re');
     await replace(handles.slice(0, handles.indexOf('1ms') + 3));
     await expectDiagnostics(/^RL1/);

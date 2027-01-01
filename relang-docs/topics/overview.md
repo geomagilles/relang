@@ -27,8 +27,8 @@ to [waiting for a result](reference-awaitables.md).
 
 These pages document the interpreter in this checkout. The
 [ReLang v0.1 specification](https://github.com/geomagilles/relang/blob/specs/specs/v0.1/README.md)
-defines the target language. Some examples in that specification use distributed
-`spawn` or HTTP bindings that this interpreter does not accept.
+defines the target language. To run [child executions](reference-spawn.md),
+choose a host that manages both parent and child checkpoints.
 To save a run, supply a [Start event](reference-cli.md#managed-events)
 with `--input` and choose a checkpoint with `--state-out`. Each subsequent
 transition needs an explicit event.

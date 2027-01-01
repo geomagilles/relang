@@ -942,6 +942,10 @@ public final class WorkflowRunner implements AutoCloseable {
     }
 
     private void checkJournal(Journal journal, StepResponse response) throws IOException {
+        // This provider outbox has no child store or creation fence. Never publish a spawn as an action.
+        if (response.getState().getOperationsList().stream().anyMatch(op -> op.getCommand().getIsSpawn())) {
+            throw new IOException("Child creation requires a spawn-capable host");
+        }
         checkAttempts(journal, response);
         var keys = new java.util.HashSet<String>();
         int outstanding = 0;

@@ -122,6 +122,7 @@ record ExecutionTrace(Consumer<String> sink) {
         if (!phase.equals("duplicate")) line.addProperty("timestamp", input.timestamp());
         line.addProperty("event", input.event().getClass().getSimpleName());
         var target = switch (input.event()) {
+            case ChildReported e -> e.operationId();
             case Completion e -> e.operationId();
             case TimerFired e -> e.operationId();
             case SignalMatched e -> e.operationId();

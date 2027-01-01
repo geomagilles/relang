@@ -37,6 +37,7 @@ final class FailureGraph {
         // Compare with all retained evidence before the journal admits the event.
         var retained = new FailureGraph(false);
         retained.identities.putAll(graph.identities);
+        for (var argument : state.header().getChildArgumentsList()) retained.accept(ManagedTransition.decode(argument));
         retained.accept(state.terminalResult());
         for (var frame : state.framesInnermostFirst()) frame.getLocals().values().forEach(retained::accept);
         for (var handle : table.getAll().values()) {

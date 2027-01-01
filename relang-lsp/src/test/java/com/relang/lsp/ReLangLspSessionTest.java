@@ -905,6 +905,19 @@ class ReLangLspSessionTest {
             assertEquals(1, positions.size());
             assertHint(positions, 0, 0, results + "outcomes".length(), ": [Failure | Int]");
 
+            var spawn = Files.readString(fixture.resolve("spawn.re")).strip();
+            int argument = spawn.lastIndexOf("icon");
+            change(7, spawn.substring(0, argument));
+            assertTrue(diagnostics(7).getFirst().get("code").getAsString().startsWith("RL1"));
+            change(8, spawn.substring(0, argument) + "42)");
+            assertError(8, "RL2001", argument, 2);
+            change(9, spawn);
+            assertTrue(diagnostics(9).isEmpty());
+            assertEquals("child → String\nmay suspend, impure", effectHover(URI, 0, spawn.indexOf("child"), 5));
+            assertEquals("child → Awaitable<String, *String>\ndoes not suspend, impure",
+                    effectHover(URI, 0, spawn.lastIndexOf("child"), 5));
+            assertTrue(hints(URI, range(0, 0, spawn.length())).isEmpty());
+
             Files.createDirectory(root.resolve("shop"));
             for (var file : java.util.List.of("catalog.relang", "shop/items.relang")) {
                 Files.copy(fixture.resolve("modules").resolve(file), root.resolve(file));

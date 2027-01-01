@@ -17,7 +17,7 @@ public final class StepProtocol {
 
     public static boolean supports(Event event) {
         return event instanceof Start || event instanceof Resume || event instanceof SetBlockers
-                || event instanceof Cancel || event instanceof Completion
+                || event instanceof Cancel || event instanceof Completion || event instanceof ChildReported
                 || event instanceof SignalAccepted || event instanceof SignalMatched
                 || event instanceof TimerFired || event instanceof Tick || event instanceof NoEffect;
     }
@@ -29,7 +29,7 @@ public final class StepProtocol {
             case START -> new Start(request.getStart(), request.getArgumentsList(), request.getBlockersList(),
                     request.getDeferStart());
             case RESUME -> new Resume();
-            case CANCEL -> new Cancel();
+            case CANCEL -> new Cancel(request.getCanceledByParent());
             case SET_BLOCKERS -> new SetBlockers(request.getSetBlockers().getBlockersList());
             case SIGNAL_ACCEPTED -> new SignalAccepted(request.getSignalAccepted().getSignalId(),
                     request.getSignalAccepted().getType(), request.getSignalAccepted().getValue());
@@ -38,6 +38,7 @@ public final class StepProtocol {
             case TIMER_FIRED -> new TimerFired(request.getTimerFired().getOperationId(), request.getTimerFired().getFiredAt());
             case TICK -> new Tick(request.getTick().getFiredAt(), request.getTick().getExcludedOperationIdsList());
             case NO_EFFECT -> new NoEffect(request.getNoEffect().getOperationId(), request.getNoEffect().getFailure());
+            case CHILD_REPORTED -> childReport(request.getChildReported());
             case COMPLETION -> {
                 var reply = request.getCompletion();
                 StepProgram.validateCompletion(reply);
@@ -52,6 +53,31 @@ public final class StepProtocol {
         return event;
     }
 
+    static ChildReported childReport(StepProtos.ChildReported wire) {
+        if (!wire.getUnknownFields().asMap().isEmpty()) throw new StepException(INVALID_REQUEST, "Invalid child report");
+        try {
+            return new ChildReported(wire.getOperationId(), wire.hasValue() ? wire.getValue() : null,
+                    wire.hasPanicId() ? wire.getPanicId() : null, wire.hasCanceledAt() ? wire.getCanceledAt() : null);
+        } catch (IllegalArgumentException invalid) {
+            throw new StepException(INVALID_REQUEST, invalid.getMessage(), invalid);
+        }
+    }
+
+    /** The host must fence creation against cancellation and persist at most one start per identity. */
+    public static StepRequest childStart(StepState parent, String operationId, long nowMillis) {
+        var op = parent.getOperationsList().stream().filter(o -> o.getCommand().getOperationId().equals(operationId))
+                .findFirst().orElseThrow(() -> new StepException(INVALID_REQUEST, "Unknown child"));
+        var command = op.getCommand();
+        if (!command.getIsSpawn() || op.getCancellationRequested() || !op.getReplyDigest().isEmpty()) {
+            throw new StepException(INVALID_REQUEST, "Ineligible child");
+        }
+        return StepRequest.newBuilder().setStart(operationId).setNowMillis(nowMillis)
+                .setIntegerProfile(command.getSpawnProfile())
+                .setChild(StepProtos.ChildOrigin.newBuilder().setParentId(parent.getExecutionId())
+                        .setOrdinal(op.getOrdinal()).setFunction(command.getAction()))
+                .addAllArguments(command.getArgument().getListValue().getElementsList()).build();
+    }
+
     /** Pass null only for a new root. StepProgram performs module, state and value checks before evaluation. */
     public static StepRequest request(StepState previous, Event event, long nowMillis) {
         if ((previous == null) != (event instanceof Start)) {
@@ -63,7 +89,7 @@ public final class StepProtocol {
             case Start start -> request.setStart(start.executionId()).addAllArguments(start.arguments())
                     .addAllBlockers(start.blockers()).setDeferStart(start.deferred());
             case Resume ignored -> request.setResume(Continue.getDefaultInstance());
-            case Cancel ignored -> request.setCancel(Continue.getDefaultInstance());
+            case Cancel cancel -> request.setCancel(Continue.getDefaultInstance()).setCanceledByParent(cancel.byParent());
             case SetBlockers update -> request.setSetBlockers(
                     StepProtos.SetBlockers.newBuilder().addAllBlockers(update.blockers()));
             case SignalAccepted signal -> request.setSignalAccepted(StepProtos.SignalAccepted.newBuilder()
@@ -77,6 +103,13 @@ public final class StepProtocol {
                     .addAllExcludedOperationIds(tick.excludedOperationIds()));
             case NoEffect proof -> request.setNoEffect(StepProtos.NoEffect.newBuilder()
                     .setOperationId(proof.operationId()).setFailure(proof.failure()));
+            case ChildReported report -> {
+                var wire = StepProtos.ChildReported.newBuilder().setOperationId(report.operationId());
+                if (report.value() != null) wire.setValue(report.value());
+                else if (report.panicId() != null) wire.setPanicId(report.panicId());
+                else wire.setCanceledAt(report.canceledAt());
+                request.setChildReported(wire);
+            }
             case Completion reply -> request.setCompletion(StepProtos.Completion.newBuilder()
                     .setOperationId(reply.operationId()).setValue(reply.value()));
             default -> throw new StepException(INVALID_REQUEST, "Unsupported compiled event");
@@ -128,7 +161,14 @@ public final class StepProtocol {
                     if (operation.getCancellationRequested() && !previous.getOperations(i).getCancellationRequested()) {
                         commands.add(new RequestCancellation(dispatch.getOperationId()));
                     }
+                } else if (dispatch.getIsSpawn() && operation.getCancellationRequested()) {
+                    commands.add(new RequestCancellation(dispatch.getOperationId()));
                 } else if (!operation.getCancellationRequested() && operation.getReplyDigest().isEmpty()) {
+                    if (dispatch.getIsSpawn()) {
+                        commands.add(new Spawn(dispatch.getOperationId(), dispatch.getAction(),
+                                dispatch.getArgument(), dispatch.getSpawnProfile()));
+                        continue;
+                    }
                     var policy = dispatch.hasMaxAttempts()
                             ? new External(dispatch.getBindingVersion(), dispatch.getMaxAttempts(),
                                     dispatch.getDelayMillis(), dispatch.hasDeadlineMillis() ? dispatch.getDeadlineMillis() : null)
