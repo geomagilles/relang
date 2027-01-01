@@ -122,15 +122,18 @@ final class WorkerOutbox {
         // Check the lease only after selecting the head. Filtering leased rows here would skip a gap.
         Claim head;
         try (var select = connection.prepareStatement("""
-                SELECT record_id, payload, expires_at FROM worker_outbox
+                SELECT record_id, payload, expires_at, deadline FROM worker_outbox
                 JOIN worker_record USING (execution_id, kind, record_id)
-                WHERE execution_id = ? AND sent = 0 AND withdrawn = 0 ORDER BY revision, ordinal LIMIT 1
+                LEFT JOIN worker_due USING (execution_id, operation_id)
+                WHERE execution_id = ? AND sent = 0 AND withdrawn = 0 ORDER BY revision, worker_record.ordinal LIMIT 1
                 """)) {
             select.setString(1, execution);
             try (var row = select.executeQuery()) {
                 if (!row.next()) return null;
                 long expiry = row.getLong(3);
                 if (!row.wasNull() && expiry > now) return null;
+                long deadline = row.getLong(4);
+                if (!row.wasNull() && deadline <= now) return null;
                 head = new Claim(execution, row.getString(1), UUID.randomUUID().toString(),
                         ByteString.copyFrom(row.getBytes(2)));
             }
@@ -140,7 +143,7 @@ final class WorkerOutbox {
                 WHERE execution_id = ? AND record_id = ? AND sent = 0 AND (lease IS NULL OR expires_at <= ?)
                 """)) {
             update.setString(1, head.token());
-            update.setLong(2, Math.addExact(now, LEASE_MILLIS));
+            update.setLong(2, now > Long.MAX_VALUE - LEASE_MILLIS ? Long.MAX_VALUE : now + LEASE_MILLIS);
             update.setString(3, execution);
             update.setString(4, head.id());
             update.setLong(5, now);

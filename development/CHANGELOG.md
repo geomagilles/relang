@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 2027-01-01 — Schedule durable timers and deadlines
+
+[084](versions/084-worker-timers/verification.md) The JVM worker queues explicit timer firings and deadline ticks and preserves inputs during deployment policy repair.
+
 ### 2027-01-01 — Map lists in order across suspension
 
 [045](versions/045-immediate-map/verification.md) List `map` resumes at the active item with earlier results intact. RL2031 warns about waiting for a fresh request on each item.
