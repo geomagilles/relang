@@ -890,6 +890,9 @@ public final class StepProgram {
             // dispatch identities, deadlines and any arguments still awaiting a reply.
             var image = state.toBuilder().clearResolutionCount();
             for (var operation : image.getOperationsBuilderList()) {
+                if (operation.hasChildTimeoutAt()) {
+                    operation.clearChildTimeoutAt().clearCancellationRequested().clearCancellationReason();
+                }
                 if (!operation.getReplyDigest().isEmpty()) {
                     operation.clearReplyDigest().clearArgumentDigest().clearFailed().clearResolutionOrder();
                 }

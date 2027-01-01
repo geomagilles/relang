@@ -49,3 +49,12 @@ PR review and verifyAll pending.
 compiled SpawnScenario, runnerTest, shared library and installed Python
 wheel for independent timer and deadline observations, first-winner
 replay, timeout cancellation and a delayed child report.
+
+## 2027-01-01 UTC — PR #120 review
+
+Reproduced TOO_LARGE in StepClosedTest with twelve child timeouts
+settling after success at the snapshot limit. Discount only the new
+timeout evidence and its cancellation fields in the closed ledger.
+Reload and duplicate tick passed alongside ChildDeadlineStepTest.
+Expanded RFC 026 with managed and compiled wire changes and refusal
+behavior. Repeated verifyFast passed including 275 conformance cases.
