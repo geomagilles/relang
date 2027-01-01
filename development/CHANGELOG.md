@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 2027-01-01 — Define the worker boundary and Lemline reuse
+
+[076](versions/076-worker-boundary/verification.md) The JVM WorkerEngine validates compiled state without advancing it and applies one explicit input through Core.
+
 ### 2027-01-01 — Replayable random values
 
 [044](versions/044-replay-random/verification.md) adds `random(): Float`. Draws use the execution ID and a saved

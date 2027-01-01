@@ -38,3 +38,21 @@ targets the JVM.
 ## 2027-01-01 UTC — PR #122 review
 
 Added script and named entry compilation, IOException handling and recovery with the original Core build. Checked the overloads and identity guard, reran :relang-docs:checkExamples and cleared the independent documentation recheck.
+
+## 2027-01-01 UTC — Standard verification
+
+Claude cleared `d6d59b530fb8d0c14837f090cac4e91126263b27`. Ran
+`./gradlew --no-daemon --continue verifyAll` on that revision in the
+environment above. All required checks passed including 275 JVM cases,
+packaged editors and Writerside. Optional Kotlin configuration and searchable
+options tasks skipped. TextMate and native default tests have no sources.
+Dedicated tokenization checks passed. Native execution remains deferred
+to 088. Only development records changed afterward.
+
+Writerside passed 181 inspections and IntelliJ passed 43 tests. VS Code
+reported a marketplace receipt warning but the installed extension tests passed.
+Under RFC 008 the existing managed CLI and file journal stay in the runner.
+RFC 009 keeps the combined native library edge unchanged. This JVM adapter
+delegates to StepProgram.step and its terminal projections. No amendment
+is needed for 076. Revisit ownership before transferring coordination in 083.
+Storage, transport, outbox, fencing and scheduling remain planned work.
