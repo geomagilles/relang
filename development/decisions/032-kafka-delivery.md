@@ -7,6 +7,10 @@ and the [snapshot policy](../../specs/v0.1/contracts/05-snapshot-rfc-policy.md).
 Precreate a topic per deployment and destination. Use a stable group
 per subscription. Send UTF-8 execution keys and opaque RFC 029 values,
 with idempotent production and all in-sync replicas acknowledging.
+Production durability assumes replicated storage. Use three replicas,
+min.insync.replicas=2 and disabled unclean leader election. A lone
+in-sync replica could otherwise confirm a command that disappears with
+its disk. Keep the intent pending when the required quorum is unavailable.
 Allow 65 MiB for requests, topic batches, replication and consumer
 fetches to accommodate a 64 MiB frame with its key and metadata.
 A lost confirmation can still lead to duplicate publications. Treat a
@@ -18,7 +22,8 @@ Poll one record at a time. Disable automatic commits. Commit the next
 offset after the acknowledged prefix of each partition. Count later
 successes against capacity while gaps remain. Retry rewinds the partition
 to the failed record and invalidates outstanding attempts at and after
-that offset. Discard local attempts on revocation. Keep group offsets
+that offset. Discard local attempts on revocation. A rebalance may
+revoke all partitions, including ones assigned back. Keep group offsets
 outside Core and require durable sink writes before acknowledgment.
 No atomic commit across PostgreSQL and Kafka.
 

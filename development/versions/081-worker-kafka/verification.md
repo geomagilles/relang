@@ -33,3 +33,11 @@ verification pending.
 candidate to compare Core interpreter and compiled step recovery,
 the managed runner, shared library and Python hosts. The worker module
 targets the JVM.
+
+## 2027-01-01 UTC — PR #127 review
+
+Updated the reference and RFC to state production replication assumptions,
+retention of unconfirmed intents and handling of revoked attempts on
+partitions assigned back. The single-node fixture does not test replica
+failover. Independent documentation review and :relang-docs:checkExamples
+passed. No runtime changes.

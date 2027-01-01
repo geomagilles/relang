@@ -379,8 +379,16 @@ Allow at least that much in `replica.fetch.max.bytes`,
 The adapter sets its producer request and consumer fetch limits to 65 MiB.
 Keep the broker request limit above the batch size.
 
-Create a dedicated, non-compacted topic for each deployment and destination. For
-example, publish commands to `orders-prod-commands` and replies to
+Create a dedicated, non-compacted topic for each deployment and destination.
+For production, use a replication factor of three, set
+`min.insync.replicas=2` and disable unclean leader election.
+The producer waits for all in-sync replicas. Without a minimum of two,
+a single copy can satisfy that acknowledgment and loss of its disk can
+lose a confirmed command. With these settings, if too few replicas
+remain in sync and publication fails, keep the intent pending and retry.
+The single-broker test fixture has no replica redundancy.
+
+For example, publish commands to `orders-prod-commands` and replies to
 `orders-prod-events`. Give the consumers of each destination their
 own group. Reopen with the same group ID to resume from committed
 offsets. A new group starts at the earliest available records.
@@ -422,3 +430,9 @@ later attempts there. If it closes or loses the partition while 10 is
 outstanding, 11 also remains uncommitted. Expect another delivery
 of 11 and recognize it by its message ID and bytes. Never use Kafka
 offsets as workflow identities.
+
+A group rebalance can invalidate every outstanding delivery, even on a
+partition the same consumer gets back. For example, when a second worker
+joins, the first can lose its attempts on both partitions while keeping
+one partition after reassignment. If settlement reports an inactive
+delivery, poll for a replacement and deduplicate any repeated handoff.
