@@ -8,12 +8,22 @@ the work requested by the program.
 
 ## Loading and validating
 
+Compile a script with `com.relang.bytecode.StepProgram.compile(source)`.
+For a named entry use `StepProgram.compileModule(module, source, entry)`
+or `StepProgram.compileModule(bundle, entry)` for a bundle with imports.
+Use the same build for the compiler and worker.
+
 Pass the compiled module bytes to `WorkerEngine.load(compiledModule)`.
 Keep those bytes with the execution. After a restart, load the same
 module and call `validate(savedState)` with its `StepState`.
 Validation checks that Core can restore the position. It returns no
 commands and consumes no event, even if a timer is overdue.
-A mismatched module causes a `StepException`.
+If the Core build fingerprint has changed, `load` throws an `IOException` before validation.
+Recover the original Core build and compiled module to resume saved executions.
+Recompiling with the new build cannot restore their identity. See
+[Runtime compatibility](explanation-runtime-versioning.md).
+If the module loads but the state belongs to another module,
+`validate` throws a `StepException`.
 
 A [managed worker snapshot](reference-state-format.md) uses a different
 format. Use [DurableWorker](reference-recovery.md) for a file journal

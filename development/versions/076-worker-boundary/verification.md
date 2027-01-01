@@ -34,3 +34,7 @@ verification pending.
 candidate to compare Core interpreter and compiled step recovery,
 the managed runner, shared library and Python hosts. The worker module
 targets the JVM.
+
+## 2027-01-01 UTC — PR #122 review
+
+Added script and named entry compilation, IOException handling and recovery with the original Core build. Checked the overloads and identity guard, reran :relang-docs:checkExamples and cleared the independent documentation recheck.
