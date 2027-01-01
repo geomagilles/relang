@@ -14,6 +14,11 @@ import java.util.Optional;
 
 /** Durable receipts and intents. Only trusted host code supplies compiled modules. */
 public final class WorkerStore {
+    /** Permanent identity conflict. Keep the existing bytes and quarantine the changed delivery. */
+    public static final class InputConflict extends SQLException {
+        InputConflict() { super("Conflicting input identity"); }
+    }
+
     public enum Kind { INPUT, EVIDENCE, INTENT }
 
     public record Entry(String id, ByteString payload) {
@@ -23,7 +28,7 @@ public final class WorkerStore {
         }
     }
 
-    private static void checkId(String id) {
+    static void checkId(String id) {
         if (id.length() > 1024 || id.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 1024) {
             throw new IllegalArgumentException("Worker ID exceeds 1024 UTF-8 bytes");
         }
@@ -191,7 +196,7 @@ public final class WorkerStore {
             try (var row = query.executeQuery()) {
                 if (!row.next()) return false;
                 if (!change.input().payload().equals(ByteString.copyFrom(row.getBytes(1)))) {
-                    throw new SQLException("Conflicting input identity");
+                    throw new InputConflict();
                 }
                 return true;
             }

@@ -46,7 +46,7 @@ final class WorkerInbox {
             try (var rows = sql.executeQuery()) {
                 if (rows.next()) {
                     if (!input.payload().equals(ByteString.copyFrom(rows.getBytes(1)))) {
-                        throw new SQLException("Conflicting input identity");
+                        throw new WorkerStore.InputConflict();
                     }
                     return false;
                 }
