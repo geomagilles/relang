@@ -113,6 +113,6 @@ final class DatabaseFixture implements AutoCloseable {
 
     @Override
     public void close() throws Exception {
-        if (started) docker("rm", "--force", container);
+        if (started) docker("rm", "--force", "--volumes", container);
     }
 }

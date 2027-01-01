@@ -1,0 +1,178 @@
+package com.relang.worker;
+
+import com.google.protobuf.ByteString;
+import com.relang.bytecode.StepProgram;
+import com.relang.nodes.IntegerLimits;
+import com.relang.proto.ResumableStateProtos.LocalValue;
+import com.relang.proto.StepProtos.Completion;
+import com.relang.proto.StepProtos.SetBlockers;
+import com.relang.proto.StepProtos.StepRequest;
+import com.relang.proto.StepProtos.StepResponse;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
+import java.sql.SQLException;
+import java.time.Duration;
+import java.util.concurrent.Executors;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class WorkerTransitionTest {
+    private WorkerDatabase db;
+    private WorkerStore store;
+    private WorkerLoop loop;
+    private static final StepRequest START = StepRequest.newBuilder().setStart("job").build();
+
+    @BeforeEach
+    void open(@TempDir Path work) throws Exception {
+        db = new WorkerDatabase(DatabaseFixture.source("jdbc:sqlite:" + work.resolve("worker.db"), ""));
+        db.migrate();
+        store = new WorkerStore(db);
+    }
+
+    private void admit(String id, StepRequest request) throws Exception {
+        try (var queue = new MemoryTransport(1)) {
+            queue.publish("job", WorkerLoop.event("job", id, request).encode());
+            loop.receive(queue.poll(Duration.ZERO).orElseThrow(), 100);
+        }
+    }
+
+    private StepResponse start(String source) throws Exception {
+        loop = new WorkerLoop(db, StepProgram.compile(source));
+        admit("start", START);
+        return loop.advance("job", 150).orElseThrow();
+    }
+
+    private static StepRequest reply(StepResponse response) {
+        var command = response.getCommands(0);
+        return StepRequest.newBuilder().setCompletion(Completion.newBuilder()
+                .setOperationId(command.getOperationId()).setValue(command.getArgument())).build();
+    }
+
+    @Test
+    void cancelBeforeFirstClaimSuppressesPublication() throws Exception {
+        start("await dispatch(\"echo\", 42)");
+        var cancel = StepRequest.newBuilder().setCancel(com.relang.proto.StepProtos.Continue.getDefaultInstance()).build();
+        loop.control(WorkerLoop.event("job", "cancel", cancel), 151);
+        assertTrue(loop.advance("job", 152).orElseThrow().getState().hasCanceled());
+        try (var queue = new MemoryTransport(1)) {
+            assertFalse(loop.relay("job", queue, 160));
+            assertTrue(queue.poll(Duration.ZERO).isEmpty());
+        }
+    }
+
+    @Test
+    void completedOwnerKeepsBackgroundWorkEligible() throws Exception {
+        start("dispatch(\"echo\", 42); 7");
+        try (var queue = new MemoryTransport(1)) {
+            assertTrue(loop.relay("job", queue, 160));
+            assertTrue(queue.poll(Duration.ZERO).isPresent());
+        }
+    }
+
+    @Test
+    void onlyTrustedControlsBypassTheBlockedHead() throws Exception {
+        var first = start("await dispatch(\"echo\", 42)");
+        var blocked = StepRequest.newBuilder().setSetBlockers(SetBlockers.newBuilder().addBlockers("InvalidPolicy")).build();
+        var clear = StepRequest.newBuilder().setSetBlockers(SetBlockers.getDefaultInstance()).build();
+        admit("reply", reply(first));
+        assertTrue(loop.prepare("job", 170));
+        var selected = store.pending("job").getFirst().input();
+        loop.control(WorkerLoop.event("job", "block", blocked), 101);
+        assertEquals(1, loop.advance("job", 200).orElseThrow().getState().getBlockersCount());
+        admit("forged", clear);
+        assertTrue(loop.advanceSelected("job", selected).isEmpty());
+        assertEquals(selected, store.pending("job").getFirst().input());
+        assertTrue(loop.advance("job", 300).isEmpty());
+        assertEquals("reply", store.pending("job").getFirst().input().id());
+        loop.control(WorkerLoop.event("job", "clear", clear), 400);
+        assertEquals(0, loop.advance("job", 400).orElseThrow().getState().getBlockersCount());
+        assertEquals(42, loop.advance("job", 500).orElseThrow().getState().getResult().getLongValue());
+        assertTrue(loop.pendingExecutions().isEmpty());
+    }
+
+    @Test
+    void conflictingDuplicateCannotReplaceALateReplyOrReopenOwner() throws Exception {
+        var closed = start("dispatch(\"echo\", 42); 7");
+        admit("reply", reply(closed));
+        admit("reply", START);
+        assertEquals(1, store.pending("job").size());
+        loop.advance("job", 300).orElseThrow();
+        var state = store.load("job").orElseThrow().state();
+        assertEquals(7, state.getResult().getLongValue());
+        assertEquals(1, state.getResolutionCount());
+        admit("reply", reply(closed));
+        assertTrue(loop.advance("job", 400).isEmpty());
+        assertEquals(1, quarantineCount());
+    }
+
+    private int quarantineCount() throws SQLException {
+        return db.transaction(connection -> {
+            try (var sql = connection.createStatement(); var rows = sql.executeQuery("SELECT count(*) FROM worker_quarantine")) {
+                rows.next();
+                return rows.getInt(1);
+            }
+        });
+    }
+
+    @Test
+    void oversizedResultPreservesQueuedInput() throws Exception {
+        loop = new WorkerLoop(db, StepProgram.compile("await dispatch(\"echo\", \"hello\")"));
+        admit("start", START.toBuilder().setIntegerProfile(IntegerLimits.defaults().toBuilder()
+                .setSnapshotBytes(6000)).build());
+        var waiting = loop.advance("job", 150).orElseThrow();
+        var large = LocalValue.newBuilder().setStringValue("a".repeat(9000));
+        admit("reply", StepRequest.newBuilder().setCompletion(Completion.newBuilder()
+                .setOperationId(waiting.getCommands(0).getOperationId()).setValue(large)).build());
+        var before = store.pending("job");
+        assertTrue(loop.advance("job", 200).isEmpty());
+        assertEquals(before, store.pending("job"));
+        assertEquals(waiting.getState(), store.load("job").orElseThrow().state());
+    }
+
+    @Test
+    void unsupportedWorkIsRejectedBeforeCommittingAStart() throws Exception {
+        loop = new WorkerLoop(db, StepProgram.compile("await dispatch(\"payment\", 1)"));
+        admit("start", START);
+        assertTrue(loop.advance("job", 100).isEmpty());
+        assertEquals(1, quarantineCount());
+        assertTrue(store.load("job").isEmpty());
+        assertTrue(store.pending("job").isEmpty());
+        assertTrue(store.records("job", WorkerStore.Kind.INTENT).isEmpty());
+    }
+
+    @Test
+    void onlyOneConcurrentTransitionCommits() throws Exception {
+        var module = StepProgram.compile("42");
+        loop = new WorkerLoop(db, module);
+        var other = new WorkerLoop(db, module);
+        admit("start", START);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var a = pool.submit(() -> loop.advance("job", 100));
+            var b = pool.submit(() -> other.advance("job", 101));
+            assertNotEquals(a.get().isPresent(), b.get().isPresent());
+        }
+        assertEquals(1, store.load("job").orElseThrow().revision());
+        var evidence = store.records("job", WorkerStore.Kind.EVIDENCE).getFirst();
+        assertEquals(42, StepResponse.parseFrom(evidence.payload()).getState().getResult().getLongValue());
+    }
+
+    @Test
+    void refusesWrongDeploymentAndAdjacentJournalVersions() throws Exception {
+        var module = StepProgram.compile("42");
+        loop = new WorkerLoop(db, module);
+        assertThrows(SQLException.class, () -> new WorkerLoop(db, StepProgram.compile("43")));
+        for (int version : new int[]{0, 2}) {
+            db.transaction(connection -> {
+                try (var sql = connection.createStatement()) {
+                    sql.execute("UPDATE worker_loop_schema SET version = " + version);
+                }
+                return null;
+            });
+            assertThrows(SQLException.class, () -> new WorkerLoop(db, module));
+            assertThrows(SQLException.class, () -> loop.advance("job", 200));
+        }
+    }
+}

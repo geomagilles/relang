@@ -1,6 +1,8 @@
 package com.relang.worker;
 
 import com.relang.bytecode.StepProgram;
+import com.relang.nodes.IntegerLimits;
+import com.relang.proto.StepProtos.StartRecord;
 import com.relang.proto.StepProtos.StepRequest;
 import com.relang.proto.StepProtos.StepResponse;
 import com.relang.proto.StepProtos.StepState;
@@ -18,6 +20,20 @@ public final class WorkerEngine {
     /** Load trusted compiler output. */
     public static WorkerEngine load(byte[] compiledModule) throws IOException {
         return new WorkerEngine(StepProgram.load(compiledModule));
+    }
+
+    String moduleId() {
+        return program.id();
+    }
+
+    /** Reconstruct the admission record for a standalone panic without stepping a second time. */
+    StepState initialPosition(StepRequest start) {
+        var state = StepState.newBuilder().setModuleId(moduleId()).setExecutionId(start.getStart())
+                .setCreatedAt(start.getNowMillis()).setRandomCounter(0).addAllBlockers(start.getBlockersList())
+                .setIntegerProfile(start.hasIntegerProfile() ? start.getIntegerProfile() : IntegerLimits.defaults())
+                .setStart(StartRecord.newBuilder().addAllArguments(start.getArgumentsList()));
+        if (start.hasChild()) state.setChild(start.getChild());
+        return state.build();
     }
 
     /** Check the stored position against this deployment without evaluating guest code. */

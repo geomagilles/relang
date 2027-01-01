@@ -4,7 +4,8 @@ Use `com.relang.worker.WorkerEngine` from `relang-worker` when a Java
 application owns the event loop for a compiled [step program](reference-step.md).
 The adapter takes typed protobuf messages. Your application supplies
 the clock, stores state and delivers each event. It also runs or routes
-the work requested by the program.
+the work requested by the program. For a database-backed event loop
+with a deterministic echo handler, use [WorkerLoop](reference-worker.md#running-the-worker-loop).
 
 ## Loading and validating
 
@@ -65,6 +66,81 @@ carry the previous state alongside separate receipts to fit the size
 limit. Saving only that state would lose the receipts. Persist the
 updated ledger with the consumed event and keep the original outcome.
 
+## Running the worker loop
+
+Use `WorkerLoop(db, module)` after [migrating the database](reference-worker.md#storing-a-step-in-sqlite-or-postgresql).
+Supply the same trusted compiled module bytes to every worker in a
+deployment. The application polls the queues and calls the loop methods.
+Loading a checkpoint or receiving a delivery alone never advances Core.
+
+Choose separate event and command destinations. Use [SQLite](reference-worker.md#running-a-local-sqlite-queue)
+for an embedded deployment. With PostgreSQL, choose
+[PGMQ](reference-worker.md#running-a-postgresql-queue-with-pgmq),
+[Kafka](reference-worker.md#delivering-through-kafka) or
+[RabbitMQ](reference-worker.md#delivering-through-rabbitmq).
+
+### Following an echo request
+
+The loop supports an explicit start and replies to `echo` commands.
+Use this deterministic handler to exercise delivery and recovery.
+Other action providers require their own integration.
+
+1. For the [byte count example](reference-step.md), build a `StepRequest`
+   with start ID `job`. Omit the state and clock. Call
+   `WorkerLoop.event("job", "start-1", request)` and publish the
+   [encoded envelope](reference-worker.md#publishing-a-frame) to the event destination.
+2. Poll that destination and call `loop.receive(delivery, receivedAt)`
+   with the receipt time in UTC milliseconds. This records the input
+   durably before acknowledging it. The program has yet to run.
+3. Call `loop.advance("job", 100)`. A successful transition commits
+   the consumed input, the waiting checkpoint and the outgoing intent
+   together. It returns a `StepResponse` inside an `Optional`. An empty
+   result means no transition committed. The inbox may be empty or
+   the execution may be blocked.
+4. Call `loop.relay("job", commands, nowMillis)` to publish the earliest
+   pending command. Each successful call publishes one envelope of kind
+   `COMMAND` containing a serialized `Dispatch`. Use the relay as the
+   publisher even when the response lists commands. Publishing those
+   commands separately would duplicate the work.
+5. Poll the command destination, decode the envelope and call
+   `WorkerLoop.echo(command)`. Publish the returned reply envelope to
+   the event destination. Wait for publication confirmation before
+   acknowledging the command. A repeated echo produces the same reply ID.
+6. Receive the reply and call `loop.advance("job", 200)`. The reply
+   carries 3. Core resumes and returns 6.
+
+Use `loop.control(envelope, receivedAt)` for trusted blocker changes,
+resume and cancellation after start. The public delivery path quarantines
+these controls. A blocked completion keeps its original position. A start
+that produces an unsupported command goes to quarantine before checkpoint
+creation. A later unsupported command rolls back the transition. Keep the
+input pending until the deployment supports the operation.
+
+### Restarting after interruption
+
+Scan `loop.pendingExecutions()` on restart and periodically alongside
+broker polling. For example, a host can acknowledge a start and crash
+before calling `advance`. Even if the event queue is empty, the scan
+returns the execution ID. Revisit `advance` and `relay` for each ID.
+Include other executions between attempts because blocked inputs and
+leased commands can remain in the scan without making progress.
+
+Cancellation and resolution prevent new claims on the affected operation.
+A claim that won before cancellation may already have published.
+Successful completion leaves eligible background commands available.
+
+Receipt time and delivery time to Core can differ. The loop records
+the first emission time before invoking Core. For example, receive an
+event at 100 ms and call `loop.prepare("job", 500)`. If preparation
+succeeds and the process stops, `loop.advance("job", 700)` still supplies
+500 ms to Core for that input. Normally `advance` performs preparation
+itself. Retrying an uncommitted step uses the original input and time.
+
+A relay claims work for 30 seconds. A crash after publication but before
+recording confirmation can cause the relay to send the same message
+again after the lease expires. Keep polling and deduplicate by message
+identity. A published command still needs an explicit completion event.
+
 ## Storing a step in SQLite or PostgreSQL
 
 Use `WorkerStore` to save a compiled execution across process restarts.
@@ -99,7 +175,7 @@ temporarily blocked replies available for retry.
 After restart, read `store.pending(executionId)` in delivery order, even when
 the start has no checkpoint yet. For inputs saved by `Handoff.admitEvent`,
 [decode the stored frame](reference-worker.md#reading-an-admitted-event).
-Before first delivery to Core,
+When using the store directly instead of `WorkerLoop`,
 the host must separately persist the emission time with the event ID
 and bytes. The inbox records receipt only. If an event arrives at 100 ms
 and first reaches Core at 500 ms, set `nowMillis` to 500, including on

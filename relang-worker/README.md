@@ -15,6 +15,7 @@ See the [JVM worker reference](../relang-docs/topics/reference-worker.md),
 
 | Use case | Entry point |
 | --- | --- |
+| Database-backed echo workflow | [WorkerLoop](../relang-docs/topics/reference-worker.md#running-the-worker-loop) |
 | Java host with explicit events | `WorkerEngine` over Core's `StepProgram` |
 | File-backed JVM execution and CLI | [DurableWorker and the launcher](../relang-runner/README.md) |
 | Native embedding | [Shared library](../relang-native/README.md#shared-library) |
@@ -22,6 +23,19 @@ See the [JVM worker reference](../relang-docs/topics/reference-worker.md),
 
 Keep compiled step state separate from managed snapshots. Core owns the
 transition rules. The application routes committed work to handlers.
+
+## Worker loop
+
+After `db.migrate()`, create a `WorkerLoop(db, module)` with one trusted
+compiled module per deployment. The host polls the event destination
+and calls `receive` for durable admission. Call `advance` to commit at
+most one explicit event with its checkpoint and outgoing intents.
+Call `relay` to publish one pending command outside the transaction.
+
+Use `WorkerLoop.echo` to produce a deterministic reply and send that
+reply back through the event destination. Keep the same message IDs
+on retries. See [the complete exchange](../relang-docs/topics/reference-worker.md#following-an-echo-request)
+and [RFC 034](../development/decisions/034-worker-transitions.md).
 
 ## Database store
 

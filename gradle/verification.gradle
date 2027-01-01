@@ -36,7 +36,7 @@ tasks.register('conformanceNative', Exec) {
 }
 
 def requiredSuites = [
-    ':relang-worker:test': ['WorkerEngineTest', 'WorkerStoreTest', 'EnvelopeTest', 'HandoffTest', 'MemoryTransportTest', 'SqliteTransportTest', 'PgmqTransportTest', 'KafkaTransportTest', 'RabbitTransportTest'],
+    ':relang-worker:test': ['WorkerEngineTest', 'WorkerStoreTest', 'EnvelopeTest', 'HandoffTest', 'MemoryTransportTest', 'SqliteTransportTest', 'PgmqTransportTest', 'KafkaTransportTest', 'RabbitTransportTest', 'WorkerLoopTest', 'WorkerOutboxTest', 'WorkerTransitionTest'],
     ':relang-core:test': ['LocatedDiagnosticTest', 'WarningPipelineTest', 'StringInterpolationTest', 'ScalarTypeTest', 'StepProgramTest', 'CoreIsolationTest'],
     ':relang-runner:test': ['ScalarLiteralTest', 'DurationLiteralTest', 'GoldenRecoveryTest', 'DurableWorkerTest',
                             'LauncherProcessTest', 'WorkerLifecycleTest', 'ManagedTransitionTest',

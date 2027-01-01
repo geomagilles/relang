@@ -9,3 +9,4 @@
 - [ ] Apply [Every increment](../../ROADMAP.md#every-increment) and the [Definition of Done](../../../AGENTS.md#definition-of-done). Record commands, results, exclusions and backend versions in [verification](verification.md).
 - [ ] Recheck RFC 008 and 009 ownership against RFC 028 before moving any coordination from the managed file runner.
 - [ ] Persist first emission before invoking Core, independently of inbox receipt. Test receipt at 100, emission at 500 and recovery at 700 observing 500.
+- [ ] Run `./gradlew :relang-worker:test verifyExecutionGraph`, `verifyFast` and `verifyAll`. Defer combined native checks to 088.
