@@ -401,12 +401,21 @@ class SpawnWorkerTest {
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void closingRaceConsumesBothRetainedChildrenAtTheFirstWinner(String format) throws Exception {
+        closingRace(format, false);
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void closingRaceSupersedesTimerBehindRetainedReports(String format) throws Exception {
+        closingRace(format, true);
+    }
+
+    private void closingRace(String format, boolean withTimer) throws Exception {
         var code = """
                 fn doubleIt(n: Int) = n * 2
                 let a = spawn doubleIt(18446744073709551615)
                 let b = spawn doubleIt(18446744073709551614)
-                await (a or b)
-                """;
+                await (a or b%s)
+                """.formatted(withTimer ? " or timer(1h)" : "");
         var parent = worker(format, code, bits(64));
         var root = parent.run(null);
         var ids = root.state().getAwaitableTable().getAll().values().stream()
@@ -420,6 +429,11 @@ class SpawnWorkerTest {
             assertThrows(IntegerLimits.Breach.class, () -> parent.reportChild(id));
         }
         assertEquals(2, parent.manifest().getAsJsonArray("blockers").size());
+        if (withTimer) {
+            time.addAndGet(3_600_000);
+            parent.fireTimers();
+            assertEquals(3, parent.manifest().getAsJsonArray("inputs").size());
+        }
         var migrated = parent.migrateProfile(generation(parent), bits(128));
         var closed = migrated.reportChild(ids.getFirst());
         assertEquals("COMPLETED", closed.state().header().getLifecycle());
@@ -431,8 +445,9 @@ class SpawnWorkerTest {
             assertEquals(closed.revision(), reopened.reportChild(id).revision());
         }
         var events = reopened.manifest().getAsJsonArray("inputs");
-        assertEquals(2, events.size());
-        for (var input : events) assertEquals("consumed", input.getAsJsonObject().get("state").getAsString());
+        assertEquals(withTimer ? 3 : 2, events.size());
+        for (int i = 0; i < 2; i++) assertEquals("consumed", events.get(i).getAsJsonObject().get("state").getAsString());
+        if (withTimer) assertEquals("superseded", events.get(2).getAsJsonObject().get("rejection").getAsString());
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})

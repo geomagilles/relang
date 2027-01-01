@@ -75,3 +75,12 @@ session, failure and worker checks passed, as did 71 Python units.
 Refreshed verifyFast on the corrected inputs passed including 275 JVM
 conformance cases. Full and deferred native verification remain pending.
 
+## 2027-01-01 UTC — Follow-up on PR #119
+
+Reproduced Inconsistent managed inbox with a queued firing behind
+two retained child reports. Closing a parent now checks the remaining
+schedules and records obsolete firings as superseded. Both codecs
+passed SpawnWorkerTest and WorkerQuotaTest. Updated the JVM, protobuf
+and Python helper instructions. Independent recovery and documentation
+rechecks cleared. Refreshed verifyFast passed. The final prose clarifying
+that withParent returns a new value will run through Writerside in verifyAll.

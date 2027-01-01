@@ -112,7 +112,8 @@ profile in `spawn_profile`.
    `StepProtocol.childStart(parentState, operationId, nowMillis)` to
    the same compiled program. Commit the child's state and commands
    before releasing the locks. Deliver any subsequent events to that
-   child using its own state.
+   child using its own state. Include the parent ID when
+   [reporting a provider error](reference-step.md#reporting-a-provider-error).
 3. Save the terminal outcome. Send the parent a `ChildReported` event
    with the operation ID and exactly one of `value`, `panic_id` or
    `canceled_at`. Supply the child's original value, including any
@@ -349,6 +350,13 @@ For generic `dispatch`, use `ReLangFailure.dispatch` on the JVM with the executi
 command operation ID, observation time in milliseconds, action name and reason.
 This produces the `dispatch` family with a `DispatchError`. Keep the same
 reply for replay. A message alone cannot establish the origin.
+For a new failure on an action inside a [child](reference-step.md#starting-a-child),
+encode the new value returned by `failure.withParent(parentId)` on the JVM.
+This applies to dispatch, payment and HTTP helpers. Other hosts set
+`meta.execution.parentExecutionId` to the parent ID from the child state.
+An incorrect or missing parent ID causes the step to reject the reply.
+Forward an existing failure with its original metadata.
+
 See [failure validation](reference-state-format.md#failure-identity-and-causes)
 and the [Python equivalent](reference-python.md#reporting-an-action-failure).
 

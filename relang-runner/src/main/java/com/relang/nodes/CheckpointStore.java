@@ -313,16 +313,20 @@ public final class CheckpointStore {
         else if (state.header().hasPanic() && event instanceof Confirmed reply) confirmed.add(reply);
         // Consume every retained verdict included in this closing checkpoint.
         // Leave surviving deadlines ordered for the closed-owner scheduler.
-        if (ledger.hasPending() && !verdicts(ledger).isEmpty()) {
+        if (ledger.hasPending()) {
             result.clearPending().clearRetained();
             var inputs = new java.util.ArrayList<Input>();
             inputs.add(ledger.getPending());
             inputs.addAll(ledger.getRetainedList());
             for (var input : inputs) {
-                var retained = JournalCodec.envelope(input.getEnvelope()).event();
+                var queued = ticket(inbox, input);
+                var retained = queued.input().event();
                 if (evidenceTarget(retained) != null) {
                     result.addConsumed(Entry.newBuilder().setInput(input));
                     if (retained instanceof Confirmed receipt) confirmed.add(receipt);
+                } else if (obsoleteSchedule(queued, state) && !queued.blockedBy(resources)) {
+                    // A consumed verdict may have hidden this firing from the head-only check above.
+                    result.addConsumed(Entry.newBuilder().setInput(input).setSuperseded(true));
                 } else if (!result.hasPending()) result.setPending(input);
                 else result.addRetained(input);
             }

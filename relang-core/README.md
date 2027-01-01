@@ -490,6 +490,10 @@ var reply = Completion.newBuilder().setOperationId(b.getOperationId())
         .setValue(StateValueCodec.toProto(failure)).build();
 ```
 
+For a new action failure in a child, encode the new value returned by
+`failure.withParent(parentId)` for dispatch, payment or HTTP failures. Other hosts set `meta.execution.parentExecutionId`.
+Preserve the original metadata on forwarded failures.
+
 Both helpers live in `com.relang.nodes`. A root failure closes as Failed.
 Returning a list containing that failure closes as Completed. The host can
 inspect failure metadata independently of the optional diagnostic report.

@@ -189,6 +189,8 @@ for an earlier attempt. Never invoke a handler again for those requests.
   failure. For a generic `dispatch` step reply, use
   `values.Failure.dispatch(execution_id, command.operation_id, failed_at, command.action, reason)`.
   Pass the observation time in milliseconds and retain the same reply for replay.
+  In a child, pass `parent_execution_id=` with the parent's ID to the dispatch,
+  payment or HTTP helper. Preserve existing metadata on forwarded failures.
   Decoded failures expose their variant and metadata through `failure.message` as a
   structured record. A plain string cannot identify the failed operation.
   Managed success rejects failures even inside collections. Raise
