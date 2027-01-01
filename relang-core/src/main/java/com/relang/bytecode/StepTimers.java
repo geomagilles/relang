@@ -105,18 +105,18 @@ final class StepTimers {
                 throw new IllegalArgumentException("Invalid timer deadline or resolution");
             }
             var live = state.getCheckpoint().getAwaitablesMap().get(id);
-            if (live != null) validateLive(state.getExecutionId(), timer, live);
+            if (live != null) validateLive(state, timer, live);
             else if (order == 0 && state.hasCheckpoint()) throw new IllegalArgumentException("Missing pending timer");
         }
         return timers;
     }
 
-    static ReLangFailure cancellation(String execution, StepTimer timer) {
+    static ReLangFailure cancellation(String execution, String parent, StepTimer timer) {
         return AwaitableHandle.canceledFailure(execution, timer.getCommand().getOperationId(), timer.getCanceledAt(),
-                "timer", ReLangNone.SINGLETON, "requested");
+                "timer", ReLangNone.SINGLETON, "requested").withParent(parent);
     }
 
-    private static void validateLive(String execution, StepTimer timer, AwaitableHandleProto handle) {
+    private static void validateLive(StepState state, StepTimer timer, AwaitableHandleProto handle) {
         long deadline = timer.getCommand().getDeadlineMillis();
         var argument = timer.hasTimeoutMillis() ? LocalValue.newBuilder().setDurationMillis(timer.getTimeoutMillis())
                 : LocalValue.newBuilder().setTimestampMillis(deadline);
@@ -126,7 +126,7 @@ final class StepTimers {
                 || handle.getCreatedAt() != timer.getCreatedAt() || handle.getResolutionOrder() != timer.getResolutionOrder()
                 || handle.getCancellationRequested() != canceled || !handle.getCancellationReason().equals(canceled ? "requested" : "")
                 || canceled && (handle.getResolvedAt() != timer.getCanceledAt()
-                    || !handle.getResult().equals(StateValueCodec.toProto(cancellation(execution, timer))))
+                    || !handle.getResult().equals(StateValueCodec.toProto(cancellation(state.getExecutionId(), StepProgram.parentId(state), timer))))
                 || timer.hasFiredAt() && (handle.getResolvedAt() != timer.getFiredAt()
                     || !handle.getResult().equals(LocalValue.newBuilder().setTimestampMillis(timer.getFiredAt()).build()))) {
             throw new IllegalArgumentException("Timer does not match live handle");

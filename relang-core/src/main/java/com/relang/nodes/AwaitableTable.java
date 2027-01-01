@@ -250,7 +250,7 @@ public class AwaitableTable implements Serializable {
             if (op.kind() == TIMER) {
                 handle.resolve(new ReLangTimestamp(time));
             } else if (op.kind() == REQUEST && op.timeoutMillis() != null) {
-                handle.fail(ReLangFailure.create("ActionTimedOut", executionId(), handle.getId(), time, Map.of(
+                handle.fail(ReLangFailure.create("ActionTimedOut", executionId(), parentId, handle.getId(), time, Map.of(
                         "actionType", ActionBinding.family(op.name(), nextOperation < 0 ? "host" : "dispatch"), "actionName", op.name(),
                         "timeout", new ReLangDuration(op.timeoutMillis()))));
             } else return false;
@@ -349,7 +349,7 @@ public class AwaitableTable implements Serializable {
                 return;
             }
             if (children.stream().allMatch(AwaitableHandle::isFailed)) {
-                composite.fail(ReLangFailure.create("OrFailed", executionId(), composite.getId(), now(),
+                composite.fail(ReLangFailure.create("OrFailed", executionId(), parentId, composite.getId(), now(),
                         Map.of("causes", causes(children))));
             }
             return;
@@ -357,7 +357,7 @@ public class AwaitableTable implements Serializable {
         var decisive = decisiveFailure(children);
         if (decisive != null) {
             op.winner(decisive.getId());
-            composite.fail(ReLangFailure.create("AndFailed", executionId(), composite.getId(), now(),
+            composite.fail(ReLangFailure.create("AndFailed", executionId(), parentId, composite.getId(), now(),
                     Map.of("cause", decisive.getResult())));
         } else if (children.stream().allMatch(AwaitableHandle::isResolved)) {
             composite.resolve(ReLangProduct.fold(children.stream().map(AwaitableHandle::getResult).toList()));

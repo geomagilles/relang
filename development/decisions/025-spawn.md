@@ -37,7 +37,13 @@ separate. Native verification is deferred to 044.
   and cancellation by parent (13). RLC1 adds Spawn (6). The manifest captures
   ReLang-child-result/1 with the intent. Match each family to its original
   deployment. The managed worker stores child checkpoints next to the parent
-  under .relang-child-UUID and disallows copying an individual family member.
+  and disallows copying an individual family member.
+
+Preserve the parent and each child's sibling checkpoint file
+`.relang-child-UUID`, journal `.relang-child-UUID.inbox`, directory
+`.relang-child-UUID.blobs/` and lock `.relang-child-UUID.lock` in one
+backup. Restore them together. Losing both mirror and journal looks
+like a child that never started and risks repeating its effects.
 - A child forwarding a Failure preserves its original execution metadata.
   FunctionFailed identifies the reporting child separately. Keep validating
   the origin of local causes against durable resolutions.

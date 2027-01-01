@@ -398,4 +398,82 @@ class SpawnWorkerTest {
         assertEquals(result.state().terminalResult(), parent.load().state().getAwaitableTable().get(id).getResult());
         assertEquals(1, parent.manifest().getAsJsonArray("archived").size());
     }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void closingRaceConsumesBothRetainedChildrenAtTheFirstWinner(String format) throws Exception {
+        var code = """
+                fn doubleIt(n: Int) = n * 2
+                let a = spawn doubleIt(18446744073709551615)
+                let b = spawn doubleIt(18446744073709551614)
+                await (a or b)
+                """;
+        var parent = worker(format, code, bits(64));
+        var root = parent.run(null);
+        var ids = root.state().getAwaitableTable().getAll().values().stream()
+                .filter(h -> h.operation().kind() == Operation.Kind.SPAWN).map(AwaitableHandle::getId).toList();
+        assertEquals(2, ids.size());
+        for (var id : ids) {
+            var child = parent.findOrCreateChild(id);
+            assertThrows(IntegerLimits.Breach.class, () -> child.resume(id));
+            var bigger = child.migrateProfile(generation(child), bits(128));
+            bigger.run(bigger.load());
+            assertThrows(IntegerLimits.Breach.class, () -> parent.reportChild(id));
+        }
+        assertEquals(2, parent.manifest().getAsJsonArray("blockers").size());
+        var migrated = parent.migrateProfile(generation(parent), bits(128));
+        var closed = migrated.reportChild(ids.getFirst());
+        assertEquals("COMPLETED", closed.state().header().getLifecycle());
+        var reopened = worker(format, code, bits(128));
+        var graph = reopened.load().state().getAwaitableTable();
+        assertEquals(ids.getFirst(), graph.get(root.state().getAwaitedHandleId()).operation().winner());
+        for (var id : ids) {
+            assertEquals(reopened.child(id).load().state().terminalResult(), graph.get(id).getResult());
+            assertEquals(closed.revision(), reopened.reportChild(id).revision());
+        }
+        var events = reopened.manifest().getAsJsonArray("inputs");
+        assertEquals(2, events.size());
+        for (var input : events) assertEquals("consumed", input.getAsJsonObject().get("state").getAsString());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void providerReplayPanicPreservesRetainedChildReport(String format) throws Exception {
+        var code = """
+                fn doubleIt(n: Int) = n * 2
+                let child = spawn doubleIt(18446744073709551615)
+                let value: Int = await request("echo", 1, 1, 1h)
+                value / 0
+                """;
+        var parent = worker(format, code, bits(64));
+        var root = parent.run(null);
+        var id = AwaitableTable.stepOperationId(root.revision().executionId(), 0);
+        var child = parent.findOrCreateChild(id);
+        assertThrows(IntegerLimits.Breach.class, () -> child.resume(id));
+        var bigger = child.migrateProfile(generation(child), bits(128));
+        var outcome = bigger.run(bigger.load()).state().terminalResult();
+        var request = root.state().getAwaitedHandleId();
+        assertThrows(IntegerLimits.Breach.class, () -> parent.dispatch(request, ignored -> outcome));
+        assertThrows(IntegerLimits.Breach.class, () -> parent.reportChild(id));
+        var migrated = parent.migrateProfile(generation(parent), bits(128));
+        var closed = migrated.run(migrated.load());
+        assertTrue(closed.state().header().hasPanic());
+        var reopened = worker(format, code, bits(128));
+        assertEquals(outcome, reopened.load().state().getAwaitableTable().get(id).getResult());
+        assertEquals(closed.revision(), reopened.reportChild(id).revision());
+        assertTrue(reopened.describe(root.revision().executionId()).outstanding().isEmpty());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void bindChildProviderFailureToItsParentBeforeCommit(String format) throws Exception {
+        var code = "fn child(): Int | Failure = await request(\"echo\", 42, 1, 1h)\nawait spawn child()";
+        var parent = worker(format, code);
+        var root = parent.run(null);
+        var id = root.state().getAwaitedHandleId();
+        var child = parent.findOrCreateChild(id);
+        var request = child.resume(id).state().getAwaitedHandleId();
+        var done = child.dispatch(request, ignored -> ReLangFailure.host(id, request, 1000, "echo", "offline"));
+        var cause = failure("ActionFailed", done.state().terminalResult());
+        cause.requireParent(root.revision().executionId());
+        var wrapper = failure("FunctionFailed", parent.reportChild(id).state().terminalResult());
+        assertEquals(cause, wrapper.member("cause"));
+    }
 }

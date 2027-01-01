@@ -89,8 +89,20 @@ deliveries can have identical payloads. Conflicting reuse of an identity fails.
 ## Managing a child
 
 A [spawn](reference-spawn.md) commits a command in the parent. Use its
-operation ID as the child ID throughout recovery. Keep the entire store
-together, including the sibling `.relang-child-UUID` directories.
+operation ID as the child ID throughout recovery. Stop writers and back up the parent and all descendants together.
+For each child preserve these siblings of the parent checkpoint, replacing
+UUID with the child ID.
+
+- `.relang-child-UUID` holds the checkpoint mirror.
+- `.relang-child-UUID.inbox` holds the journal.
+- `.relang-child-UUID.blobs/` contains the referenced data.
+- `.relang-child-UUID.lock` coordinates writers.
+
+Restore the whole family from one consistent backup before restarting.
+Without both the journal and the checkpoint, a previously admitted child
+looks like one that never started. Creating it again can repeat effects.
+If the backup is incomplete, stop and reconcile before creating a child
+or reporting cancellation.
 
 1. Call `parent.findOrCreateChild(id)` on the JVM worker. It saves a
    deferred start or opens the existing child, even if a successful

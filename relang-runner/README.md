@@ -115,8 +115,11 @@ Use [DurableWorker](../relang-docs/topics/reference-recovery.md#managing-a-child
 to drive each committed spawn. Call `findOrCreateChild` for admission
 and `child` for lookup. Resume a deferred child explicitly. Apply a
 pending cancellation to an existing child with `cancelChild` and deliver
-the durable outcome with `reportChild`. Preserve the entire store,
-including sibling child directories, through recovery.
+the durable outcome with `reportChild`. Preserve the parent and each child's sibling checkpoint file
+`.relang-child-UUID`, journal `.relang-child-UUID.inbox`, directory
+`.relang-child-UUID.blobs/` and lock `.relang-child-UUID.lock` in one
+backup. Restore them together. Losing both mirror and journal looks
+like a child that never started and risks repeating its effects.
 
 ## Joining managed work
 

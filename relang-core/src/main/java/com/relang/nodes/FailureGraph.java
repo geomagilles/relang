@@ -20,7 +20,9 @@ final class FailureGraph {
     // new local failure. All other local evidence must already be on the table.
     void checkOrigins(AwaitableTable table, Object settling) {
         forEach(failure -> {
-            if (failure == settling || !failure.executionId().equals(table.executionId())) return;
+            if (!failure.executionId().equals(table.executionId())) return;
+            failure.requireParent(table.parentId());
+            if (failure == settling) return;
             var source = table.get(failure.sourceId());
             if (source == null || !source.isFailed() || !failure.equals(source.getResult())) {
                 throw new IllegalArgumentException("Unconfirmed local failure origin");

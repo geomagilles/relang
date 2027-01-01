@@ -515,22 +515,24 @@ public final class DurableWorker {
             case Blocked<ResumableStateProto> blocked -> throw new IllegalStateException(blocked.diagnostic());
         };
         var state = ResumableState.fromProto(after);
-        if (event instanceof Cancel && loaded != null && !loaded.state().closed()) {
-            // Preserve admitted provider evidence without entering guest code.
-            // A provisional withdrawal has no committed proof of non-invocation.
+        if (state.closed() && loaded != null && !loaded.state().closed()) {
+            // Closure can consume the head of a migrated queue while other
+            // reports are retained. Apply their evidence after the decisive
+            // result without reentering the guest or changing its winner.
             var table = state.getAwaitableTable();
-            for (var verdict : store.verdictsAt(revision)) {
-                if (verdict instanceof Withdrawn) continue;
+            if (state.terminalResult() == null) table.detachComposites();
+            for (var delivery : store.verdictEnvelopesAt(revision)) {
+                var verdict = delivery.event();
+                if (verdict.equals(event) || verdict instanceof Withdrawn) continue;
+                table.beginManaged(input.executionId(), delivery.timestamp(), revision.version());
                 var handle = table.get(ManagedInbox.evidenceTarget(verdict));
                 // Redelivery under a fresh producer identity can itself be
                 // interrupted at admission after the original verdict committed.
                 if (!handle.operation().uncertain() && ManagedProtocol.project(before, verdict, before) instanceof Applied<?>) continue;
                 if (verdict instanceof ChildReported child) {
-                    table.detachComposites();
-                    TransitionEngine.resolve(handle, SpawnSupport.outcome(input.executionId(), handle.operation().name(),
-                            input.timestamp(), child));
+                    TransitionEngine.resolve(handle, SpawnSupport.outcome(input.executionId(), table.parentId(),
+                            handle.operation().name(), delivery.timestamp(), child));
                 } else if (verdict instanceof Confirmed receipt) {
-                    table.detachComposites();
                     handle.operation().reconcile(receipt.attemptId(), CONFIRMED, receipt.receipt());
                     TransitionEngine.resolve(handle, ManagedTransition.decode(receipt.value()));
                 } else if (verdict instanceof Invalidated proof) {
@@ -943,7 +945,10 @@ public final class DurableWorker {
 
     /** Reconcile a receipt even after cancellation. A closed owner stays closed. */
     public Loaded confirm(String id, String attempt, Object value, String receipt) throws IOException {
-        return submit(load(), new Confirmed(id, attempt, StateValueCodec.toProto(value), receipt));
+        var current = load();
+        var result = value instanceof ReLangFailure failure
+                ? failure.withParent(current.state().getAwaitableTable().parentId()) : value;
+        return submit(current, new Confirmed(id, attempt, StateValueCodec.toProto(result), receipt));
     }
 
     /** The provider must fence delayed and stale sends as well as prove absence of a prior effect. */

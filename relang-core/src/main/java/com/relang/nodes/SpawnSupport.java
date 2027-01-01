@@ -8,28 +8,39 @@ import java.util.Map;
 public final class SpawnSupport {
     private SpawnSupport() {}
 
-    public static Object outcome(String parentId, String function, long now, ChildReported report) {
+    public static Object outcome(String executionId, String parentId, String function, long now, ChildReported report) {
         var id = report.operationId();
         if (report.canceledAt() != null) {
-            return ReLangFailure.create("FunctionCanceled", parentId, id, now, Map.of(
+            return ReLangFailure.create("FunctionCanceled", executionId, parentId, id, now, Map.of(
                     "functionName", function, "canceledAt", new ReLangTimestamp(report.canceledAt())));
         }
         if (report.panicId() != null) {
-            return ReLangFailure.create("FunctionPanicked", parentId, id, now, Map.of(
+            return ReLangFailure.create("FunctionPanicked", executionId, parentId, id, now, Map.of(
                     "functionName", function, "childExecutionId", id, "panicId", report.panicId()));
         }
         var result = ManagedTransition.decode(report.value());
+        checkReportedOrigins(executionId, id, result);
         if (result instanceof ReLangFailure failure) {
-            return ReLangFailure.create("FunctionFailed", parentId, id, now, Map.of(
+            return ReLangFailure.create("FunctionFailed", executionId, parentId, id, now, Map.of(
                     "functionName", function, "childExecutionId", id, "cause", failure));
         }
         return result;
     }
 
+    private static void checkReportedOrigins(String executionId, String id, Object result) {
+        ReLangFailure.forEach(result, cause -> {
+            if (id.equals(cause.executionId())) cause.requireParent(executionId);
+        });
+    }
+
     public static void checkFailure(String parentId, String id, String function, ReLangFailure failure) {
         failure.requireOrigin(parentId, id);
         if (!switch (failure.getMessage()) {
-            case "FunctionPanicked", "FunctionFailed" -> id.equals(failure.member("childExecutionId"));
+            case "FunctionPanicked" -> id.equals(failure.member("childExecutionId"));
+            case "FunctionFailed" -> {
+                checkReportedOrigins(parentId, id, failure.member("cause"));
+                yield id.equals(failure.member("childExecutionId"));
+            }
             case "FunctionCanceled" -> true;
             default -> false;
         } || !function.equals(failure.member("functionName"))) {

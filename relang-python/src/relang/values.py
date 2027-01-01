@@ -115,27 +115,30 @@ class Failure:
         return True
 
     @classmethod
-    def dispatch(cls, execution_id: str, operation_id: str, failed_at: int, action: str, reason: str):
+    def dispatch(cls, execution_id: str, operation_id: str, failed_at: int, action: str, reason: str, *,
+                 parent_execution_id: Optional[str] = None):
         """Create a failed step reply for a specific dispatch. Retain the same observation on replay."""
         return cls._action(execution_id, operation_id, failed_at, action, "dispatch",
-                           Record("DispatchError", {"reason": _text(reason)}))
+                           Record("DispatchError", {"reason": _text(reason)}), parent_execution_id)
 
     @classmethod
-    def payment(cls, execution_id: str, operation_id: str, failed_at: int, action: str, reason: str):
+    def payment(cls, execution_id: str, operation_id: str, failed_at: int, action: str, reason: str, *,
+                 parent_execution_id: Optional[str] = None):
         """Report a payment provider outage. A business decline is a successful Record."""
         if action not in _PAYMENT_ACTIONS:
             raise ValueError("Unknown payment action")
         return cls._action(execution_id, operation_id, failed_at, action, "payments",
-                           Record("ProviderUnavailable", {"reason": _text(reason)}))
+                           Record("ProviderUnavailable", {"reason": _text(reason)}), parent_execution_id)
 
     @classmethod
-    def http(cls, execution_id: str, operation_id: str, failed_at: int, error: Record):
+    def http(cls, execution_id: str, operation_id: str, failed_at: int, error: Record, *,
+             parent_execution_id: Optional[str] = None):
         """Report an HttpStatus, InvalidResponse or InvalidRequest for a linked GET."""
         _validate_http_error(error)
-        return cls._action(execution_id, operation_id, failed_at, "http.get", "http", error)
+        return cls._action(execution_id, operation_id, failed_at, "http.get", "http", error, parent_execution_id)
 
     @classmethod
-    def _action(cls, execution_id, operation_id, failed_at, action, family, error):
+    def _action(cls, execution_id, operation_id, failed_at, action, family, error, parent_execution_id):
         _text(execution_id, name=True)
         _text(operation_id, name=True)
         _text(action, name=True)
@@ -143,7 +146,10 @@ class Failure:
         length = len(execution_id.encode("utf-16-le")) // 2
         key = f"{length}:{execution_id}{operation_id}/ActionFailed/operation-failure"
         digest = hashlib.md5(key.encode("utf-8"), usedforsecurity=False).digest()
-        ref = Record("ExecutionRef", {"executionId": execution_id, "functionName": None, "parentExecutionId": None})
+        if parent_execution_id is not None:
+            _text(parent_execution_id, name=True)
+        ref = Record("ExecutionRef", {"executionId": execution_id, "functionName": None,
+                                      "parentExecutionId": parent_execution_id})
         meta = Record("FailureMeta", {"execution": ref, "failedAt": Timestamp(_int64(failed_at)),
                                       "id": str(uuid.UUID(bytes=digest, version=3)), "sourceId": operation_id})
         return cls(Record("ActionFailed", {"actionError": error,

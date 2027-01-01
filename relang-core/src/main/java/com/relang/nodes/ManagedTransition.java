@@ -197,7 +197,7 @@ public final class ManagedTransition {
                 if (h.operation().kind() != Operation.Kind.SPAWN) throw new IllegalArgumentException("Expected a child");
                 if (!h.isPending() && ManagedProtocol.project(before, input, before) instanceof Applied<?>) yield null;
                 if (!h.isPending()) throw new IllegalArgumentException("Conflicting child outcome");
-                var value = SpawnSupport.outcome(table.executionId(), h.operation().name(), input.timestamp(), report);
+                var value = SpawnSupport.outcome(table.executionId(), table.parentId(), h.operation().name(), input.timestamp(), report);
                 payloads.childResult(h.operation().name(), value);
                 FailureGraph.ingress(state, value, true);
                 TransitionEngine.resolve(h, value);
@@ -344,7 +344,7 @@ public final class ManagedTransition {
                 throw new IllegalArgumentException("Confirm the final action attempt with verified error evidence");
             }
             TransitionEngine.resolve(h, ReLangFailure.host(table.executionId(), id, time, op.name(),
-                    "Retry budget exhausted"));
+                    "Retry budget exhausted").withParent(table.parentId()));
         }
     }
 

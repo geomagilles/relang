@@ -11,6 +11,18 @@ from relang._proto.resumable_state_pb2 import LocalValue, PanicRecord
 
 
 class ValuesTest(unittest.TestCase):
+    def test_child_action_failure_keeps_parent_identity(self):
+        for failure in (
+            values.Failure.dispatch("job", "op", 200, "read", "offline", parent_execution_id="caller"),
+            values.Failure.payment("job", "op", 200, "payments.charge", "offline", parent_execution_id="caller"),
+            values.Failure.http("job", "op", 200, values.Record("InvalidRequest", {"reason": "Invalid URL"}),
+                                parent_execution_id="caller"),
+        ):
+            restored = values.decode(values.encode(failure))
+            execution = restored.message.fields["meta"].fields["execution"].fields
+            self.assertEqual(execution["parentExecutionId"], "caller")
+
+
     def test_http_failure_requires_the_get_error_shape(self):
         status = {"status": 404, "statusText": "Not Found", "body": b"missing",
                   "headers": values.Json('{"type":"text/plain","vary":["a","b"]}')}

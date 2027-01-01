@@ -616,7 +616,7 @@ public final class StepProgram {
     }
 
     /** Local failure data must agree with the compacted ledger even after the guest drops its handles. */
-    private record Origins(String execution, Map<String, StepOperation> operations,
+    private record Origins(String execution, String parent, Map<String, StepOperation> operations,
                            Map<String, StepTimer> timers, Map<String, StepReceive> receives,
                            Map<String, StepJoin> joins, Map<String, Integer> joinDepths,
                            Map<String, ReLangFailure> identities) {
@@ -633,7 +633,9 @@ public final class StepProgram {
             if (previous != null && !previous.equals(failure)) {
                 throw new IllegalArgumentException("Conflicting failure identity");
             }
-            if (settling || !execution.equals(failure.executionId())) return;
+            if (!execution.equals(failure.executionId())) return;
+            failure.requireParent(parent);
+            if (settling) return;
             var join = joins.get(failure.sourceId());
             if (join != null) {
                 StepJoins.validateFailure(join, failure);
@@ -641,14 +643,14 @@ public final class StepProgram {
             }
             var receive = receives.get(failure.sourceId());
             if (receive != null) {
-                if (!receive.hasCanceledAt() || !StepSignals.cancellation(execution, receive).detail().equals(failure.detail())) {
+                if (!receive.hasCanceledAt() || !StepSignals.cancellation(execution, parent, receive).detail().equals(failure.detail())) {
                     throw new IllegalArgumentException("Unconfirmed receive cancellation");
                 }
                 return;
             }
             var timer = timers.get(failure.sourceId());
             if (timer != null) {
-                if (!timer.hasCanceledAt() || !StepTimers.cancellation(execution, timer).equals(failure)) {
+                if (!timer.hasCanceledAt() || !StepTimers.cancellation(execution, parent, timer).equals(failure)) {
                     throw new IllegalArgumentException("Unconfirmed timer cancellation");
                 }
                 return;
@@ -726,7 +728,7 @@ public final class StepProgram {
         if (state.getResolutionCount() != orders.size()) {
             throw new IllegalArgumentException("Invalid resolution count");
         }
-        var origins = new Origins(state.getExecutionId(), operations, timers, receives, joins, joinDepths, new HashMap<>());
+        var origins = new Origins(state.getExecutionId(), parentId(state), operations, timers, receives, joins, joinDepths, new HashMap<>());
         for (var message : state.getSignalsList()) origins.validate(checkExternalValue(message.getValue()));
         for (var operation : operations.values()) {
             if (!operation.getReplyDigest().isEmpty()) continue;
@@ -1164,7 +1166,7 @@ public final class StepProgram {
                 if (!operation.getReplyDigest().isEmpty() || operation.getCancellationRequested()
                         || canceled.contains(id) || uncertain.contains(id) || excluded.contains(id) || !action.hasDeadlineMillis()
                         || tick.getFiredAt() < action.getDeadlineMillis()) continue;
-                var failure = timeout(next.getExecutionId(), action, tick.getFiredAt());
+                var failure = timeout(next.getExecutionId(), action, tick.getFiredAt()).withParent(origins.parent());
                 try {
                     origins.validate(failure, true);
                 } catch (IllegalArgumentException invalid) {
@@ -1187,7 +1189,7 @@ public final class StepProgram {
                     checkValueDepth(report.value(), report.value().hasFailure() ? HANDLE_VALUE_DEPTH + 3 : HANDLE_VALUE_DEPTH);
                     checkTransfer(checkExternalValue(report.value()));
                 }
-                var value = SpawnSupport.outcome(next.getExecutionId(), command.getAction(), request.getNowMillis(), report);
+                var value = SpawnSupport.outcome(next.getExecutionId(), origins.parent(), command.getAction(), request.getNowMillis(), report);
                 var reply = Completion.newBuilder().setOperationId(report.operationId())
                         .setValue(StateValueCodec.toProto(value)).build();
                 validateReply(reply, origins, command, true);
@@ -1241,9 +1243,17 @@ public final class StepProgram {
         }
         var supplied = checkExternalValue(proof.getFailure());
         if (!(supplied instanceof ReLangFailure failure)
-                || !noEffectFailure(state.getExecutionId(), operation, request.getNowMillis(), failure).equals(failure)) {
+                || !noEffectFailure(state, operation, request.getNowMillis(), failure).equals(failure)) {
             throw new StepException(INVALID_REQUEST, "Mismatched no-effect verdict");
         }
+    }
+
+    static String parentId(StepState state) {
+        return state.hasChild() ? state.getChild().getParentId() : null;
+    }
+
+    public static ReLangFailure noEffectFailure(StepState state, StepOperation operation, long time, ReLangFailure failure) {
+        return noEffectFailure(state.getExecutionId(), operation, time, failure).withParent(parentId(state));
     }
 
     /** Project an already fenced terminal verdict using the policy captured by the operation. */
@@ -1483,7 +1493,7 @@ public final class StepProgram {
                     .setCreatedAt(handle.getCreatedAt());
             if (invalid) {
                 // Preserve origin and allocation order, without ever publishing an intent.
-                var failure = ActionBinding.invalid(handles.executionId(), handle.getId(), handle.getCreatedAt(), name, argument);
+                var failure = ActionBinding.invalid(handles.executionId(), handle.getId(), handle.getCreatedAt(), name, argument).withParent(handles.parentId());
                 TransitionEngine.resolve(handle, failure);
                 compact(operation, StateValueCodec.toProto(failure), handle.resolutionOrder());
             }

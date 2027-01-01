@@ -103,6 +103,11 @@ Pass exactly one outcome. An explicit `None` counts as a value.
 For panic or cancellation omit the value and supply `panic_id=`
 or `canceled_at=`. Both calls accept `control=`.
 
+For an action failure inside the child, pass `parent_execution_id=` with
+the parent's ID to `values.Failure.dispatch`, `values.Failure.payment`
+or `values.Failure.http`. Preserve the original metadata when forwarding
+an existing failure.
+
 The managed `Runner` uses ABI 3 and rejects spawn operations.
 
 ## Run a script with actions

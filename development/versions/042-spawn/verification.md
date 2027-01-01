@@ -57,3 +57,21 @@ specification checks passed. PR review and verifyAll pending.
 compiled SpawnScenario, runnerTest, shared library and installed Python
 wheel for independent child checkpoints, deferred defaults, timer events,
 report delivery and recovery. No managed C child creation is supported.
+
+## 2027-01-01 UTC — PR #119 review
+
+Claude identified three issues. Reproduced a blocked race in both codecs
+and a missing parent ID on a child failure. On closure preserve retained
+reports with their original timestamps after recording the winner.
+Verify the parent of new failures in both runtimes and preserve forwarded
+metadata. Document every sibling store file and the risk of incomplete
+restoration. All affected independent review perspectives cleared.
+
+SpawnWorkerTest passed all 32 cases, including panic after a provider
+receipt. The provider failure test initially returned a failure from
+an Int function. Its corrected contract includes Failure. SpawnTransitionTest
+covers nested reports and rejects forged origins. Step, replay, quota,
+session, failure and worker checks passed, as did 71 Python units.
+Refreshed verifyFast on the corrected inputs passed including 275 JVM
+conformance cases. Full and deferred native verification remain pending.
+

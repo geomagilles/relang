@@ -131,6 +131,11 @@ public final class ReLangFailure implements TruffleObject, Serializable {
     }
 
     public static ReLangFailure create(String variant, String execution, String source, long time, Map<String, Object> fields) {
+        return create(variant, execution, null, source, time, fields);
+    }
+
+    static ReLangFailure create(String variant, String execution, String parent, String source, long time,
+                                Map<String, Object> fields) {
         // Each operation can settle only once. Keep its failure identity across replay,
         // even when a cancellation or composite failure propagates recursively.
         require(text(execution) && text(source) && !fields.containsKey("meta"));
@@ -138,13 +143,29 @@ public final class ReLangFailure implements TruffleObject, Serializable {
         var id = UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString();
         // Protobuf preserves field order, while Map.of iteration varies between JVMs.
         var ref = new ReLangRecord("ExecutionRef", new TreeMap<>(Map.of("executionId", execution,
-                "parentExecutionId", ReLangNone.SINGLETON, "functionName", ReLangNone.SINGLETON)));
+                "parentExecutionId", parent == null ? ReLangNone.SINGLETON : parent, "functionName", ReLangNone.SINGLETON)));
         var meta = new ReLangRecord("FailureMeta", new TreeMap<>(Map.of("id", id,
                 "sourceId", source,
                 "execution", ref, "failedAt", new ReLangTimestamp(time))));
         var values = new java.util.LinkedHashMap<>(new TreeMap<>(fields));
         values.put("meta", meta);
         return new ReLangFailure(new ReLangRecord(variant, values));
+    }
+
+    /** Bind a newly constructed host verdict before publication. Leave embedded causes untouched. */
+    public ReLangFailure withParent(String parent) {
+        if (parent == null) return this;
+        var fields = new TreeMap<>(detail.getFields());
+        fields.remove("meta");
+        return create(message, executionId(), parent, sourceId(),
+                ((ReLangTimestamp) meta().getField("failedAt")).toEpochMillis(), fields);
+    }
+
+    public void requireParent(String parent) {
+        var ref = (ReLangRecord) meta().getField("execution");
+        if (!ref.getField("parentExecutionId").equals(parent == null ? ReLangNone.SINGLETON : parent)) {
+            throw new IllegalArgumentException("Failure does not belong to this execution family");
+        }
     }
 
     public static ReLangFailure host(String execution, String operation, long time, String name, String reason) {

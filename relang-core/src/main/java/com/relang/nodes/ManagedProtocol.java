@@ -128,6 +128,7 @@ public final class ManagedProtocol {
                 var h = handles.get(e.operationId());
                 if (!pendingOrDuplicate(before, h, unchanged) || !h.getOperation().getKind().equals("SPAWN")) yield false;
                 var outcome = SpawnSupport.outcome(after.getHeader().getExecutionId(),
+                        after.getHeader().hasParentExecutionId() ? after.getHeader().getParentExecutionId() : null,
                         h.getOperation().getName(), h.getResolvedAt(), e);
                 yield h.getResult().equals(StateValueCodec.toProto(outcome));
             }
@@ -210,7 +211,8 @@ public final class ManagedProtocol {
         return next.getStatus().equals("FAILED") && next.getResolvedAt() == time
                 && next.getCancellationRequested() && next.getCancellationReason().equals("requested")
                 && next.getResult().equals(StateValueCodec.toProto(AwaitableHandle.canceledFailure(
-                        after.getHeader().getExecutionId(), event.operationId(), time, ActionBinding.family(operation.getName(), "host"), operation.getName(), "requested")));
+                        after.getHeader().getExecutionId(), event.operationId(), time, ActionBinding.family(operation.getName(), "host"), operation.getName(), "requested")
+                        .withParent(after.getHeader().hasParentExecutionId() ? after.getHeader().getParentExecutionId() : null)));
     }
 
     private static long failureTime(AwaitableHandleProto handle) {

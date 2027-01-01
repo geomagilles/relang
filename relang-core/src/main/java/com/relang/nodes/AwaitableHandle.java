@@ -60,7 +60,7 @@ public class AwaitableHandle implements TruffleObject, Serializable {
 
     public ReLangFailure canceledFailure(long time) {
         if (!cancellationRequested()) throw new IllegalStateException("Missing cancellation request");
-        return canceledFailure(owner.executionId(), id, time, actionType(), actionName(), cancellationReason);
+        return canceledFailure(owner.executionId(), id, time, actionType(), actionName(), cancellationReason).withParent(owner.parentId());
     }
 
     public static ReLangFailure canceledFailure(String execution, String id, long time, String type, Object name, String reason) {

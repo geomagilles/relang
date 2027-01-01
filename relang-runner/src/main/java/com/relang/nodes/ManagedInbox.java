@@ -142,10 +142,14 @@ final class ManagedInbox {
     }
 
     static List<Event> verdicts(Ledger ledger) {
+        return verdictEnvelopes(ledger).stream().map(Envelope::event).toList();
+    }
+
+    static List<Envelope> verdictEnvelopes(Ledger ledger) {
         if (!ledger.hasPending()) return List.of();
         return java.util.stream.Stream.concat(java.util.stream.Stream.of(ledger.getPending()),
-                ledger.getRetainedList().stream()).map(input -> JournalCodec.envelope(input.getEnvelope()).event())
-                .filter(event -> evidenceTarget(event) != null).toList();
+                ledger.getRetainedList().stream()).map(input -> JournalCodec.envelope(input.getEnvelope()))
+                .filter(envelope -> evidenceTarget(envelope.event()) != null).toList();
     }
 
     static List<Confirmed> receipts(Ledger ledger) {

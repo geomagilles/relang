@@ -307,9 +307,26 @@ public final class CheckpointStore {
         }
         if (!state.closed() || !change.hasEntry()) return ledger;
         var event = JournalCodec.envelope(change.getEntry().getInput().getEnvelope()).event();
-        var confirmed = event instanceof Cancel ? receipts(inbox.getPrevious())
-                : state.header().hasPanic() && event instanceof Confirmed reply ? List.of(reply) : List.<Confirmed>of();
         var result = ledger.toBuilder();
+        var confirmed = new java.util.ArrayList<Confirmed>();
+        if (event instanceof Cancel) confirmed.addAll(receipts(inbox.getPrevious()));
+        else if (state.header().hasPanic() && event instanceof Confirmed reply) confirmed.add(reply);
+        // Consume every retained verdict included in this closing checkpoint.
+        // Leave surviving deadlines ordered for the closed-owner scheduler.
+        if (ledger.hasPending() && !verdicts(ledger).isEmpty()) {
+            result.clearPending().clearRetained();
+            var inputs = new java.util.ArrayList<Input>();
+            inputs.add(ledger.getPending());
+            inputs.addAll(ledger.getRetainedList());
+            for (var input : inputs) {
+                var retained = JournalCodec.envelope(input.getEnvelope()).event();
+                if (evidenceTarget(retained) != null) {
+                    result.addConsumed(Entry.newBuilder().setInput(input));
+                    if (retained instanceof Confirmed receipt) confirmed.add(receipt);
+                } else if (!result.hasPending()) result.setPending(input);
+                else result.addRetained(input);
+            }
+        }
         for (var receipt : confirmed) {
             var slot = dispatch(inbox, receipt.operationId());
             result.getConsumedBuilder(slot.entry()).getCommandsBuilder(slot.index()).setAcknowledged(true);
@@ -445,10 +462,10 @@ public final class CheckpointStore {
         }, Current::pending);
     }
 
-    List<Event> verdictsAt(Revision expected) throws IOException {
+    List<Envelope> verdictEnvelopesAt(Revision expected) throws IOException {
         return locked(current -> {
             current.fence(expected);
-            return verdicts(current.inbox().getPrevious());
+            return verdictEnvelopes(current.inbox().getPrevious());
         });
     }
 

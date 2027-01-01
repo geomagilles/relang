@@ -1,5 +1,7 @@
 package com.relang.nodes;
 
+import com.relang.bytecode.StepProgram;
+import com.relang.bytecode.StepProtocol;
 import com.relang.execution.ExecutionProtocol.*;
 import com.relang.proto.ResumableStateProtos.ResumableStateProto;
 import org.graalvm.polyglot.Source;
@@ -39,6 +41,44 @@ class SpawnTransitionTest {
         var child = ManagedTransition.admitChild(parent, id, input);
         assertEquals(new Applied<>(child, List.of()), ManagedProtocol.project(null, input, child));
         return child;
+    }
+
+    @Test
+    void childFailuresKeepTheirParentOnBothBackends() throws IOException {
+        var code = """
+                fn direct(): Timestamp | Failure {
+                    let clock = timer(1h)
+                    clock.cancel()
+                    await clock
+                }
+                await spawn direct()
+                """;
+        var source = Source.create("relang", code);
+        var parent = ((Applied<ResumableStateProto>) ManagedTransition.apply(source, "v1", null, START)).state();
+        var id = parent.getAwaitedHandleId();
+        var child = ManagedTransition.admitChild(parent, id,
+                new Envelope(id, "create", 20, new Start(id, List.of(), List.of(), true)));
+        var result = ((Applied<ResumableStateProto>) ManagedTransition.apply(source, "v1", child,
+                new Envelope(id, "run", 30, new Resume()))).state();
+        var program = StepProgram.load(StepProgram.compile(code));
+        var state = ((Applied<com.relang.proto.StepProtos.StepState>) StepProtocol.step(program, null, START)).state();
+        var raw = program.step(StepProtocol.childStart(state, id, 30)).getState();
+        assertEquals(roundTrip(result).getTerminalResult(), raw.getResult());
+        var failure = (ReLangFailure) StateValueCodec.fromProto(raw.getResult(), null);
+        var ref = (ReLangRecord) ((ReLangRecord) failure.member("meta")).getField("execution");
+        assertEquals("job", ref.getField("parentExecutionId"));
+        program.validate(raw);
+
+        var forged = new ChildReported(id, StateValueCodec.toProto(failure.withParent("other")), null, null);
+        assertInstanceOf(Rejected.class, ManagedTransition.apply(source, "v1", parent,
+                new Envelope("job", "invalid", 40, forged)));
+        assertThrows(com.relang.bytecode.StepException.class,
+                () -> program.step(StepProtocol.request(state, forged, 40)));
+
+        var report = new ChildReported(id, raw.getResult(), null, null);
+        var wrapper = (ReLangFailure) SpawnSupport.outcome("job", "grandparent", "direct", 40, report);
+        wrapper.requireParent("grandparent");
+        assertEquals(failure, wrapper.member("cause"));
     }
 
     @Test

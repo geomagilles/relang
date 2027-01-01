@@ -234,7 +234,7 @@ public class ResumableState implements Serializable {
                     && handle.resolvedAt() >= op.deadline(), "Invalid timer firing");
         } else if (handle.isFailed()) {
             require(AwaitableHandle.canceledFailure(awaitableTable.executionId(), handle.getId(), handle.resolvedAt(),
-                    "timer", ReLangNone.SINGLETON, "requested").equals(handle.getResult()), "Invalid timer cancellation");
+                    "timer", ReLangNone.SINGLETON, "requested").withParent(awaitableTable.parentId()).equals(handle.getResult()), "Invalid timer cancellation");
         }
     }
 
@@ -387,7 +387,7 @@ public class ResumableState implements Serializable {
                         ActionBinding.checkArgument(op.name(), op.argument());
                         if (ActionBinding.invalidUrl(op.name(), op.argument())) {
                             var expected = ActionBinding.invalid(header.getExecutionId(), handle.getId(),
-                                    handle.getCreatedAt(), op.name(), op.argument());
+                                    handle.getCreatedAt(), op.name(), op.argument()).withParent(awaitableTable.parentId());
                             require(op.attempts().isEmpty() && handle.getResult() instanceof ReLangFailure failed
                                     && expected.detail().equals(failed.detail()), "Invalid URL outcome");
                         }

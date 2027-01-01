@@ -98,6 +98,11 @@ The managed journal stores `Spawn` as command 6 in RLC1 and
 in RLE1. The manifest identifies child results as `ReLang-child-result/1`.
 Keep the command's argument list, ordinal and integer profile with the
 [original parent and child stores](reference-recovery.md#managing-a-child).
+Preserve the parent and each child's sibling checkpoint file
+`.relang-child-UUID`, journal `.relang-child-UUID.inbox`, directory
+`.relang-child-UUID.blobs/` and lock `.relang-child-UUID.lock` in one
+backup. Restore them together. Losing both mirror and journal looks
+like a child that never started and risks repeating its effects.
 
 ## Execution identity
 
