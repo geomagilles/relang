@@ -7,3 +7,4 @@
 - [ ] Test stale publishers, conflicting duplicates, parked events, oversized replies and closed owners. Retain the original event time and queue position. Never call a provider inside the state transaction.
 - [ ] Compare uninterrupted and fresh-process recovery. Update current examples, host documentation and fixtures. Follow the [RFC policy](../../decisions/README.md) before changing persistence or compatibility.
 - [ ] Apply [Every increment](../../ROADMAP.md#every-increment) and the [Definition of Done](../../../AGENTS.md#definition-of-done). Record commands, results, exclusions and backend versions in [verification](verification.md).
+- [ ] Recheck RFC 008 and 009 ownership against RFC 028 before moving any coordination from the managed file runner.

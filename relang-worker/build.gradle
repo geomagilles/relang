@@ -5,6 +5,8 @@ plugins {
 dependencies {
     api project(':relang-core')
     api libs.protobuf.java
+    implementation 'org.xerial:sqlite-jdbc:3.54.1.0'
+    implementation 'org.postgresql:postgresql:42.7.13'
     testImplementation libs.junit.jupiter
     testRuntimeOnly libs.junit.platform.launcher
 }

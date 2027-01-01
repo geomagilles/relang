@@ -29,7 +29,7 @@ for the full environment.
 
 ```
 relang/
-├── relang-worker/      # JVM adapter for compiled steps and explicit events
+├── relang-worker/      # JVM step adapter and JDBC execution store
 ├── relang-runner/      # Managed JVM worker, file journal and CLI
 ├── relang-core/        # Language implementation (Truffle Bytecode DSL, parser, runtime)
 ├── relang-lsp/         # Standalone LSP server launcher
@@ -134,6 +134,10 @@ the snapshot. See [durable execution](relang-core/README.md#durable-execution).
 `./gradlew verifyFast` runs JVM and Python unit tests, [conformance cases](conformance/),
 language server tests, documentation examples, TextMate validation and VS Code
 lint, tests and compilation. Install JDK 21, Python 3.9–3.13 with pip and venv, and Node.js 24 with npm.
+Worker database tests in `verifyFast` require a running Docker daemon
+and access to the `postgres:17` image. SQLite tests use JDBC and local
+files. Run `./gradlew :relang-worker:test` for the worker suite alone.
+
 The SDK tests install their build dependencies in a temporary environment.
 The task runs `npm ci` in `relang-vscode`, replacing its installed dependencies.
 
