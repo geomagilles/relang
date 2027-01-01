@@ -52,3 +52,16 @@ process. Its capacity bounds outstanding deliveries only. For the wire
 format see [RFC 029](../development/decisions/029-delivery-envelope.md).
 For delivery order and failure handling see the
 [transport reference](../relang-docs/topics/reference-worker.md#delivering-events-and-commands).
+
+## Embedded SQLite queue
+
+Use `SqliteTransport` with a migrated file-backed `WorkerDatabase`.
+Give events and commands separate queue names. To commit state and queue
+work together, call `store.commit(connection, change)` inside
+`database.transaction` and enqueue only on `true` using the same
+connection. Set the earliest delivery time in UTC epoch milliseconds.
+
+Closing a consumer leaves its outstanding claims hidden until their
+visibility deadlines. Reopen the same file and queue to recover them.
+See [SQLite delivery and recovery](../relang-docs/topics/reference-worker.md#running-a-local-sqlite-queue)
+and [RFC 030](../development/decisions/030-sqlite-queue.md).

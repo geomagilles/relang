@@ -247,3 +247,54 @@ that a stale consumer cannot acknowledge a new attempt.
 
 Close the transport when finished. Its contents do not survive a process
 restart. The application supplies durable storage and recovery separately.
+
+## Running a local SQLite queue
+
+An embedded application can keep its checkpoints and queued messages in
+the same SQLite file. Start with a [migrated database](reference-worker.md#storing-a-step-in-sqlite-or-postgresql).
+Create a `SqliteTransport(db, queue, visibility, capacity)` for each
+destination. For example, use separate queues named `events` and
+`commands` in the same deployment. The constructor initializes
+the queue schema on first use. If the schema is incompatible, restore
+the matching database and application together.
+
+Choose a positive `Duration` in whole milliseconds for visibility.
+It determines how long a claimed frame stays hidden from other
+consumers. Set a positive capacity to bound the number of attempts
+the transport can hold at once. Both `ack()` and `retry()` require a
+matching, unexpired lease.
+
+### Saving a checkpoint and a command together
+
+In the byte count example, the `echo` command should become visible
+only if the waiting checkpoint commits. Prepare the command's encoded
+envelope and include the intent in the [transition](reference-worker.md#recording-a-transition).
+Then use one `db.transaction` callback.
+
+1. Call `store.commit(connection, change)` on the supplied connection.
+   If it returns `false`, the input was already committed. Skip the enqueue.
+2. On `true`, call `commands.enqueue(connection, executionId, frame, availableAtMillis)`
+   on the same connection. Use UTC milliseconds since the Unix epoch
+   for the earliest delivery time. A future value delays delivery.
+3. Let any exception escape the callback so both writes roll back.
+   Wait for the outer transaction to succeed before acknowledging input.
+
+Use `publish` for a standalone send. Calling it inside this callback
+would open a separate transaction and compete for the SQLite writer.
+Run the external action only after the committed command is delivered.
+
+### Recovering a claim
+
+Use `poll(Duration.ZERO)` for a single attempt. A busy database can
+produce an empty result even when a frame is due. Try again later.
+Pass each delivery to [Handoff](reference-worker.md#receiving-a-delivery)
+to acknowledge it after durable acceptance. A retry becomes eligible
+one millisecond later so other ready executions can proceed.
+
+Suppose a consumer claims a frame with five seconds of visibility,
+records it in the inbox and stops before acknowledging it. Reopen
+the same file and queue name. The frame remains hidden until its lease
+expires, even if the original consumer closed its transport. Another
+consumer can then claim the frame. The old attempt cannot acknowledge
+the new claim. Keep the original message ID so the second handoff
+recognizes the existing inbox entry.
