@@ -82,7 +82,21 @@ event. Pass the receipt time in UTC milliseconds. A new input returns
 A duplicate with the same ID and bytes returns `false`. It keeps its
 original time and position if pending. Changed bytes for that ID fail.
 
-After restart, read `store.pending(executionId)` in order, even when
+Use `store.admitControl(executionId, input, receivedAt)` only for
+trusted host controls such as cancellation, resume or blocker changes.
+Control admission requires a committed start. The first admission sets the class. Pending controls precede ordinary
+inputs. Both classes retain their own arrival order. If a reply is
+blocked, leave it pending, admit the control that clears the blocker
+and commit that control first. Recheck the pending head after any
+competing write and discard an uncommitted result if the head changes.
+
+For a permanently invalid input such as a malformed start,
+`store.reject(executionId, input)` removes the exact pending head from
+delivery and keeps its identity for deduplication. It returns false if
+the head differs. Submit a corrected start under a new ID. Keep
+temporarily blocked replies available for retry.
+
+After restart, read `store.pending(executionId)` in delivery order, even when
 the start has no checkpoint yet. Before first delivery to Core,
 the host must separately persist the emission time with the event ID
 and bytes. The inbox records receipt only. If an event arrives at 100 ms

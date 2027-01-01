@@ -47,3 +47,13 @@ Set deferred follow-up transactions for SQLite before commit or rollback,
 restoring the configured mode afterward. Bound both IDs to 1024 UTF-8 bytes.
 Focused tests and verifyFast passed with 18 worker tests and 275 JVM cases.
 Independent rechecks cleared after correcting the receipt time guidance.
+
+## 2027-01-01 UTC — PR #123 review
+
+Added explicit permanent rejection with identity retention and a priority
+lane for trusted controls after committed start. Both database tests
+cover rejected starts, retained replies and clearing InvalidPolicy.
+ResourceLimit requires a profile migration so the control test uses
+InvalidPolicy. Independent review caught pre-start control overtaking,
+reproduced on both engines and fixed under the owner lock. Focused
+tests, independent rechecks and verifyFast passed with 20 worker tests.

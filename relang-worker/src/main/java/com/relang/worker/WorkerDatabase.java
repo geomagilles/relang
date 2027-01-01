@@ -58,7 +58,7 @@ public final class WorkerDatabase {
                 if (migrate) {
                     // Refuse a partial restore even when its schema marker survived.
                     sql.executeQuery("SELECT execution_id FROM worker_inbox_owner LIMIT 0").close();
-                    sql.executeQuery("SELECT execution_id, record_id, payload, received_at, position FROM worker_inbox LIMIT 0").close();
+                    sql.executeQuery("SELECT execution_id, record_id, payload, received_at, position, priority, rejected FROM worker_inbox LIMIT 0").close();
                     sql.executeQuery("SELECT execution_id, revision, module, checkpoint FROM worker_execution LIMIT 0").close();
                     sql.executeQuery("SELECT execution_id, kind, record_id, revision, ordinal, payload FROM worker_record LIMIT 0").close();
                 }
@@ -155,6 +155,8 @@ public final class WorkerDatabase {
                     record_id TEXT NOT NULL,
                     payload %s NOT NULL,
                     received_at BIGINT NOT NULL,
+                    priority INTEGER NOT NULL CHECK (priority IN (0, 1)),
+                    rejected INTEGER NOT NULL DEFAULT 0 CHECK (rejected IN (0, 1)),
                     position BIGINT NOT NULL CHECK (position > 0),
                     PRIMARY KEY (execution_id, record_id),
                     UNIQUE (execution_id, position)

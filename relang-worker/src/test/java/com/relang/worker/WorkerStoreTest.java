@@ -349,4 +349,40 @@ class WorkerStoreTest {
             assertEquals(List.of(first.input(), second.input()), restored.records("job", Kind.INPUT));
         }
     }
+
+    @ParameterizedTest
+    @EnumSource(Backend.class)
+    void controlsCanReleaseARetainedReplyAndRejectedStartsStayDeduplicated(Backend backend) throws Exception {
+        try (var fixture = DatabaseFixture.open(backend, work)) {
+            var db = new WorkerDatabase(fixture.source());
+            db.migrate();
+            var store = new WorkerStore(db);
+            var bad = entry("invalid", "bad start");
+            assertTrue(store.admit("job", bad, 80));
+            assertTrue(store.reject("job", bad));
+            assertFalse(store.admit("job", bad, 81));
+            assertThrows(SQLException.class, () -> store.admit("job", entry("invalid", "change"), 82));
+            var first = start("job");
+            assertTrue(store.admit("job", first.input(), 100));
+            assertThrows(SQLException.class, () -> store.admitControl("job", entry("early", "cancel"), 101));
+            assertTrue(store.commit(first));
+            var engine = WorkerEngine.load(first.module().toByteArray());
+            var block = StepRequest.newBuilder().setState(first.state()).setNowMillis(101)
+                    .setSetBlockers(com.relang.proto.StepProtos.SetBlockers.newBuilder().addBlockers("InvalidPolicy")).build();
+            var blocked = engine.step(block).getState();
+            assertTrue(store.commit(new Commit(1, first.module(), blocked, entry("block", "pause"), List.of(), List.of())));
+            var reply = complete(new Snapshot(2, first.module(), first.state()), "reply");
+            assertTrue(store.admit("job", reply.input(), 102));
+            var clear = StepRequest.newBuilder().setState(blocked).setNowMillis(103)
+                    .setSetBlockers(com.relang.proto.StepProtos.SetBlockers.getDefaultInstance()).build();
+            var control = new Entry("clear", clear.toByteString());
+            assertTrue(store.admitControl("job", control, 103));
+            assertEquals(control, store.pending("job").getFirst().input());
+            var cleared = engine.step(clear).getState();
+            assertTrue(store.commit(new Commit(2, first.module(), cleared, control, List.of(), List.of())));
+            assertEquals(List.of(new WorkerStore.Pending(reply.input(), 102)), store.pending("job"));
+            assertTrue(store.commit(complete(store.load("job").orElseThrow(), "reply")));
+            assertEquals(42, store.load("job").orElseThrow().state().getResult().getLongValue());
+        }
+    }
 }

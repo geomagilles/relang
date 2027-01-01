@@ -37,7 +37,19 @@ public final class WorkerStore {
     /** Retain the first observation time and position on transport redelivery. */
     public boolean admit(String execution, Entry input, long receivedAt) throws SQLException {
         checkId(execution);
-        return database.transaction(connection -> WorkerInbox.admit(connection, execution, input, receivedAt));
+        return database.transaction(connection -> WorkerInbox.admit(connection, execution, input, receivedAt, false));
+    }
+
+    /** Trusted host controls such as cancellation and changing blockers precede queued replies. */
+    public boolean admitControl(String execution, Entry input, long receivedAt) throws SQLException {
+        checkId(execution);
+        return database.transaction(connection -> WorkerInbox.admit(connection, execution, input, receivedAt, true));
+    }
+
+    /** Permanently reject a malformed head before evaluation. Never reject a temporarily blocked reply. */
+    public boolean reject(String execution, Entry input) throws SQLException {
+        checkId(execution);
+        return database.transaction(connection -> WorkerInbox.reject(connection, execution, input));
     }
 
     public List<Pending> pending(String execution) throws SQLException {

@@ -75,3 +75,16 @@ for driver follow-up transactions, then restores the configured mode.
 received_at records receipt only. Under RFC 008 the host must separately
 persist the first emission time before evaluation and preserve it across
 retries. Integrate that responsibility in 083.
+
+## Retained inputs and controls
+
+Store priority (1 for trusted host controls, 0 for ordinary inputs) and
+rejected (0 until permanently refused, then 1) on worker_inbox. Select
+non-rejected controls first and preserve admission order within each
+class. The first admission fixes the class. Serialize control admission
+with consumption and recheck the selected head at commit. A newly admitted
+control can require rolling back a speculative transition. Leave blocked
+replies intact while committing blocker changes, resume or cancellation.
+Reject only permanently invalid inputs such as a malformed start. Preserve
+their identity and bytes against redelivery, even before an execution exists.
+Reject controls before the start commits under the same owner lock.

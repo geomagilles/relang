@@ -24,8 +24,16 @@ final class WorkerInbox {
         }
     }
 
-    static boolean admit(Connection connection, String execution, Entry input, long time) throws SQLException {
+    static boolean admit(Connection connection, String execution, Entry input, long time, boolean control) throws SQLException {
         lock(connection, execution);
+        if (control) {
+            try (var query = connection.prepareStatement("SELECT 1 FROM worker_execution WHERE execution_id = ?")) {
+                query.setString(1, execution);
+                try (var rows = query.executeQuery()) {
+                    if (!rows.next()) throw new SQLException("Control requires a committed start");
+                }
+            }
+        }
         try (var sql = connection.prepareStatement("""
                 SELECT payload FROM worker_inbox WHERE execution_id = ? AND record_id = ?
                 UNION ALL
@@ -45,14 +53,15 @@ final class WorkerInbox {
             }
         }
         try (var sql = connection.prepareStatement("""
-                INSERT INTO worker_inbox (execution_id, record_id, payload, received_at, position)
-                SELECT ?, ?, ?, ?, COALESCE(MAX(position), 0) + 1 FROM worker_inbox WHERE execution_id = ?
+                INSERT INTO worker_inbox (execution_id, record_id, payload, received_at, priority, position)
+                SELECT ?, ?, ?, ?, ?, COALESCE(MAX(position), 0) + 1 FROM worker_inbox WHERE execution_id = ?
                 """)) {
             sql.setString(1, execution);
             sql.setString(2, input.id());
             sql.setBytes(3, input.payload().toByteArray());
             sql.setLong(4, time);
-            sql.setString(5, execution);
+            sql.setInt(5, control ? 1 : 0);
+            sql.setString(6, execution);
             sql.executeUpdate();
             return true;
         }
@@ -61,7 +70,7 @@ final class WorkerInbox {
     static List<Pending> pending(Connection connection, String execution, boolean first) throws SQLException {
         var query = """
                 SELECT record_id, payload, received_at FROM worker_inbox
-                WHERE execution_id = ? ORDER BY position
+                WHERE execution_id = ? AND rejected = 0 ORDER BY priority DESC, position
                 """;
         try (var sql = connection.prepareStatement(first ? query + " LIMIT 1" : query)) {
             sql.setString(1, execution);
@@ -76,9 +85,33 @@ final class WorkerInbox {
         }
     }
 
+    static boolean reject(Connection connection, String execution, Entry input) throws SQLException {
+        lock(connection, execution);
+        var head = pending(connection, execution, true);
+        if (head.isEmpty() || !head.getFirst().input().equals(input)) return false;
+        try (var sql = connection.prepareStatement("""
+                UPDATE worker_inbox SET rejected = 1 WHERE execution_id = ? AND record_id = ?
+                """)) {
+            sql.setString(1, execution);
+            sql.setString(2, input.id());
+            return sql.executeUpdate() == 1;
+        }
+    }
+
     static void consume(Connection connection, String execution, Entry input) throws SQLException {
         var head = pending(connection, execution, true);
-        if (head.isEmpty()) return;
+        if (head.isEmpty()) {
+            try (var query = connection.prepareStatement("""
+                    SELECT 1 FROM worker_inbox WHERE execution_id = ? AND record_id = ?
+                    """)) {
+                query.setString(1, execution);
+                query.setString(2, input.id());
+                try (var rows = query.executeQuery()) {
+                    if (rows.next()) throw new SQLException("Input was rejected");
+                }
+            }
+            return;
+        }
         if (!head.getFirst().input().equals(input)) throw new SQLException("Expected the first pending input");
         try (var sql = connection.prepareStatement("""
                 DELETE FROM worker_inbox WHERE execution_id = ? AND record_id = ?
