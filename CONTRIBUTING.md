@@ -135,8 +135,9 @@ the snapshot. See [durable execution](relang-core/README.md#durable-execution).
 language server tests, documentation examples, TextMate validation and VS Code
 lint, tests and compilation. Install JDK 21, Python 3.9–3.13 with pip and venv, and Node.js 24 with npm.
 Worker database tests in `verifyFast` require a running Docker daemon
-and access to the `postgres:17` image. SQLite tests use JDBC and local
-files. Run `./gradlew :relang-worker:test` for the worker suite alone.
+and access to `postgres:17` and `ghcr.io/pgmq/pg17-pgmq:v1.8.1`.
+The PGMQ tests use PostgreSQL 17 with extension version 1.8.1.
+SQLite tests use JDBC and local files. Run `./gradlew :relang-worker:test` for the worker suite alone.
 
 The SDK tests install their build dependencies in a temporary environment.
 The task runs `npm ci` in `relang-vscode`, replacing its installed dependencies.

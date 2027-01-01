@@ -298,3 +298,62 @@ expires, even if the original consumer closed its transport. Another
 consumer can then claim the frame. The old attempt cannot acknowledge
 the new claim. Keep the original message ID so the second handoff
 recognizes the existing inbox entry.
+
+## Running a PostgreSQL queue with PGMQ
+
+Use `PgmqTransport` when the worker and queue share a PostgreSQL 17
+database. Have the database administrator install the PGMQ 1.8.1
+extension files on the server and run `CREATE EXTENSION pgmq VERSION '1.8.1'`
+in the worker database. The test image is `ghcr.io/pgmq/pg17-pgmq:v1.8.1`.
+
+Give the worker role access to the pgmq schema, queue creation,
+PGMQ functions and the queue tables and sequences used by those functions.
+The worker also reads and locks rows directly in `pgmq.q_<queue>`.
+It needs `SELECT` and `UPDATE` privileges there for `SELECT FOR UPDATE`.
+PostgreSQL 17 is the tested server version. Startup checks the extension version.
+Set finite connection and socket timeouts on the data source. Polls use
+a short database lock timeout and can return empty under contention.
+
+### Choosing a destination
+
+Call `db.migrate()` on the [worker database](reference-worker.md#storing-a-step-in-sqlite-or-postgresql)
+before creating `PgmqTransport(db, queue, visibility, capacity)`.
+The constructor initializes the queue. If startup reports a missing or
+incompatible extension, check the installed version in the database
+used by the worker's data source.
+
+PGMQ shares the `pgmq` schema across worker schemas in a database.
+Give each deployment and destination a dedicated queue name, such as
+`orders_prod_events` and `orders_prod_commands`. Use 1 to 47 characters.
+Start with a lowercase ASCII letter, then use lowercase ASCII letters,
+digits or underscores. Use durable, nonpartitioned queues. Stop every
+producer and consumer before truncating a queue, replacing it or
+resetting its sequence.
+
+### Committing a send
+
+For each new command, encode its [envelope](reference-worker.md#publishing-a-frame).
+Inside a single `db.transaction` callback, call
+`store.commit(connection, change)`. Only if that returns `true`, call
+`commands.enqueue(connection, executionId, frame)` for each command in
+order on the same connection. Let SQL failures propagate. A rollback
+leaves both the checkpoint and queue unchanged. Use `publish` only for
+independent sends. The adapter stores each frame as a JSON string
+containing standard padded Base64. Pass the original frame to the
+adapter to avoid encoding it twice.
+
+### Recovering an interrupted consumer
+
+Set visibility to a positive `Duration` in whole seconds. Set capacity
+to a positive limit on outstanding deliveries. Each `poll` returns at
+most one delivery. Pass it to [Handoff](reference-worker.md#receiving-a-delivery)
+to record it durably before acknowledgment. Acknowledge or retry each
+delivery before its lease expires on the database clock. A retry
+delays the next attempt by one second.
+
+Suppose a consumer claims two messages in successive polls, acknowledges
+the first and closes before acknowledging the second. The second message
+stays hidden until its visibility deadline. Another consumer can then
+claim it. The original delivery cannot settle the new claim. If the
+first consumer already saved the second message, deduplicate it by
+message ID and bytes on redelivery.

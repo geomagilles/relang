@@ -65,3 +65,16 @@ Closing a consumer leaves its outstanding claims hidden until their
 visibility deadlines. Reopen the same file and queue to recover them.
 See [SQLite delivery and recovery](../relang-docs/topics/reference-worker.md#running-a-local-sqlite-queue)
 and [RFC 030](../development/decisions/030-sqlite-queue.md).
+
+## PostgreSQL queue
+
+Use a migrated PostgreSQL 17 worker database with PGMQ 1.8.1. Have the
+administrator run `CREATE EXTENSION pgmq VERSION '1.8.1'` once in that
+database. Construct `PgmqTransport(db, queue, visibility, capacity)` with
+a dedicated queue name per deployment and destination. The `pgmq` schema
+is shared across worker schemas. Visibility uses whole seconds.
+
+Call `enqueue(connection, executionId, frame)` on the transaction's
+connection only after `store.commit(connection, change)` returns `true`.
+See [PGMQ setup and recovery](../relang-docs/topics/reference-worker.md#running-a-postgresql-queue-with-pgmq)
+and [RFC 031](../development/decisions/031-pgmq-delivery.md).
