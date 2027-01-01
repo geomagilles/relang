@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 2027-01-01 — Filter and search lists across suspension
+
+[046](versions/046-filter-predicates/verification.md) Use `filter` to keep matching items. All predicates can suspend directly. Short-circuiting skips later requests and preserves earlier work.
+
 ### 2027-01-01 — Schedule durable timers and deadlines
 
 [084](versions/084-worker-timers/verification.md) The JVM worker queues explicit timer firings and deadline ticks and preserves inputs during deployment policy repair.

@@ -118,3 +118,26 @@ confirmed the updated sequence. With this expectation corrected,
 `./gradlew --continue testVSCodeHost` passed both development and installed
 VSIX modes in 1m 46s. The host test and this record do not change fast
 inputs. Full verification remains pending on the reviewed correction.
+
+## 2027-01-01 — Standard verification
+
+[Claude cleared](https://github.com/geomagilles/relang/pull/132#pullrequestreview-6586757022)
+`444b5a232fa91ecacc1a0c4de6c4ffb030470bb3` against `22017e85`.
+On macOS arm64 with JDK 21, Node 24 and Docker,
+`./gradlew --continue verifyAll` passed in 4m 28s. Gradle executed 15 tasks
+and reused 84 unchanged outputs. Only development records changed afterward.
+
+- All 282 JVM conformance cases, 13 adapter checks and 73 Python tests passed.
+  VS Code passed in development and installed VSIX modes, including the
+  corrected call sequence. Dedicated TextMate checks passed.
+- Inspected XML under each module's `build/test-results/test`. Unchanged
+  inputs, artifacts and toolchain allowed reuse of 2,532 core, 926 runner,
+  131 worker, 374 docs, 63 LSP, 19 compiler and 45 IntelliJ tests. No failures,
+  errors or skips. Checked plugin archive integrity in
+  `relang-intellij/build/distributions`.
+- Writerside rebuilt `relang-docs/build/writerside/output/webHelpRL2-all.zip`.
+  Verified the archive and rendered Lists topic. All 181 inspections passed
+  without errors or warnings. The build checked all published examples.
+- Optional Kotlin configuration and searchable options tasks skipped.
+  TextMate and native default test tasks have no sources. Native execution
+  remains [UNVERIFIED through 055](#native-qualification). No release check.
