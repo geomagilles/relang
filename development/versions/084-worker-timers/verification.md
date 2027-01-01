@@ -46,3 +46,15 @@ Only dashboard context overlapped. Retain the 045 regression for 088.
 ## 2027-01-01 UTC — PR #131 review
 
 Verified the pre-rebase parent with git rev-parse and compared worker trees. Documented control rejection and resubmission after repair. :relang-docs:checkExamples passed.
+
+## 2027-01-01 UTC — Standard verification
+
+Claude cleared `171144deddec6ee6414c0c60de3a723a69bcc3cf`. Ran
+`./gradlew --no-daemon --continue verifyAll` on that revision in the
+environment above. All required checks passed including 278 JVM cases,
+packaged editors and Writerside. Optional Kotlin configuration and searchable
+options tasks skipped. TextMate and native default tests have no sources.
+Dedicated tokenization checks passed. Native execution remains deferred
+to 088. Only development records changed afterward.
+
+131 worker tests, 44 IntelliJ tests and 181 Writerside pages passed.
