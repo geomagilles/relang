@@ -28,7 +28,7 @@ import java.util.Map;
 public class ResumableState implements Serializable {
     private static final long serialVersionUID = 4L;
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().serializeNulls().create();
-    static final int SNAPSHOT_VERSION = 7;
+    static final int SNAPSHOT_VERSION = 8;
     private static final String BACKEND = "bytecode";
     private static final String FRAME_LAYOUT = "named-sites-v2";
     public static final String DEFAULT_BINDINGS = "relang-builtins-v1";
@@ -93,6 +93,7 @@ public class ResumableState implements Serializable {
                 .setCodeVersion(codeVersion(sourceDigest, bindings)).setExecutionId(table.executionId()).setCreatedAt(table.createdAt())
                 : previous.toBuilder();
         header = builder.setCapturedAt(time).setStateVersion(Math.incrementExact(builder.getStateVersion()))
+                .setRandomCounter(table.randomCounter())
                 .setLifecycle(lifecycle).setContinuationHash(continuationHash()).build();
     }
 
@@ -247,6 +248,8 @@ public class ResumableState implements Serializable {
         require(header.getStateVersion() > 0 && !header.getExecutionId().isBlank() && sourceHash != null
                 && header.getCreatedAt() == awaitableTable.createdAt()
                 && header.getExecutionId().equals(awaitableTable.executionId()), "Invalid execution identity");
+        require(header.hasRandomCounter() && header.getRandomCounter() == awaitableTable.randomCounter()
+                && (!starting() || header.getRandomCounter() == 0), "Invalid random counter");
         require(header.getContinuationHash().equals(continuationHash()), "Corrupt continuation");
         require(header.hasStartEntry() == header.hasStartArguments()
                 && (!header.hasStartEntry() || !header.getStartEntry().isBlank() && !header.getStartArguments().isBlank()),
@@ -446,6 +449,8 @@ public class ResumableState implements Serializable {
             return;
         }
         if (awaitableTable == null) awaitableTable = new AwaitableTable();
+        require(header.getRandomCounter() >= 0, "Invalid random counter");
+        awaitableTable.restoreRandomCounter(header.getRandomCounter());
         awaitableTable.executionId(header.getExecutionId());
         if (header.hasParentExecutionId()) awaitableTable.parentId(header.getParentExecutionId());
         awaitableTable.createdAt(header.getCreatedAt());

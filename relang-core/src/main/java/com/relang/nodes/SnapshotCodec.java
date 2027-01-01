@@ -90,6 +90,7 @@ final class SnapshotCodec {
         obj.addProperty("codeVersion", h.getCodeVersion());
         obj.addProperty("bindingVersion", h.getBindingVersion());
         obj.addProperty("executionId", h.getExecutionId());
+        obj.addProperty("randomCounter", Long.toString(h.getRandomCounter()));
         obj.addProperty("createdAt", h.getCreatedAt());
         obj.addProperty("stateVersion", h.getStateVersion());
         obj.addProperty("capturedAt", h.getCapturedAt());
@@ -121,7 +122,21 @@ final class SnapshotCodec {
                 || !Integer.toString(ResumableState.SNAPSHOT_VERSION).equals(version.getAsString())) {
             throw new SnapshotException(null, "Unsupported snapshot version");
         }
+        var counter = obj.get("randomCounter");
+        if (counter == null || !counter.isJsonPrimitive() || !counter.getAsJsonPrimitive().isString()) {
+            throw new SnapshotException(null, "Missing or malformed random counter");
+        }
+        long position;
+        try {
+            position = Long.parseLong(counter.getAsString());
+        } catch (NumberFormatException invalid) {
+            throw new SnapshotException(null, "Invalid random counter");
+        }
+        if (!Long.toString(position).equals(counter.getAsString())) {
+            throw new SnapshotException(null, "Noncanonical random counter");
+        }
         var h = SnapshotHeader.newBuilder()
+                .setRandomCounter(position)
                 .setSnapshotVersion(ResumableState.SNAPSHOT_VERSION)
                 .setBackend(obj.get("backend").getAsString())
                 .setFrameLayout(obj.get("frameLayout").getAsString())

@@ -1,6 +1,6 @@
 # Implementation roadmap
 
-**Next** [044 — Replayable random values](versions/044-replay-random/README.md). [043](versions/043-child-deadlines/verification.md) passed standard checks. Native qualification remains pending through 044.
+**In progress** [044 — Replayable random values](versions/044-replay-random/README.md). [043](versions/043-child-deadlines/verification.md) passed standard checks. Native qualification remains pending through 044.
 [067](versions/067-positional-names/verification.md) and [068](versions/068-compound-assignment/verification.md) passed.
 Verified through [036](versions/036-positional-await/verification.md), including [022](versions/022-equality/verification.md). [061](versions/061-execution-protocol/verification.md), [062](versions/062-transition-engine/verification.md), [063](versions/063-runner-module/verification.md), [066](versions/066-remove-checkpoint-and-helpers/verification.md), [064](versions/064-native-runner/verification.md) and [065](versions/065-python-sdk/verification.md) also passed.
 Use the [current language](LANGUAGE.md) for what runs today and the
@@ -165,7 +165,7 @@ Use local providers and a controlled clock. Demonstrate a recoverable charge, a 
 | 041 | [Durable signals and approval deadlines](versions/041-approval-signals/README.md) | [§6.6](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#66-signals) | 038 | Done | [Plan](versions/041-approval-signals/plan.md) | [Record](versions/041-approval-signals/verification.md) |
 | 042 | [Spawn an isolated named child](versions/042-spawn/README.md) | [§6.7](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#67-ownership-cancellation-and-observation) | 038 | Done | [Plan](versions/042-spawn/plan.md) | [Record](versions/042-spawn/verification.md) |
 | 043 | [Competing child deadlines and cancellation](versions/043-child-deadlines/README.md) | [§6.7](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#67-ownership-cancellation-and-observation) | 042 | Done | [Plan](versions/043-child-deadlines/plan.md) | [Record](versions/043-child-deadlines/verification.md) |
-| 044 | [Replayable random values](versions/044-replay-random/README.md) | [§8.2](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#82-randomness) | 030 | Not started | [Plan](versions/044-replay-random/plan.md) | [Record](versions/044-replay-random/verification.md) |
+| 044 | [Replayable random values](versions/044-replay-random/README.md) | [§8.2](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#82-randomness) | 030 | In progress | [Plan](versions/044-replay-random/plan.md) | [Record](versions/044-replay-random/verification.md) |
 
 ### Traversals, limits and selections
 

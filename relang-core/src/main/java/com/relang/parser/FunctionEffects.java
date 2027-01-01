@@ -25,7 +25,7 @@ public final class FunctionEffects {
     public record Summary(boolean maySuspend, boolean pure, boolean readsSnapshot,
                           boolean conditionalSnapshotRead, boolean proven) {}
 
-    private enum Effect { SUSPEND, WORK, EXTERNAL, CANCEL, CLOCK, UNKNOWN, DYNAMIC_LOGICAL, READ, CONDITIONAL_READ }
+    private enum Effect { SUSPEND, WORK, EXTERNAL, CANCEL, CLOCK, RANDOM, UNKNOWN, DYNAMIC_LOGICAL, READ, CONDITIONAL_READ }
 
     // Keep one finite witness per fact. Prepending a call shares the rest of the path.
     private record Path(Token site, Path next) {}
@@ -59,7 +59,8 @@ public final class FunctionEffects {
             boolean proven = !unknown && !facts.containsKey(Effect.DYNAMIC_LOGICAL);
             boolean suspend = facts.containsKey(Effect.SUSPEND);
             boolean pure = proven && !suspend && !facts.containsKey(Effect.WORK)
-                    && !facts.containsKey(Effect.CANCEL) && !facts.containsKey(Effect.CLOCK);
+                    && !facts.containsKey(Effect.CANCEL) && !facts.containsKey(Effect.CLOCK)
+                    && !facts.containsKey(Effect.RANDOM);
             boolean conditional = facts.containsKey(Effect.CONDITIONAL_READ);
             boolean definite = facts.containsKey(Effect.READ);
             return new Summary(suspend || unknown, pure, conditional || definite, conditional && !definite, proven);
@@ -194,7 +195,8 @@ public final class FunctionEffects {
         }
         var result = new Node();
         scan(expression, result, false, false);
-        for (var effect : List.of(Effect.UNKNOWN, Effect.DYNAMIC_LOGICAL, Effect.SUSPEND, Effect.WORK, Effect.CANCEL, Effect.CLOCK)) {
+        for (var effect : List.of(Effect.UNKNOWN, Effect.DYNAMIC_LOGICAL, Effect.SUSPEND, Effect.WORK,
+                Effect.CANCEL, Effect.CLOCK, Effect.RANDOM)) {
             var path = result.facts.get(effect);
             if (path == null) continue;
             var reason = switch (effect) {
@@ -203,6 +205,7 @@ public final class FunctionEffects {
                 case SUSPEND -> "evaluation may suspend";
                 case WORK -> "evaluation can create work";
                 case CANCEL -> "evaluation can cancel work";
+                case RANDOM -> "evaluation consumes a random draw";
                 case CLOCK -> "evaluation reads the clock";
                 default -> throw new AssertionError(effect);
             };
@@ -231,6 +234,7 @@ public final class FunctionEffects {
                 node.add(Effect.WORK, token);
                 node.add(Effect.EXTERNAL, token);
             }
+            case "random" -> node.add(Effect.RANDOM, token);
             case "now" -> node.add(Effect.CLOCK, token);
             case "json" -> { }
             default -> node.add(Effect.UNKNOWN, token);

@@ -842,6 +842,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 new ParamSignature("attempts", ReLangType.IntType.INSTANCE, null),
                 new ParamSignature("timeout", ReLangType.DurationType.INSTANCE, null)), 4,
                 ReLangType.AwaitableType.primitive(ReLangType.UnknownType.INSTANCE), null),
+        new FunctionSignature("random", List.of(), 0, ReLangType.FloatType.INSTANCE, null),
         // now() -> Timestamp
         new FunctionSignature(
                 "now",

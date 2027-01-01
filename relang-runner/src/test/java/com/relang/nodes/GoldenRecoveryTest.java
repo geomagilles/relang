@@ -4,6 +4,8 @@ import com.relang.conformance.EventScenario;
 import com.relang.execution.ExecutionProtocol.Confirmed;
 import com.relang.execution.ExecutionProtocol.Dispatch;
 import com.relang.execution.ExecutionProtocol.Envelope;
+import com.relang.execution.ExecutionProtocol.Start;
+import com.relang.execution.ReplayRandom;
 import org.graalvm.polyglot.Source;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.TestFactory;
@@ -28,6 +30,43 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class GoldenRecoveryTest {
     @TempDir Path temp;
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void retriesUncommittedDrawAtTheSamePositionInANewProcess(String format) throws Exception {
+        var id = "draws";
+        var start = new Envelope(id, "start", 1000, new Start(id, List.of(), List.of(), false));
+        var control = randomWorker(Files.createDirectory(temp.resolve("control")), format, false);
+        var first = control.runExplicit(null, start, ManagedTransition.contextBuilder());
+        var result = control.fireTimer(first.state().getAwaitedHandleId()).state().terminalResult();
+        assertEquals(new ReLangList(List.of(ReplayRandom.draw(id, 0), ReplayRandom.draw(id, 1))), result);
+
+        var worker = randomWorker(temp, format, false);
+        var waiting = worker.runExplicit(null, start, ManagedTransition.contextBuilder());
+        assertEquals(1, waiting.state().header().getRandomCounter());
+        assertEquals(ReplayRandom.draw(id, 0), waiting.state().peekFrame().getLocals().get("saved"));
+        run(RandomProcess.class, temp, format, "interrupt", 86);
+        assertEquals(waiting.revision(), worker.load().revision());
+        run(RandomProcess.class, temp, format, "retry", 0);
+        var done = worker.load();
+        assertEquals(result, done.state().terminalResult());
+        assertEquals(2, done.state().header().getRandomCounter());
+        assertEquals(done.revision(), worker.fireTimer(waiting.state().getAwaitedHandleId()).revision());
+    }
+
+    private static DurableWorker randomWorker(Path dir, String format, boolean interrupt) {
+        var source = Source.create("relang", "let saved = random(); await timer(1ms); [saved, random()]");
+        return new DurableWorker(new CheckpointStore(dir.resolve("state"), format), source,
+                "test-binding", () -> 1001, boundary -> {
+                    if (interrupt && boundary == DurableWorker.Boundary.BEFORE_TERMINAL) Runtime.getRuntime().halt(86);
+                });
+    }
+
+    static class RandomProcess {
+        public static void main(String[] args) throws Exception {
+            var worker = randomWorker(Path.of(args[0]), args[1], args[2].equals("interrupt"));
+            worker.fireTimer(worker.load().state().getAwaitedHandleId());
+        }
+    }
 
     @TestFactory
     Stream<DynamicTest> compareUninterruptedAndCrashedWorkers() throws IOException {

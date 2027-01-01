@@ -373,6 +373,17 @@ exports.run = async () => {
     await settings.update('collectionTypes', true, vscode.ConfigurationTarget.Workspace);
     await replace(effects.replace('rows()', 'rows(7)'));
     await expectHints(rows, [[rows + 7, ': [Int]']]);
+    const random = syntaxFixture('random.re');
+    await replace(random.slice(0, random.indexOf('random(') + 'random('.length));
+    await expectDiagnostics(/^RL1/);
+    const wrongType = random.replace('Float', 'Int');
+    const drawOffset = wrongType.lastIndexOf('draw');
+    await replace(wrongType);
+    await expectDiagnostics(/^RL2001$/, new vscode.Range(0, drawOffset, 0, drawOffset + 'draw()'.length));
+    await checkScopes('random.re', {'support.type': ['Float']});
+    const randomHover = await executionHover(random.indexOf('random'));
+    assert.ok(randomHover.some(text => text.includes('Float') && text.includes('does not suspend, impure')),
+        JSON.stringify(randomHover));
     const spawn = syntaxFixture('spawn.re');
     const childArgument = spawn.lastIndexOf('icon');
     await replace(spawn.slice(0, childArgument));

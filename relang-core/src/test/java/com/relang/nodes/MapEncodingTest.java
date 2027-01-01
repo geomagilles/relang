@@ -97,7 +97,7 @@ class MapEncodingTest {
         state.pushFrame(new FrameState(Map.of("handles", handles), List.of(1)));
         state.setAwaitedHandleId(handle.getId());
         state.capture("code", "bindings", null, table, null);
-        assertEquals(7, state.header().getSnapshotVersion());
+        assertEquals(8, state.header().getSnapshotVersion());
         for (var copy : List.of(ResumableState.fromJson(state.toJson()), ResumableState.fromProtoBytes(state.toProtoBytes()))) {
             var stored = (ReLangMap) copy.peekFrame().getLocals().get("handles");
             assertSame(copy.getAwaitableTable().get(handle.getId()), stored.get("first"));

@@ -217,7 +217,7 @@ public final class StepProgram {
     }
 
     StepState startRecord(StepRequest request, IntegerProfile profile) {
-        var initial = StepState.newBuilder().setIntegerProfile(profile).setModuleId(id()).setExecutionId(request.getStart())
+        var initial = StepState.newBuilder().setRandomCounter(0).setIntegerProfile(profile).setModuleId(id()).setExecutionId(request.getStart())
                 .setCreatedAt(request.getNowMillis()).addAllBlockers(request.getBlockersList())
                 .setStart(StartRecord.newBuilder().addAllArguments(request.getArgumentsList()));
         if (request.hasChild()) initial.setChild(request.getChild());
@@ -413,6 +413,7 @@ public final class StepProgram {
         handles.beginStep(previous.getExecutionId(), resolutionTime, previous.getNextOperation());
         handles.createdAt(previous.getCreatedAt());
         if (previous.hasChild()) handles.parentId(previous.getChild().getParentId());
+        handles.restoreRandomCounter(previous.getRandomCounter());
         handles.restoreStepCounters(previous.getNextOperation(), previous.getResolutionCount());
         for (var reply : settlements) {
             var handle = handles.get(reply.getOperationId());
@@ -555,6 +556,7 @@ public final class StepProgram {
             throw new StepException(WRONG_MODULE, "State belongs to a different module");
         }
         if (saved.getExecutionId().isBlank() || saved.getNextOperation() < 0
+                || !saved.hasRandomCounter() || saved.getRandomCounter() < 0
                 || !saved.hasCreatedAt() || !saved.getUnknownFields().asMap().isEmpty()) {
             throw new StepException(INVALID_REQUEST, "Invalid step state header");
         }
@@ -575,7 +577,8 @@ public final class StepProgram {
                 child(function);
             }
             if (saved.hasStart()) {
-                if (saved.getNextOperation() != 0 || !saved.getStart().getUnknownFields().asMap().isEmpty()) {
+                if (saved.getNextOperation() != 0 || saved.getRandomCounter() != 0
+                        || !saved.getStart().getUnknownFields().asMap().isEmpty()) {
                     throw new IllegalArgumentException("Invalid start record");
                 }
                 var arguments = function == null ? entryArguments(saved.getStart()) : child(function).bind(
@@ -965,6 +968,7 @@ public final class StepProgram {
 
     private StepResponse response(StepState previous, StepState.Builder next, Actions actions) {
         int existing = next.getOperationsCount();
+        next.setRandomCounter(actions.handles.randomCounter());
         next.setNextOperation(actions.handles.nextOperation()).addAllOperations(actions.operations);
         // The continuation may no longer retain a canceled alias. Use the evaluation table,
         // including new dispatches, to commit each withdrawal in guest resolution order.

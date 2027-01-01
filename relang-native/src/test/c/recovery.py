@@ -1,9 +1,11 @@
 """Replay the managed journal through the C ABI, with a new host for every call."""
 import base64
 import concurrent.futures
+import hashlib
 import json
 import os
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import time
@@ -326,6 +328,22 @@ def interrupted_panic(phase, code, source, operator):
     assert invoke(path, "status", source=source) == state
 
 
+def interrupted_draw():
+    path = OUT / "draws"
+    script = 'random(); await timer(0ms); random();'
+    start = invoke(path, "start", source=script)
+    invoke(path, "resume", start, source=script, crash="before-checkpoint")
+    saved = invoke(path, "status", source=script)
+    assert saved["revision"] == start["revision"] and saved["recovery"] == "RESUME", saved
+    state = invoke(path, "resume", saved, source=script)
+    # RFC 027 position one, encoded as a LocalValue double (field 3).
+    key = start["executionId"].encode() + (1).to_bytes(8, "big")
+    bits = int.from_bytes(hashlib.sha256(key).digest()[:8], "big") >> 11
+    assert base64.b64decode(state["result"]) == b"\x19" + struct.pack("<d", bits / 2**53), state
+    assert invoke(path, "status", source=script) == state
+    print("Random draw at position one survived interrupted checkpoint and restart.")
+
+
 def interrupted_timer():
     path = OUT / "clock"
     script = 'await timer(0ms); await request("echo", now(), 1, 1h);'
@@ -379,6 +397,7 @@ if __name__ == "__main__":
     guest_failure()
     expired_before_poll()
     interrupted_timer()
+    interrupted_draw()
     for phase in ("before-checkpoint", "after-checkpoint", "before-finalize", "after-finalize"):
         speculative = SCRIPT + ' request("discard", 3, 1, 1h); '
         interrupted_panic(phase, "INTEGER_ZERO_DIVISOR", speculative + "let n = 0; 1 / n;", "/")

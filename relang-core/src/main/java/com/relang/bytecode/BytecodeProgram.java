@@ -207,6 +207,7 @@ public final class BytecodeProgram {
                 }
                 yield handles.request((String) args[2], args[3], args[4], (ReLangDuration) args[5], location);
             }
+            case "random" -> handles.draw();
             case "now" -> new ReLangTimestamp(handles.now());
             case "json" -> new ReLangJson(args[2].toString());
             default -> invokeResumable(name, args);

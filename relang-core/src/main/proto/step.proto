@@ -33,6 +33,7 @@ message StepState {
   repeated SignalProto signals = 17; // acceptance order, retained through closure
   repeated StepReceive receives = 18;
   ChildOrigin child = 19;
+  optional int64 random_counter = 20; // required next draw position, even at zero
   bool reconciliation_ready = 16; // awaited handle resolved while an outcome remains unknown
 }
 
