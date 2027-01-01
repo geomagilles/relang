@@ -405,6 +405,7 @@ values after the reply.
 ## Choosing a host
 
 The step interface supports linked payments, HTTP GET, joins and races of dispatches.
-Step hosts and JVM workers support timers and signals. For generic `request` calls use a [worker](reference-operations.md). To try individual replies locally, use the [reference runner](reference-runner.md).
-To supply events yourself, see [the CLI protocol](reference-cli.md#one-event-per-process),
+Step hosts and JVM workers support timers and signals. For generic `request` calls use a [managed worker](reference-operations.md). To try individual replies locally, use the [reference runner](reference-runner.md).
+To supply events yourself, see the [JVM worker adapter](reference-worker.md),
+[CLI protocol](reference-cli.md#one-event-per-process),
 [native embedding](reference-native-builds.md) or [Python](reference-python.md).

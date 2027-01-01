@@ -33,3 +33,7 @@ Use this starting inventory for the extraction review.
 | `lemline-core` HTTP processor | 085 | Isolate request execution from workflow evaluation. Keep provider calls in the action runner. |
 
 Apply the [shared worker constraints](../../ROADMAP.md#worker-and-messaging) to this increment.
+
+See the [component assessment](reuse.md) for reuse decisions and transaction constraints.
+
+Before persistence in 083, project standalone panics from the prior admitted position with `closePanic` and detached settlements on closed owners with `settleClosed`. The host commits the resulting state with the input.
