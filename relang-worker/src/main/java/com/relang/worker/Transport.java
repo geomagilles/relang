@@ -11,10 +11,10 @@ public interface Transport extends AutoCloseable {
     /** Return after confirmation. A failure may mean the confirmation was lost. */
     void publish(String executionId, ByteString frame) throws IOException;
 
-    /** Return empty on timeout or when all in-flight slots are occupied. */
+    /** Return empty on timeout, contention or when all in-flight slots are occupied. */
     Optional<Delivery> poll(Duration timeout) throws IOException;
 
-    /** Stop polling and release unsettled deliveries for redelivery. */
+    /** Stop polling and release unsettled deliveries for redelivery, possibly at lease expiry. */
     @Override
     void close() throws IOException;
 

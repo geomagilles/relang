@@ -55,6 +55,7 @@ The [RFC 013 declaration amendment](013-transfer-contract.md#declaration-metadat
 - [RFC 028 — Worker database transactions](028-worker-storage.md) (accepted for 077)
 
 - [RFC 029 — Worker delivery envelope](029-delivery-envelope.md) (accepted for 078)
+- [RFC 030 — SQLite queue storage](030-sqlite-queue.md) (accepted for 079)
 
 Draft new RFCs and proposed amendments to contracts 08 and 10 here as numbered decisions.
 Link the affected contract and revision, the implementation increment and the

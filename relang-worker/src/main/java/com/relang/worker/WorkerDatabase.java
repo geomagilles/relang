@@ -20,7 +20,7 @@ public final class WorkerDatabase {
 
     /** Create an empty store or check an existing one. Never adopt unversioned worker tables. */
     public void migrate() throws SQLException {
-        run(true, connection -> null);
+        run(true, 10000, connection -> null);
     }
 
     @FunctionalInterface
@@ -30,10 +30,15 @@ public final class WorkerDatabase {
 
     /** The callback borrows the connection. It must leave commit, rollback and close to this method. */
     public <T> T transaction(Work<T> work) throws SQLException {
-        return run(false, Objects.requireNonNull(work));
+        return run(false, 10000, Objects.requireNonNull(work));
     }
 
-    private <T> T run(boolean migrate, Work<T> work) throws SQLException {
+    // A poll must not wait for the normal writer timeout.
+    <T> T tryTransaction(Work<T> work) throws SQLException {
+        return run(false, 0, work);
+    }
+
+    private <T> T run(boolean migrate, int busyMillis, Work<T> work) throws SQLException {
         try (var connection = source.getConnection()) {
             if (!connection.getAutoCommit()) {
                 throw new SQLException("Worker connections must start in auto-commit mode");
@@ -43,7 +48,7 @@ public final class WorkerDatabase {
                 case "PostgreSQL" -> false;
                 default -> throw new SQLException("Expected a PostgreSQL or SQLite worker database");
             };
-            if (sqlite) return runSQLite(connection, migrate, work);
+            if (sqlite) return runSQLite(connection, migrate, busyMillis, work);
             connection.setAutoCommit(false);
             return execute(connection, migrate, false, work);
         }
@@ -76,9 +81,9 @@ public final class WorkerDatabase {
         }
     }
 
-    private static <T> T runSQLite(Connection connection, boolean migrate, Work<T> work) throws SQLException {
+    private static <T> T runSQLite(Connection connection, boolean migrate, int busyMillis, Work<T> work) throws SQLException {
         try (var sql = connection.createStatement()) {
-            sql.execute("PRAGMA busy_timeout = 10000");
+            sql.execute("PRAGMA busy_timeout = " + busyMillis);
             sql.execute("PRAGMA foreign_keys = ON");
         }
         // Acquire the writer before the version read. A deferred read-to-write
