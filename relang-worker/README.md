@@ -78,3 +78,15 @@ Call `enqueue(connection, executionId, frame)` on the transaction's
 connection only after `store.commit(connection, change)` returns `true`.
 See [PGMQ setup and recovery](../relang-docs/topics/reference-worker.md#running-a-postgresql-queue-with-pgmq)
 and [RFC 031](../development/decisions/031-pgmq-delivery.md).
+
+## Kafka
+
+Use `KafkaTransport(bootstrap, topic, group, capacity)` on a trusted
+plaintext network. Precreate separate, non-compacted event and
+command topics and use a stable consumer group per destination. Kafka publication runs after
+the database commit. Preserve the original frame for retries.
+
+Poll regularly, even at capacity. Acknowledged records behind an unsettled
+offset still count toward capacity in that partition. See
+[Kafka delivery and recovery](../relang-docs/topics/reference-worker.md#delivering-through-kafka)
+and [RFC 032](../development/decisions/032-kafka-delivery.md).

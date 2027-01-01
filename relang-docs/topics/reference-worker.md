@@ -362,3 +362,77 @@ stays hidden until its visibility deadline. Another consumer can then
 claim it. The original delivery cannot settle the new claim. If the
 first consumer already saved the second message, deduplicate it by
 message ID and bytes on redelivery.
+
+## Delivering through Kafka
+
+Use `KafkaTransport(bootstrap, topic, group, capacity)` with a
+comma-separated list of bootstrap servers, a precreated topic, a
+stable consumer group ID and a positive capacity. The adapter uses
+Kafka clients 4.1.1 and plaintext connections. Use it only on a trusted
+network. The test broker uses `apache/kafka:4.1.1`.
+
+To carry 64 MiB frames, allow at least 65 MiB (68157440 bytes) for
+the record batch including the key and metadata. Set broker
+`message.max.bytes` or topic `max.message.bytes` accordingly.
+Allow at least that much in `replica.fetch.max.bytes`,
+`replica.fetch.response.max.bytes` and downstream consumers' fetch limits.
+The adapter sets its producer request and consumer fetch limits to 65 MiB.
+Keep the broker request limit above the batch size.
+
+Create a dedicated, non-compacted topic for each deployment and destination.
+For production, use a replication factor of three, set
+`min.insync.replicas=2` and disable unclean leader election.
+The producer waits for all in-sync replicas. Without a minimum of two,
+a single copy can satisfy that acknowledgment and loss of its disk can
+lose a confirmed command. With these settings, if too few replicas
+remain in sync and publication fails, keep the intent pending and retry.
+The single-broker test fixture has no replica redundancy.
+
+For example, publish commands to `orders-prod-commands` and replies to
+`orders-prod-events`. Give the consumers of each destination their
+own group. Reopen with the same group ID to resume from committed
+offsets. A new group starts at the earliest available records.
+Allow enough retention for outages and retries. Monitor group expiry
+as well. Once Kafka removes a record, resetting the offset cannot
+recover it.
+
+### Publishing committed work
+
+Save the outgoing intent with the [checkpoint](reference-worker.md#recording-a-transition).
+Only after that database transaction commits, call
+`publish(executionId, frame)`. Kafka receives the UTF-8 execution ID
+as the record key and the encoded envelope bytes as the value.
+The producer uses idempotent sends and waits for all in-sync replicas.
+Keep the intent available for recovery until Kafka confirms the send
+and the application records that confirmation. The database commit
+and broker publication are separate operations. A crash between
+publication and recording confirmation can lead to a duplicate.
+Republish with the original message ID and bytes.
+
+### Tracking offsets during handoff
+
+Serialize consumer operations, including polling, acknowledgment,
+retry and shutdown. Poll regularly even at capacity so the consumer
+can handle partition reassignments. Each poll returns at most one
+delivery. Use [Handoff](reference-worker.md#receiving-a-delivery) to
+retain each message or quarantine it before acknowledging. A Kafka null
+value reaches quarantine as an empty malformed frame.
+
+The adapter commits offsets independently for each partition. Suppose
+the committed offset is 10 and the consumer holds offsets 10 and 11
+from one partition. The sink durably accepts 11 first. Acknowledging 11 leaves the commit position at 10
+until the consumer settles 10. Both deliveries still count toward
+capacity. After successful handoff and acknowledgment of 10 the
+consumer can commit 12, the next offset to read.
+
+If the consumer retries 10, it rewinds that partition and invalidates
+later attempts there. If it closes or loses the partition while 10 is
+outstanding, 11 also remains uncommitted. Expect another delivery
+of 11 and recognize it by its message ID and bytes. Never use Kafka
+offsets as workflow identities.
+
+A group rebalance can invalidate every outstanding delivery, even on a
+partition the same consumer gets back. For example, when a second worker
+joins, the first can lose its attempts on both partitions while keeping
+one partition after reassignment. If settlement reports an inactive
+delivery, poll for a replacement and deduplicate any repeated handoff.
