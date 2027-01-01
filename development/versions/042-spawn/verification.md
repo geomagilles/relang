@@ -84,3 +84,16 @@ passed SpawnWorkerTest and WorkerQuotaTest. Updated the JVM, protobuf
 and Python helper instructions. Independent recovery and documentation
 rechecks cleared. Refreshed verifyFast passed. The final prose clarifying
 that withParent returns a new value will run through Writerside in verifyAll.
+
+## 2027-01-01 UTC — Final standard verification
+
+Claude cleared `1e9b18a7b334013597647b2d524852c69898c26e`.
+On that candidate `./gradlew --no-daemon --continue verifyAll`
+passed in 5m20s using isolated tracked inputs. Passed 2,443 core,
+897 runner, 19 compiler, 63 LSP, 357 documentation and 42 IntelliJ
+tests with no skips or failures, 275 JVM conformance cases, TextMate,
+packaged editor checks and 181 of 181 Writerside inspections.
+Gradle skipped optional Kotlin configuration and searchable options.
+Empty default native and TextMate test tasks do not qualify native
+behavior. Native checks remain deferred through 044 as requested.
+Only development records changed after this run.
