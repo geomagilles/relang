@@ -1,3 +1,37 @@
 # 084 — Verification
 
-Not run. Record dated results for the [plan](plan.md), including the tested revision, environment, Lemline reuse decisions, commands, recovery traces, skips and remaining limits.
+## 2027-01-01 UTC — Focused and fast verification
+
+Implementation `68699147e2a39c3dd541222bd289ba88786ab483` from `46cab9356a8950da999062d15db88a804fbcaa4e`.
+The [pinned scope](README.md) matches the target specification tree.
+
+WorkerTimerTest began with the missing enqueueDue API. Recover after process
+loss, race pollers, roll back admission, reject premature and duplicate
+fires and check timer ordering, withdrawal, Tick and overflow. PostgreSQL
+startup initially exhausted Docker space. Removing unused test volumes
+restored the fixture. WorkerTransitionTest reproduced three failures for
+undersized policy starts and cancellation across queued resumes. Reject
+unrecoverable starts and malformed controls before dropping blocked work.
+Recover previously claimed pure echo outcomes across cancellation.
+Adapt Lemline wait scheduling through explicit polling per RFC 035.
+
+See [worker reference](../../../relang-docs/topics/reference-worker.md)
+and [module guide](../../../relang-worker/README.md). Host-only scheduling
+uses existing Core events. No guest syntax, lowering, state codec, runner
+execution semantics or editor surface changed.
+
+Ran `./gradlew --no-daemon --continue :relang-worker:test verifyExecutionGraph`
+and `./gradlew --no-daemon --continue verifyFast` on macOS arm64 with the Java 21
+toolchain, Node 24 and Python 3.13. Aggregate checks used an isolated copy
+of indexed inputs excluding unrelated untracked delivery examples.
+131 worker tests and 275 JVM conformance cases passed.
+All five independent review perspectives cleared. Skill, roadmap,
+automation and specification checks passed. Claude review and full
+verification pending.
+
+## Native qualification
+
+084 UNVERIFIED through 088. Run verifyNative on the combined reviewed
+candidate to compare Core interpreter and compiled step recovery,
+the managed runner, shared library and Python hosts. The worker module
+targets the JVM.
