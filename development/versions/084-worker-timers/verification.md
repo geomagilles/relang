@@ -35,3 +35,9 @@ verification pending.
 candidate to compare Core interpreter and compiled step recovery,
 the managed runner, shared library and Python hosts. The worker module
 targets the JVM.
+
+## Integration with 045
+
+Rebased before publication onto 46cab935. Repeated verifyFast on
+dbc7223f with 278 JVM conformance cases and 131 worker tests passing.
+Only dashboard context overlapped. Retain the 045 regression for 088.
