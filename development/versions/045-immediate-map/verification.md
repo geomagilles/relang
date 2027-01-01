@@ -164,3 +164,22 @@ tests passed. Stopped the superseded fast run and restarted on both fixes.
 Eight independent probes passed, including mutually recursive helpers.
 On these changes over `c0583c50`, `./gradlew --continue verifyFast` passed
 in 15m 59s with 278 JVM cases passing.
+
+## 2027-01-01 — Integrated worker and host checks
+
+Integrated 083 at `67769179f4935063418dc7ef7f0fe23f1a3e2326`.
+Ran `./gradlew --continue :relang-worker:test verifyExecutionGraph :relang-docs:test :relang-docs:checkExamples`.
+Three Kafka timeouts occurred with 470 MB free in Docker. After reclaiming
+1.6 GB of build cache, the same command passed with 114 worker tests.
+
+[Claude cleared this revision](https://github.com/geomagilles/relang/pull/128#pullrequestreview-6586343003).
+RL2031 may conservatively warn when mutually recursive helpers build lists
+and propagate failures. This approximation affects diagnostics only.
+
+The first `./gradlew --continue verifyAll` failed in `testVSCodeHost`.
+The CRLF document placed the second-line call one character beyond its LF
+fixture offset. The independent recheck confirmed offset 66 instead of 65.
+With the test using the live buffer, `./gradlew --continue testVSCodeHost`
+passed in development and installed VSIX modes. Only the host test and this
+record changed. Fast inputs and toolchain are unchanged. Standard verification
+remains open pending review and a full rerun.

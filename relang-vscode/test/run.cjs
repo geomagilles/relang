@@ -601,7 +601,7 @@ exports.run = async () => {
     const sequential = await expectDiagnostics(/^RL2031$/, new vscode.Range(1, 7, 1, 10));
     assert.equal(sequential.severity, vscode.DiagnosticSeverity.Warning);
     assert.ok(!(await actionsAt(sequential)).some(action => action.edit || action.isPreferred));
-    const fetchHover = await executionHover(traversal.lastIndexOf('fetch'));
+    const fetchHover = await executionHover(doc.getText().lastIndexOf('fetch'));
     assert.ok(fetchHover.some(value => value.includes('may suspend')), JSON.stringify(fetchHover));
     await checkScopes('immediate-map.re', {
         'meta.function.call.relang entity.name.function.call': ['map', 'request', 'map'],
