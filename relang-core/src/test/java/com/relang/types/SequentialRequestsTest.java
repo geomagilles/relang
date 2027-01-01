@@ -152,6 +152,56 @@ class SequentialRequestsTest {
     }
 
     @Test
+    @org.junit.jupiter.api.Timeout(value = 5, threadMode = org.junit.jupiter.api.Timeout.ThreadMode.SEPARATE_THREAD)
+    void reachesAFixedPointForGrowingAndResetLists() {
+        warnings(0, """
+                fn collect(n: Int, xs: [Int]): [Int] = if n == 0 { xs } else { collect(n - 1, xs.append(n)) }
+                [1, 2].map { collect(it, [])[0] }
+                """);
+        warnings(0, """
+                [1, 2].map {
+                    var xs = [it]
+                    for i in 0..3 {
+                        xs = match i { 1 -> xs.append(i), 2 -> [i], _ -> xs.append(i) }
+                    }
+                    xs[0]
+                }
+                """);
+    }
+
+    @Test
+    void unwindsLoopBindingsAndRechecksTheConditionAfterContinue() {
+        for (var jump : List.of("break", "continue")) {
+            warnings(0, "[1,2].map { let h = prior; for i in 0..2 { let h = start(i); " + jump + " }; await h }");
+        }
+        warnings(0, "[1,2].map { var h = prior; while (await h catch return) < 3 { h = start(it); break }; it }");
+        warnings(1, """
+                [1, 2].map {
+                    var h = prior
+                    while (await h catch return) < 3 {
+                        if it == 1 { h = start(it); continue }
+                        break
+                    }
+                    it
+                }
+                """);
+    }
+
+    @Test
+    void preservesRecordMembersThroughSlicesAndFind() {
+        var prefix = "[1,2].map { let jobs = [Job(start(it), prior)]; ";
+        for (var selection : List.of("jobs[0..1][0]", "jobs.find { true }!")) {
+            warnings(1, prefix + "await " + selection + ".task }");
+            warnings(0, prefix + "await " + selection + ".other }");
+        }
+        warnings(0, prefix + "for job in jobs[0..1] { await job.other }; it }");
+        var mixed = "[1,2].map { let jobs = [Job(prior, prior), Job(start(it), prior)]; ";
+        warnings(0, mixed + "await jobs[0..1][0].task }");
+        warnings(0, mixed + "await jobs.find { true }!.task }");
+        warnings(1, mixed + "await jobs[-1..=-1][0].task }");
+    }
+
+    @Test
     void settlesMutuallyRecursiveHelpersRegardlessOfFirstEntry() {
         warnings(2, """
                 fn a(n: Int): !Int = if n == 0 { fetch(n) } else { b(n - 1) }

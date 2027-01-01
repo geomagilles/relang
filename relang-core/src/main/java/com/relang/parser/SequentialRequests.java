@@ -7,6 +7,8 @@ import com.relang.diagnostics.SourceRange;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.tree.TerminalNode;
 
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -73,7 +75,7 @@ final class SequentialRequests {
         }
 
         static Origin mapped(Origin item) {
-            return item.fresh ? new Origin(true, Map.of("*", item)) : OLD;
+            return item.fresh ? new Origin(true, Map.of("*", item), UNKNOWN_LENGTH) : UNKNOWN_LIST;
         }
 
         Origin append(Origin value) {
@@ -83,6 +85,9 @@ final class SequentialRequests {
             return new Origin(!items.isEmpty(), items, length + 1);
         }
 
+        // Keep unknown-length lists distinct from the identity of a path join.
+        static final int UNKNOWN_LENGTH = -2;
+        static final Origin UNKNOWN_LIST = new Origin(false, Map.of(), UNKNOWN_LENGTH);
         static final Origin OLD = new Origin(false, Map.of());
         static final Origin FRESH = new Origin(true, Map.of());
 
@@ -116,6 +121,28 @@ final class SequentialRequests {
             return member(Integer.toString(index)).join(parts.getOrDefault("*", OLD));
         }
 
+        private Integer position(ExprContext bound, int omitted) {
+            if (bound == null) return omitted;
+            while (bound instanceof ExprParenContext group) bound = group.expr();
+            var value = bound instanceof ExprNegateContext minus ? minus.expr() : bound;
+            if (!(value instanceof ExprIntContext literal) || !(Literals.integer(literal) instanceof Long n)
+                    || n > Integer.MAX_VALUE) return null;
+            if (value == bound) return n.intValue();
+            return length >= 0 && n > 0 ? length - n.intValue() : null;
+        }
+
+        Origin select(ExprIndexContext index) {
+            var from = position(index.lower, 0);
+            if (index.range == null) return from == null ? element() : component(from);
+            var to = position(index.upper, length);
+            if (length < 0 || from == null || to == null) return mapped(element());
+            if (index.upper != null && index.range.getText().equals("..=") && to < length) to++;
+            if (from < 0 || from > to || to > length) return OLD;
+            var slice = new ArrayList<Origin>();
+            for (int i = from; i < to; i++) slice.add(component(i));
+            return list(slice);
+        }
+
         Origin element() {
             if (!fresh) return OLD;
             return parts.isEmpty() ? this : parts.values().stream().reduce(OLD, Origin::join);
@@ -124,14 +151,18 @@ final class SequentialRequests {
         // Recursive records can wrap a prior value indefinitely. Widen deeper paths
         // at back edges so the analysis reaches a fixed point without losing a fresh handle.
         Origin bounded(int depth) {
+            // A recursive append must eventually reuse an existing invocation key,
+            // even if the growing list contains no fresh handles.
+            if (depth <= 0) return fresh ? FRESH : OLD;
+            if (length > MAX_TRACKED_LENGTH) return mapped(element().bounded(depth - 1));
             if (parts.isEmpty()) return this;
-            if (depth == 0) return FRESH;
             var limited = new HashMap<String, Origin>();
             parts.forEach((name, value) -> limited.put(name, value.bounded(depth - 1)));
             return new Origin(true, limited, length);
         }
     }
 
+    private static final int MAX_TRACKED_LENGTH = 8;
     private static final int MAX_ORIGIN_DEPTH = 8;
 
     private record Invocation(String name, Map<Integer, Origin> supplied) {}
@@ -154,7 +185,8 @@ final class SequentialRequests {
 
     private final class Flow {
         private Map<String, Origin> locals = new HashMap<>();
-        private Map<String, Origin> shadowed = new HashMap<>();
+        private final ArrayDeque<Map<String, Origin>> scopes = new ArrayDeque<>(List.of(new HashMap<>()));
+        private int loopDepth;
         private Map<String, Origin> breaks;
         private Map<String, Origin> continues;
         private boolean waited;
@@ -162,19 +194,17 @@ final class SequentialRequests {
         private Origin returned = Origin.OLD;
 
         private void declare(String name, Origin value) {
-            shadowed.put(name, locals.get(name));
+            scopes.getFirst().put(name, locals.get(name));
             locals.put(name, value);
         }
 
         private Origin scoped(Supplier<Origin> body) {
-            var outer = shadowed;
-            shadowed = new HashMap<>();
+            scopes.push(new HashMap<>());
             var result = body.get();
-            shadowed.forEach((name, prior) -> {
+            scopes.pop().forEach((name, prior) -> {
                 if (prior == null) locals.remove(name);
                 else locals.put(name, prior);
             });
-            shadowed = outer;
             return result;
         }
 
@@ -243,6 +273,12 @@ final class SequentialRequests {
 
         // Include zero iterations and feed assignments back into subsequent iterations.
         private Origin repeat(Supplier<Origin> body) {
+            return repeat(null, body);
+        }
+
+        private Origin repeat(ExprContext condition, Supplier<Origin> body) {
+            var outerDepth = loopDepth;
+            loopDepth = scopes.size();
             var outerBreaks = breaks;
             var outerContinues = continues;
             breaks = new HashMap<>();
@@ -251,12 +287,18 @@ final class SequentialRequests {
             Map<String, Origin> before;
             do {
                 before = locals;
-                var next = alternatives(List.of(body), true, Supplier::get);
+                var next = alternatives(List.of(body), true, iteration -> {
+                    scan(condition);
+                    return iteration.get();
+                });
                 result = result.join(next);
                 locals.replaceAll((name, value) -> value.join(continues.getOrDefault(name, Origin.OLD))
                         .bounded(MAX_ORIGIN_DEPTH));
             } while (!locals.equals(before));
+            // Only a normal exit tests the condition again. A break skips it.
+            scan(condition);
             locals.replaceAll((name, value) -> value.join(breaks.getOrDefault(name, Origin.OLD)));
+            loopDepth = outerDepth;
             breaks = outerBreaks;
             continues = outerContinues;
             return result;
@@ -272,11 +314,7 @@ final class SequentialRequests {
         }
 
         private Origin whileLoop(ExprContext condition, BlockContext block) {
-            scan(condition);
-            repeat(() -> {
-                scan(block);
-                return scan(condition);
-            });
+            repeat(condition, () -> scan(block));
             return Origin.OLD;
         }
 
@@ -337,11 +375,7 @@ final class SequentialRequests {
                     var input = scan(index.receiver);
                     scan(index.lower);
                     scan(index.upper);
-                    if (index.range == null && index.lower instanceof ExprIntContext literal
-                            && Literals.integer(literal) instanceof Long i && i <= Integer.MAX_VALUE) {
-                        yield input.component(i.intValue());
-                    }
-                    yield input.element();
+                    yield input.select(index);
                 }
                 case StatementLetContext let -> {
                     bind(let.ID(), let.recordBinding(), let.productBinding(), scan(let.expr()));
@@ -355,7 +389,16 @@ final class SequentialRequests {
                 case StatementContext jump when jump instanceof StatementBreakContext
                         || jump instanceof StatementContinueContext -> {
                     var target = jump instanceof StatementBreakContext ? breaks : continues;
-                    locals.forEach((name, value) -> target.merge(name, value, Origin::join));
+                    var visible = new HashMap<>(locals);
+                    var depth = scopes.size();
+                    for (var scope : scopes) {
+                        if (depth-- == loopDepth) break;
+                        scope.forEach((name, prior) -> {
+                            if (prior == null) visible.remove(name);
+                            else visible.put(name, prior);
+                        });
+                    }
+                    visible.forEach((name, value) -> target.merge(name, value, Origin::join));
                     exited = true;
                     yield Origin.OLD;
                 }
@@ -382,6 +425,20 @@ final class SequentialRequests {
                         return scan(loop.block());
                     }));
                     yield Origin.OLD;
+                }
+                case ExprTraversalContext traversal -> {
+                    var input = scan(traversal.receiver);
+                    var item = input.element();
+                    scoped(() -> {
+                        declare(traversal.item == null ? "it" : traversal.item.getText(), item);
+                        return scan(traversal.predicate);
+                    });
+                    if (!traversal.method.getText().equals("find")) yield Origin.OLD;
+                    yield switch (traversal.predicate) {
+                        case ExprTrueContext ignored -> input.component(0);
+                        case ExprFalseContext ignored -> Origin.OLD;
+                        default -> item;
+                    };
                 }
                 case ExprMapContext map -> {
                     var input = scan(map.receiver);
@@ -444,7 +501,8 @@ final class SequentialRequests {
                 }
                 var value = helper.scan(fn instanceof FunctionBlockContext block
                         ? block.block() : ((FunctionExprContext) fn).expr());
-                var next = new Result(value.join(helper.returned).bounded(MAX_ORIGIN_DEPTH), helper.waited);
+                var next = new Result(result.value().join(value).join(helper.returned).bounded(MAX_ORIGIN_DEPTH),
+                        result.waited() || helper.waited);
                 changed |= !next.equals(result);
                 results.put(key, next);
                 result = next;

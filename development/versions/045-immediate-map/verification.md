@@ -75,3 +75,40 @@ passed in 15m 13s on the integrated changes above, 25 tasks executed and
 2,488 core, 924 runner, 64 worker, 366 docs and 63 LSP tests without
 failures or skips. Python, TextMate and VS Code client checks passed.
 Full verification, packaged editors and Writerside remain pending review.
+
+## 2027-01-01 — PR #128 review
+
+[Initial review](https://github.com/geomagilles/relang/pull/128#pullrequestreview-6585751775)
+identified lost request origins. The returning handler and conditional assignment
+tests reproduced missing warnings on the original code. Commit `00d06d66`
+preserves the path around skipped handlers and Boolean operands, projects
+record and product fields and tracks loop assignments. Typed fixture handles
+use the step dispatch signature. The child case in
+[Lists](../../../relang-docs/topics/reference-lists.md#what-survives-a-wait)
+runs two children in order. The warning remains specific to action requests.
+All 16 focused warning tests passed. Integrated the 081 worker changes from
+`e1182ca7ce68f911f2ccd0af3ba9172c3b1d96ac` without changes under specs.
+
+`./gradlew --continue verifyFast` on `798242919be142bc9450d608013ac41497abdbac`
+passed in 15m 52s on JDK 21, 27 tasks executed and 24 up-to-date. All 278
+JVM conformance cases passed, including the CLI warning and silence pair.
+The step example map-children.re passed in DocumentationTest.
+
+[Follow-up review](https://github.com/geomagilles/relang/pull/128#pullrequestreview-6585872446)
+found a nonterminating analysis and three origin-tracking defects.
+The recursive helper reproduced a stack overflow. The nested binding and slice
+tests also failed before the fix. Separate unknown-length lists from the
+empty join and bound recursive origin shapes. Track individual positions
+up to length eight at helper and loop boundaries, combining larger inputs
+conservatively. Unwind bindings on loop exits, test the condition again
+after continue, and distinguish a list slice from the result of find.
+`./gradlew :relang-core:test --tests '*ConditionalRequestTest' --tests '*SequentialRequestsTest'`
+passed 19 tests without skips on the revised worktree, including the two
+list-growth regressions under a five-second timeout.
+
+Independent recheck confirmed the four fixes and found a precision gap on
+mixed lists. Literal slices and unconditional find now retain the selected
+positions. Six mixed-record probes and all 19 focused tests passed. Stopped
+an earlier fast run after the change and restarted from the updated source.
+`./gradlew --continue verifyFast` on these changes over `79824291` passed
+in 14m 40s, 23 tasks executed and 28 up-to-date, 278 JVM cases passed.
