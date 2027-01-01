@@ -1,6 +1,6 @@
 # Implementation roadmap
 
-**Next** [045 — Sequential map with suspending bodies](versions/045-immediate-map/README.md). [044](versions/044-replay-random/verification.md) passed standard checks and combined native qualification for 037–044.
+**Next** [076 — Define the worker boundary and Lemline reuse](versions/076-worker-boundary/README.md). [044](versions/044-replay-random/verification.md) passed standard checks and combined native qualification for 037–044.
 [067](versions/067-positional-names/verification.md) and [068](versions/068-compound-assignment/verification.md) passed.
 Verified through [036](versions/036-positional-await/verification.md), including [022](versions/022-equality/verification.md). [061](versions/061-execution-protocol/verification.md), [062](versions/062-transition-engine/verification.md), [063](versions/063-runner-module/verification.md), [066](versions/066-remove-checkpoint-and-helpers/verification.md), [064](versions/064-native-runner/verification.md) and [065](versions/065-python-sdk/verification.md) also passed.
 Use the [current language](LANGUAGE.md) for what runs today and the
@@ -167,13 +167,53 @@ Use local providers and a controlled clock. Demonstrate a recoverable charge, a 
 | 043 | [Competing child deadlines and cancellation](versions/043-child-deadlines/README.md) | [§6.7](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#67-ownership-cancellation-and-observation) | 042 | Done | [Plan](versions/043-child-deadlines/plan.md) | [Record](versions/043-child-deadlines/verification.md) |
 | 044 | [Replayable random values](versions/044-replay-random/README.md) | [§8.2](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#82-randomness) | 030 | Done | [Plan](versions/044-replay-random/plan.md) | [Record](versions/044-replay-random/verification.md) |
 
+### Worker and messaging
+
+Plan 076–088 against [v0.1 at c3a1ea9](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md).
+The specification defines the observable execution and recovery rules. The four transport choices are project requirements.
+Keep [RFC 008](decisions/008-unified-execution.md) and [RFC 009](decisions/009-native-runner.md) in force until amended.
+Today [DurableWorker](../relang-runner/src/main/java/com/relang/nodes/DurableWorker.java) lives in the runner.
+The planned roles are as follows.
+
+- Core decides the outcome of one explicit event and emits commands. Reload and inspection never advance execution.
+- `relang-worker` connects Core to storage and queues. It owns durable delivery, scheduling, child creation and recovery.
+- `relang-runner` executes external actions and reports outcomes. A broker redelivery alone cannot authorize another provider attempt.
+
+Configure persistence and messaging separately. Qualify SQLite with its local queue and PostgreSQL with
+each of PGMQ, Kafka and RabbitMQ. Kafka and RabbitMQ carry events and commands directly without PGMQ.
+Use at-least-once delivery with durable deduplication and serialized commits per execution.
+Acknowledge after durable acceptance. Publish only committed intents, using a transactional outbox across
+independent systems. Keep provider outcomes uncertain until reconciled.
+
+Start from Lemline revision `5164144630c6494f16c072b6743a430a709db23e`.
+Prefer shared components and existing tests where compatible. Record why each remaining component needs
+adaptation or replacement. Review Lemline BUSL-1.1 and ReLang MIT terms before sharing source.
+Keep broker and framework dependencies out of Core. Use the same delivery suite for every adapter.
+The adapters can be tested independently before 083 connects them to workflow execution.
+
+| ID | Increment | Source | Requires | Status | Plan | Evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| 076 | [Define the worker boundary and Lemline reuse](versions/076-worker-boundary/README.md) | [§6.1](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#61-effect-boundary) | 044, 063, 075 | Not started | [Plan](versions/076-worker-boundary/plan.md) | [Record](versions/076-worker-boundary/verification.md) |
+| 077 | [Persist worker transactions in SQLite and PostgreSQL](versions/077-worker-storage/README.md) | [§9.1](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#91-atomic-boundaries) | 076 | Not started | [Plan](versions/077-worker-storage/plan.md) | [Record](versions/077-worker-storage/verification.md) |
+| 078 | [Define transport contracts and shared delivery tests](versions/078-worker-messaging/README.md) | [§9.1](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#91-atomic-boundaries) | 076 | Not started | [Plan](versions/078-worker-messaging/plan.md) | [Record](versions/078-worker-messaging/verification.md) |
+| 079 | [Run embedded queues on SQLite](versions/079-worker-sqlite/README.md) | [§9.1](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#91-atomic-boundaries) | 077, 078 | Not started | [Plan](versions/079-worker-sqlite/plan.md) | [Record](versions/079-worker-sqlite/verification.md) |
+| 080 | [Deliver through PostgreSQL and PGMQ](versions/080-worker-pgmq/README.md) | [§9.1](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#91-atomic-boundaries) | 077, 078 | Not started | [Plan](versions/080-worker-pgmq/plan.md) | [Record](versions/080-worker-pgmq/verification.md) |
+| 081 | [Deliver events and commands through Kafka](versions/081-worker-kafka/README.md) | [§9.1](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#91-atomic-boundaries) | 077, 078 | Not started | [Plan](versions/081-worker-kafka/plan.md) | [Record](versions/081-worker-kafka/verification.md) |
+| 082 | [Deliver events and commands through RabbitMQ](versions/082-worker-rabbitmq/README.md) | [§9.1](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#91-atomic-boundaries) | 077, 078 | Not started | [Plan](versions/082-worker-rabbitmq/plan.md) | [Record](versions/082-worker-rabbitmq/verification.md) |
+| 083 | [Commit one event and its outgoing commands atomically](versions/083-worker-transitions/README.md) | [§9.1](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#91-atomic-boundaries) | 077, 079, 080, 081, 082 | Not started | [Plan](versions/083-worker-transitions/plan.md) | [Record](versions/083-worker-transitions/verification.md) |
+| 084 | [Schedule durable timers and deadlines](versions/084-worker-timers/README.md) | [§6.5](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#65-timers-and-deadlines) | 083, 040 | Not started | [Plan](versions/084-worker-timers/plan.md) | [Record](versions/084-worker-timers/verification.md) |
+| 085 | [Connect action runners and recover uncertain requests](versions/085-worker-actions/README.md) | [§6.1](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#61-effect-boundary) | 084, 038, 039 | Not started | [Plan](versions/085-worker-actions/plan.md) | [Record](versions/085-worker-actions/verification.md) |
+| 086 | [Create and recover child executions](versions/086-worker-children/README.md) | [§6.7](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#67-ownership-cancellation-and-observation) | 085, 042, 043 | Not started | [Plan](versions/086-worker-children/plan.md) | [Record](versions/086-worker-children/verification.md) |
+| 087 | [Deliver typed signals through a durable inbox](versions/087-worker-signals/README.md) | [§6.6](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#66-signals) | 083, 041 | Not started | [Plan](versions/087-worker-signals/plan.md) | [Record](versions/087-worker-signals/verification.md) |
+| 088 | [Qualify worker recovery across all four transports](versions/088-worker-recovery/README.md) | [§9.2](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#92-recovery-by-operation) | 086, 087 | Not started | [Plan](versions/088-worker-recovery/plan.md) | [Record](versions/088-worker-recovery/verification.md) |
+
 ### Traversals, limits and selections
 
 Keep input order, admission order and winner order distinct. Demonstrate a five-success quorum with three dispatch slots.
 
 | ID | Increment | Source | Requires | Status | Plan | Evidence |
 | --- | --- | --- | --- | --- | --- | --- |
-| 045 | [Sequential map with suspending bodies](versions/045-immediate-map/README.md) | [§5.2](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#52-inline-lambdas) | 036, 038, 068 | Not started | [Plan](versions/045-immediate-map/plan.md) | [Record](versions/045-immediate-map/verification.md) |
+| 045 | [Sequential map with suspending bodies](versions/045-immediate-map/README.md) | [§5.2](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#52-inline-lambdas) | 036, 038, 068, 088 | Not started | [Plan](versions/045-immediate-map/plan.md) | [Record](versions/045-immediate-map/verification.md) |
 | 046 | [Filter and short-circuit traversals](versions/046-filter-predicates/README.md) | [§5.2](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#52-inline-lambdas) | 045 | Not started | [Plan](versions/046-filter-predicates/plan.md) | [Record](versions/046-filter-predicates/verification.md) |
 | 047 | [Reduce and stable sorting](versions/047-fold-sort/README.md) | [§4.3](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#43-collections) | 046 | Not started | [Plan](versions/047-fold-sort/plan.md) | [Record](versions/047-fold-sort/verification.md) |
 | 048 | [Limit a batch of actions](versions/048-dispatch-limit/README.md) | [§6.10](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#610-limiting-action-dispatch) | 039, 041, 042, 045 | Not started | [Plan](versions/048-dispatch-limit/plan.md) | [Record](versions/048-dispatch-limit/verification.md) |
@@ -307,6 +347,7 @@ These checks belong in the increment that introduces the behavior.
 | 072–073 | Compare ordered traces with committed batches. Verify read-only inspection on interrupted and active stores. |
 | 075 | Require an explicit Start and one event per subsequent CLI transition. Check overdue timers, buffered signals and retained inputs never advance on load. |
 | 037–043 | Provide linked actions, timer events in 040 before lost-response tests in 038, then typed signal events in 041 and child creation and reports in 042. Repeat managed tests through the external runner at each extension. |
+| 076–088 | Compare committed traces under redelivery, restart and competing consumers across SQLite, PGMQ, Kafka and RabbitMQ. |
 | 045–055 | Restore traversal progress, reservations, winner identities and corrections in each affected format. Test warning and silence pairs over CLI and LSP, including transitive effects. |
 | 074 | Compare recorded and recomputed outcomes with publishers disconnected. Reject incomplete or incompatible histories. |
 
