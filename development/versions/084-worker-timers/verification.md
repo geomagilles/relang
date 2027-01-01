@@ -58,3 +58,7 @@ Dedicated tokenization checks passed. Native execution remains deferred
 to 088. Only development records changed afterward.
 
 131 worker tests, 44 IntelliJ tests and 181 Writerside pages passed.
+
+## 2027-01-01 UTC — PR #131 review
+
+Added §9.3 scope and policy evidence. The verifyAll run used SQLite JDBC 3.54.1.0, PostgreSQL 17, PGMQ 1.8.1, Kafka 4.1.1 and RabbitMQ 4.2.3. Timer recovery and poller competition ran on SQLite and PostgreSQL. Record-only changes.
