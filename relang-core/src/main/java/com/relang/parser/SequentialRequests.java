@@ -183,7 +183,9 @@ final class SequentialRequests {
         final FunctionContext function;
         final Map<Integer, Origin> arguments = new HashMap<>();
         final Set<Invocation> callers = new HashSet<>();
-        Origin result = Origin.OLD;
+        // Null means that no return path has completed analysis yet. OLD is
+        // a real result, so publishing it for the first time must wake callers.
+        Origin result;
         boolean waited;
 
         Invocation(Invocation parent, ExprCallContext site, FunctionContext function) {
@@ -219,9 +221,13 @@ final class SequentialRequests {
                 }
                 var value = flow.scan(function instanceof FunctionBlockContext block
                         ? block.block() : ((FunctionExprContext) function).expr());
-                var next = result.join(value).join(flow.returned).bounded(MAX_ORIGIN_DEPTH);
-                if (!next.equals(result) || flow.waited && !waited) pending.addAll(callers);
-                result = next;
+                if (!flow.exited) flow.complete(value);
+                if (flow.returned != null) {
+                    var next = (result == null ? flow.returned : result.join(flow.returned)).bounded(MAX_ORIGIN_DEPTH);
+                    if (!next.equals(result)) pending.addAll(callers);
+                    result = next;
+                }
+                if (flow.waited && !waited) pending.addAll(callers);
             }
             waited |= flow.waited;
         }
@@ -257,7 +263,11 @@ final class SequentialRequests {
         private Map<String, Origin> continues;
         private boolean waited;
         private boolean exited;
-        private Origin returned = Origin.OLD;
+        private Origin returned;
+
+        private void complete(Origin value) {
+            returned = returned == null ? value : returned.join(value);
+        }
 
         private void declare(String name, Origin value) {
             scopes.getFirst().put(name, locals.get(name));
@@ -292,6 +302,7 @@ final class SequentialRequests {
 
         // A return contributes to the helper's result but cannot reach subsequent statements.
         private <T> Origin alternatives(List<T> paths, boolean canSkip, Function<T, Origin> visit) {
+            if (exited) return Origin.OLD;
             var before = locals;
             var after = canSkip ? new HashMap<>(before) : new HashMap<String, Origin>();
             var value = Origin.OLD;
@@ -343,6 +354,7 @@ final class SequentialRequests {
         }
 
         private Origin repeat(ExprContext condition, Supplier<Origin> body) {
+            if (exited) return Origin.OLD;
             var outerDepth = loopDepth;
             loopDepth = scopes.size();
             var outerBreaks = breaks;
@@ -431,7 +443,7 @@ final class SequentialRequests {
                 case ExprOrContext or -> logical(or, or.left, or.right, false);
                 case ExprAwaitContext await -> {
                     var operand = scan(await.expr());
-                    waited |= operand.fresh();
+                    if (!exited) waited |= operand.fresh();
                     yield Origin.OLD;
                 }
                 case ExprProductContext pair -> Origin.group(List.of(scan(pair.left), scan(pair.right)));
@@ -494,7 +506,7 @@ final class SequentialRequests {
                 }
                 case StatementReturnContext exit -> {
                     var value = scan(exit.expr());
-                    returned = returned.join(value);
+                    if (!exited) complete(value);
                     exited = true;
                     yield Origin.OLD;
                 }
@@ -576,7 +588,7 @@ final class SequentialRequests {
             if (call.callArguments() != null) {
                 for (var arg : call.callArguments().callArg()) supplied.put(indices.get(arg), scan(arg));
             }
-            if (call.SPAWN() != null) return Origin.OLD;
+            if (exited || call.SPAWN() != null) return Origin.OLD;
             var name = signature.name();
             var fn = functions.get(name);
             if (fn == null) {
@@ -602,7 +614,11 @@ final class SequentialRequests {
                 }
             });
             waited |= helper.waited;
-            return helper.result;
+            if (helper.result != null) return helper.result;
+            // Suspend this path only. Other branches can still establish a
+            // recursive base case. The caller is queued when the result arrives.
+            exited = true;
+            return Origin.OLD;
         }
     }
 }

@@ -132,3 +132,15 @@ Independent recheck cleared the recursion and map findings, including
 forwarding, dynamic overwrite, negative zero and empty keys. On these
 changes over `6a1c6367`, `./gradlew --continue verifyFast` passed in
 15m 36s with 23 tasks executed, 28 up-to-date and 278 JVM cases passing.
+
+## 2027-01-01 — Pending helper results
+
+[Review of ba2b336a](https://github.com/geomagilles/relang/pull/128#pullrequestreview-6586098543)
+identified a false warning for an existing handle after appending a new
+request to a helper result. The forwarding example reproduced the false
+warning. Defer that path until a result is available, preserving explicit
+return paths and recursive base cases. All 22 focused tests passed.
+Independent recheck confirmed both positions directly and through one
+and two wrappers. No change to execution, editor protocols or saved state.
+On the changes over `ba2b336a`, `./gradlew --continue verifyFast` passed
+in 16m 15s with all 278 JVM cases passing.

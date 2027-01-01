@@ -237,6 +237,19 @@ class SequentialRequestsTest {
     }
 
     @Test
+    void waitsForTheHelperResultBeforeProjectingAppendedPositions() {
+        var helpers = """
+                fn seed(h: *Int): [*Int] = [h]
+                fn wrap(h: *Int, n: Int): [*Int] = seed(h).append(start(n))
+                """;
+        for (var jobs : List.of("seed(prior).append(dispatch(\"echo\", it))", "wrap(prior, it)")) {
+            var code = helpers + "[1,2].map { let jobs = " + jobs + "; await jobs";
+            warnings(0, code + "[0] }");
+            warnings(1, code + "[1] }");
+        }
+    }
+
+    @Test
     void settlesMutuallyRecursiveHelpersRegardlessOfFirstEntry() {
         warnings(2, """
                 fn a(n: Int): !Int = if n == 0 { fetch(n) } else { b(n - 1) }
