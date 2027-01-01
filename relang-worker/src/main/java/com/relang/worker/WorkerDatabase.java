@@ -50,14 +50,16 @@ public final class WorkerDatabase {
             };
             if (sqlite) return runSQLite(connection, migrate, busyMillis, work);
             connection.setAutoCommit(false);
-            return execute(connection, migrate, false, work);
+            return execute(connection, migrate, false, busyMillis, work);
         }
     }
 
-    private static <T> T execute(Connection connection, boolean migrate, boolean sqlite, Work<T> work)
+    private static <T> T execute(Connection connection, boolean migrate, boolean sqlite, int busyMillis, Work<T> work)
             throws SQLException {
         try {
             try (var sql = connection.createStatement()) {
+                // SKIP LOCKED does not cover table locks. PostgreSQL zero disables timeouts.
+                if (!sqlite && busyMillis == 0) sql.execute("SET LOCAL lock_timeout = '1ms'");
                 if (migrate) initialize(sql, sqlite);
                 checkVersion(sql, sqlite);
                 if (migrate) {
@@ -103,7 +105,7 @@ public final class WorkerDatabase {
             // The driver starts another transaction after commit or rollback. Avoid
             // competing for a second writer lock after the durable commit.
             config.setTransactionMode(SQLiteConfig.TransactionMode.DEFERRED);
-            return execute(connection, migrate, true, work);
+            return execute(connection, migrate, true, busyMillis, work);
         } finally {
             config.setTransactionMode(original);
         }

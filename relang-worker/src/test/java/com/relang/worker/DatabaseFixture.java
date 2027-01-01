@@ -27,15 +27,24 @@ final class DatabaseFixture implements AutoCloseable {
     }
 
     static DatabaseFixture open(Backend backend, Path directory) throws Exception {
-        var fixture = new DatabaseFixture(directory);
         if (backend == Backend.SQLITE) {
+            var fixture = new DatabaseFixture(directory);
             fixture.url = "jdbc:sqlite:" + directory.resolve("worker.db").toAbsolutePath();
             return fixture;
         }
+        return postgres(directory, "postgres:17");
+    }
+
+    static DatabaseFixture pgmq(Path directory) throws Exception {
+        return postgres(directory, "ghcr.io/pgmq/pg17-pgmq:v1.8.1");
+    }
+
+    private static DatabaseFixture postgres(Path directory, String image) throws Exception {
+        var fixture = new DatabaseFixture(directory);
         try {
             fixture.started = true;
             fixture.docker("run", "--detach", "--rm", "--name", fixture.container,
-                    "--publish", "127.0.0.1::5432", "--env", "POSTGRES_PASSWORD", "postgres:17");
+                    "--publish", "127.0.0.1::5432", "--env", "POSTGRES_PASSWORD", image);
             var endpoint = fixture.docker("port", fixture.container, "5432/tcp");
             fixture.url = "jdbc:postgresql://" + endpoint + "/postgres";
             fixture.awaitStartup();
