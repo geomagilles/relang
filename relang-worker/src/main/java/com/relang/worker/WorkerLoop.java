@@ -3,9 +3,11 @@ package com.relang.worker;
 import com.google.protobuf.ByteString;
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.relang.bytecode.StepException;
+import com.relang.proto.StepProtos.ActionTimeout;
 import com.relang.proto.StepProtos.Completion;
 import com.relang.proto.StepProtos.Control;
 import com.relang.proto.StepProtos.Dispatch;
+import com.relang.proto.StepProtos.PolicyError;
 import com.relang.proto.StepProtos.StepRequest;
 import com.relang.proto.StepProtos.StepResponse;
 import com.relang.proto.StepProtos.StepState;
@@ -25,13 +27,20 @@ public final class WorkerLoop {
     private final WorkerEngine engine;
     private final ByteString module;
     private final WorkerOutbox outbox;
+    private final long echoTimeoutMillis;
 
     public WorkerLoop(WorkerDatabase db, byte[] module) throws IOException, SQLException {
+        this(db, module, 0L);
+    }
+
+    public WorkerLoop(WorkerDatabase db, byte[] module, long echoTimeoutMillis) throws IOException, SQLException {
+        if (echoTimeoutMillis < 0) throw new IllegalArgumentException("Negative echo timeout");
+        this.echoTimeoutMillis = echoTimeoutMillis;
         this.db = db;
         this.module = ByteString.copyFrom(module);
         engine = WorkerEngine.load(module);
         store = new WorkerStore(db);
-        new WorkerJournal(db).bind(engine.moduleId());
+        new WorkerJournal(db).bind(engine.moduleId() + "/" + echoTimeoutMillis);
         outbox = new WorkerOutbox(db);
     }
 
@@ -44,6 +53,7 @@ public final class WorkerLoop {
         if (request.hasState() || request.getNowMillis() != 0 || request.hasControl()
                 || request.getValidateOnly() || request.hasChild() || request.getCanceledByParent()
                 || request.getActionTimeoutsCount() != 0 || request.getChildTimeoutsCount() != 0
+                || request.getCancel().getSerializedSize() != 0 || request.getResume().getSerializedSize() != 0
                 || !request.getUnknownFields().asMap().isEmpty()) {
             throw new IllegalArgumentException("Unexpected host fields");
         }
@@ -53,6 +63,8 @@ public final class WorkerLoop {
                 yield "";
             }
             case COMPLETION -> request.getCompletion().getOperationId();
+            case TIMER_FIRED -> request.getTimerFired().getOperationId();
+            case TICK -> "";
             case SET_BLOCKERS, RESUME, CANCEL -> "";
             default -> throw new IllegalArgumentException("Unsupported input");
         };
@@ -78,6 +90,26 @@ public final class WorkerLoop {
         return admit(input, receivedAt, true);
     }
 
+    public Optional<PolicyError> invalidPolicy(String execution) throws SQLException {
+        WorkerStore.checkId(execution);
+        return db.transaction(connection -> {
+            WorkerJournal.check(connection);
+            return WorkerPolicy.error(connection, execution);
+        });
+    }
+
+    /** Manually allow another attempt under the corrected deployment setting. */
+    public void resumePolicy(String execution, long timeoutMillis) throws SQLException {
+        WorkerStore.checkId(execution);
+        if (timeoutMillis < 0) throw new IllegalArgumentException("Negative echo timeout");
+        db.transaction(connection -> {
+            WorkerJournal.check(connection);
+            WorkerInbox.lock(connection, execution);
+            WorkerPolicy.clear(connection, execution, timeoutMillis);
+            return null;
+        });
+    }
+
     private static boolean isControl(StepRequest request) {
         return request.hasSetBlockers() || request.hasResume() || request.hasCancel();
     }
@@ -85,6 +117,14 @@ public final class WorkerLoop {
     private boolean admit(Envelope input, long receivedAt, boolean control) throws SQLException {
         return db.transaction(connection -> {
             WorkerJournal.check(connection);
+            if (control) {
+                WorkerInbox.lock(connection, input.executionId());
+                var failure = WorkerPolicy.error(connection, input.executionId());
+                if (failure.isPresent()) {
+                    if (!decode(input).hasCancel()) throw new SQLException("Repair the policy or cancel");
+                    materializeBlockedStart(connection, input.executionId(), failure.get());
+                }
+            }
             boolean fresh = WorkerInbox.admit(connection, input.executionId(),
                     new Entry(input.messageId(), input.encode()), receivedAt, control);
             if (fresh && !control) {
@@ -99,12 +139,41 @@ public final class WorkerLoop {
         });
     }
 
+    private void materializeBlockedStart(Connection connection, String execution, PolicyError error) throws SQLException {
+        var head = WorkerInbox.pending(connection, execution, true).getFirst().input();
+        var request = decode(Envelope.decode(head.payload()));
+        if (request.hasStart()) {
+            // Materialize the previously uncommitted admission so a cancel has a position to close.
+            long time = WorkerJournal.emission(connection, execution, head.id());
+            var start = engine.initialPosition(request.toBuilder().setNowMillis(time).build());
+            var diagnostic = StepResponse.newBuilder().setInvalidPolicy(error).build();
+            store.commit(connection, new WorkerStore.Commit(0, module, start, head,
+                    List.of(new Entry(head.id(), diagnostic.toByteString())), List.of()));
+        }
+    }
+
+    private boolean selectCancellation(Connection connection, String execution) throws SQLException {
+        var preceding = new ArrayList<Entry>();
+        for (var pending : WorkerInbox.pending(connection, execution, false)) {
+            var control = decode(Envelope.decode(pending.input().payload()));
+            if (!isControl(control)) break;
+            if (control.hasCancel()) {
+                for (var entry : preceding) reject(connection, execution, entry, "Canceled policy retry");
+                WorkerPolicy.clear(connection, execution, WorkerPolicy.timeout(connection, execution, echoTimeoutMillis));
+                return true;
+            }
+            preceding.add(pending.input());
+        }
+        return false;
+    }
+
     /** Confirm transport delivery after durable storage, independently of Core progress. */
     public void receive(Transport.Delivery delivery, long receivedAt) throws IOException {
         Handoff.receive(delivery, Envelope.Kind.EVENT, new Handoff.Sink() {
             public void accept(Envelope input) throws IOException {
                 try {
-                    if (isControl(decode(input))) throw new IllegalArgumentException("Untrusted control");
+                    var request = decode(input);
+                    if (isControl(request) || request.hasTick()) throw new IllegalArgumentException("Untrusted control");
                     admit(input, receivedAt, false);
                 } catch (StepException permanent) {
                     quarantine(input.encode(), permanent.kind().name());
@@ -139,6 +208,8 @@ public final class WorkerLoop {
         return db.transaction(connection -> {
             WorkerJournal.check(connection);
             WorkerInbox.lock(connection, execution);
+            if (WorkerPolicy.error(connection, execution).isPresent()
+                    && !selectCancellation(connection, execution)) return Optional.empty();
             var head = WorkerInbox.pending(connection, execution, true);
             if (head.isEmpty()) return Optional.empty();
             var entry = head.getFirst().input();
@@ -162,6 +233,7 @@ public final class WorkerLoop {
         return db.transaction(connection -> {
             WorkerJournal.check(connection);
             WorkerInbox.lock(connection, execution);
+            if (WorkerPolicy.error(connection, execution).isPresent()) return Optional.empty();
             var head = WorkerInbox.pending(connection, execution, true);
             if (head.isEmpty() || !head.getFirst().input().equals(input)) return Optional.empty();
             var snapshot = store.load(connection, execution);
@@ -175,6 +247,11 @@ public final class WorkerLoop {
             }
             var builder = request.toBuilder().setNowMillis(WorkerJournal.emission(connection, execution, input.id()));
             snapshot.ifPresent(saved -> builder.setState(saved.state()));
+            long timeout = WorkerPolicy.timeout(connection, execution, echoTimeoutMillis);
+            if (timeout > 0) {
+                builder.addActionTimeouts(ActionTimeout.newBuilder().setActionName("echo")
+                        .setTimeoutMillis(timeout));
+            }
             if (builder.getState().hasCheckpoint() && !request.hasCancel() && !request.hasSetBlockers()) {
                 supplyWithdrawalProof(connection, snapshot.orElseThrow(), builder);
             }
@@ -194,6 +271,22 @@ public final class WorkerLoop {
                     }
                     default -> throw invalid;
                 };
+            }
+            if (result.hasInvalidPolicy()) {
+                if (request.hasStart()) {
+                    var initial = engine.initialPosition(builder.build());
+                    var image = StepResponse.newBuilder().setState(initial).build();
+                    if (image.getSerializedSize() + 8L > initial.getIntegerProfile().getSnapshotBytes()) {
+                        return reject(connection, execution, input, "Policy start exceeds snapshot budget");
+                    }
+                    try {
+                        engine.validate(initial);
+                    } catch (StepException invalid) {
+                        return reject(connection, execution, input, "Start cannot be retained");
+                    }
+                }
+                WorkerPolicy.block(connection, execution, result.getInvalidPolicy(), timeout);
+                return Optional.of(result);
             }
             if (result.hasResourceLimit() && !"reject".equals(result.getResourceLimit().getDisposition())) {
                 if (request.hasStart()) {
@@ -220,7 +313,7 @@ public final class WorkerLoop {
                 return reject(connection, execution, input, "Refused worker event");
             }
             var state = position(builder.build(), result);
-            if (result.getTimersCount() != 0 || state.getReceivesCount() != 0
+            if (state.getReceivesCount() != 0
                     || result.getCommandsList().stream().anyMatch(command -> !supported(command))) {
                 if (!request.hasStart() && !request.hasResume()) throw new SQLException("Unsupported worker command family");
                 return reject(connection, execution, input, "Unsupported worker command family");
@@ -237,6 +330,7 @@ public final class WorkerLoop {
             if (!store.commit(connection, change)) return Optional.empty();
             WorkerOutbox.append(connection, execution, intents);
             WorkerOutbox.withdraw(connection, state);
+            WorkerTimers.refresh(connection, state);
             return Optional.of(result);
         });
     }
@@ -249,7 +343,9 @@ public final class WorkerLoop {
         var ids = WorkerOutbox.unsent(connection, execution);
         if (ids.isEmpty()) return;
         for (var operation : state.getOperationsList()) {
-            if (operation.getCancellationRequested() || !operation.getReplyDigest().isEmpty()) {
+            if (operation.getCancellationRequested() || !operation.getReplyDigest().isEmpty()
+                    || request.hasTick() && operation.getCommand().hasDeadlineMillis()
+                    && operation.getCommand().getDeadlineMillis() <= request.getTick().getFiredAt()) {
                 ids.remove(operation.getCommand().getOperationId());
             }
         }
@@ -285,11 +381,17 @@ public final class WorkerLoop {
             throws SQLException {
         WorkerJournal.quarantine(connection, input.payload(), reason);
         WorkerInbox.reject(connection, execution, input);
+        WorkerTimers.rejected(connection, execution, input.id());
         return Optional.empty();
     }
 
     public boolean relay(String execution, Transport commands, long nowMillis) throws SQLException, IOException {
         return outbox.relay(execution, commands, nowMillis);
+    }
+
+    /** Observe deadlines and queue explicit inputs. Never evaluate a step here. */
+    public int enqueueDue(long observedAtMillis, int limit) throws SQLException {
+        return WorkerTimers.enqueueDue(db, observedAtMillis, limit);
     }
 
     /** Includes parked and leased work. No clock reads, claims or evaluation. */
@@ -309,7 +411,7 @@ public final class WorkerLoop {
     }
 
     private static boolean supported(Dispatch command) {
-        return !command.getIsSpawn() && command.getAction().equals("echo") && !command.hasTimeoutMillis();
+        return !command.getIsSpawn() && command.getAction().equals("echo");
     }
 
     /** Pure echo fixture. Never use transport retries as permission to repeat a provider effect. */
