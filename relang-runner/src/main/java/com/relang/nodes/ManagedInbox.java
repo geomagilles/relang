@@ -304,7 +304,7 @@ final class ManagedInbox {
     private static void validateLedger(Inbox inbox, Ledger ledger) {
         if (ledger.hasInvalidPolicyAction()) {
             require(ledger.hasPending() && !ledger.getPending().getParked()
-                    && PaymentBinding.supports(ledger.getInvalidPolicyAction()));
+                    && ActionBinding.supports(ledger.getInvalidPolicyAction()));
         }
         if (ledger.hasPosition()) {
             require(ledger.getPosition().getRevision() > 0 && ledger.getPosition().getCheckpointChecksum().size() == 32);

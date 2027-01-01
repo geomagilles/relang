@@ -80,8 +80,8 @@ public class CheckEvents {
         rejectedState(runner, handle, corrupt.build().toByteArray(), -2);
         var a = first.getCommands(0);
         var b = first.getCommands(1);
-        check(a.getAction().equals("http.get") && a.getArgument().getStringValue().equals("/items"));
-        check(b.getAction().equals("http.get") && b.getArgument().getStringValue().equals("/prices"));
+        check(a.getAction().equals("fetch") && a.getArgument().getStringValue().equals("/items"));
+        check(b.getAction().equals("fetch") && b.getArgument().getStringValue().equals("/prices"));
 
         var prices = LocalValue.newBuilder().setBytesValue(ByteString.copyFrom(new byte[1024 * 1024])).build();
         var early = step(runner, handle, program, complete(first.getState(), b.getOperationId(), prices));

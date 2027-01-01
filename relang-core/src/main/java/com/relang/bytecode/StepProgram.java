@@ -13,6 +13,7 @@ import com.relang.nodes.GuestPanic;
 import com.relang.nodes.IntegerLimits;
 import com.relang.nodes.PanicRecords;
 import com.relang.nodes.PaymentBinding;
+import com.relang.nodes.ActionBinding;
 import com.relang.nodes.AwaitableHandle;
 import com.relang.nodes.AwaitableTable;
 import com.relang.nodes.ReLangDuration;
@@ -195,7 +196,7 @@ public final class StepProgram {
             return IntegerLimits.evaluate(profile, () -> transition(request, profile));
         } catch (InvalidPolicy invalid) {
             return StepResponse.newBuilder().setInvalidPolicy(PolicyError.newBuilder()
-                    .setFamily(invalid.action.equals("payments") ? "payments" : family(invalid.action))
+                    .setFamily(invalid.action.equals("payments") || invalid.action.equals("http") ? invalid.action : family(invalid.action))
                     .setOperation(invalid.action).setSetting(invalid.setting)).build();
         } catch (IntegerLimits.Breach breach) {
             return StepResponse.newBuilder().setResourceLimit(breach.diagnostic()).build();
@@ -249,7 +250,7 @@ public final class StepProgram {
                 throw new InvalidPolicy(name, "deadline");
             }
             if ((override.hasMaxAttempts() || override.hasDelayMillis())
-                    && !PaymentBinding.supports(name) && !name.equals("payments")) {
+                    && !ActionBinding.policyKey(name)) {
                 throw new InvalidPolicy(name, "binding");
             }
         }
@@ -648,7 +649,8 @@ public final class StepProgram {
             var argument = checkExternalValue(operation.getCommand().getArgument());
             checkTransfer(argument);
             var action = operation.getCommand().getAction();
-            if (PaymentBinding.supports(action)) PaymentBinding.checkArgument(action, argument);
+            if (ActionBinding.supports(action)) ActionBinding.checkArgument(action, argument);
+            if (ActionBinding.invalidUrl(action, argument)) throw new IllegalArgumentException("Invalid URL");
             origins.validate(argument);
         }
         for (var handle : live.values()) {
@@ -942,8 +944,8 @@ public final class StepProgram {
     }
 
     private static boolean validBinding(Dispatch command) {
-        if (PaymentBinding.supports(command.getAction())) {
-            return command.getBindingVersion().equals(PaymentBinding.VERSION) && command.hasTimeoutMillis()
+        if (ActionBinding.supports(command.getAction())) {
+            return command.getBindingVersion().equals(ActionBinding.version(command.getAction())) && command.hasTimeoutMillis()
                     && command.hasMaxAttempts() && command.getMaxAttempts() > 0
                     && command.hasDelayMillis() && validDelay(command.getMaxAttempts(), command.getDelayMillis());
         }
@@ -956,15 +958,15 @@ public final class StepProgram {
     }
 
     private static String family(String action) {
-        return PaymentBinding.supports(action) ? "payments" : "dispatch";
+        return ActionBinding.family(action, "dispatch");
     }
 
     private static void checkDispatch(Object value, String execution, Dispatch command) {
         var action = command.getAction();
         TransitionEngine.checkAction(value, execution, command.getOperationId(), family(action), action,
                 command.hasTimeoutMillis() ? command.getTimeoutMillis() : null);
-        if (PaymentBinding.supports(action)) {
-            PaymentBinding.checkReply(action, command.hasArgument() ? checkExternalValue(command.getArgument()) : null, value);
+        if (ActionBinding.supports(action)) {
+            ActionBinding.checkReply(action, command.hasArgument() ? checkExternalValue(command.getArgument()) : null, value);
         }
     }
 
@@ -1111,13 +1113,13 @@ public final class StepProgram {
                     "reason", new ReLangRecord("CancellationReason", Map.of("code", reason))));
         } else if (action.hasDeadlineMillis() && action.getDeadlineMillis() <= time) {
             expected = timeout(execution, action, time);
-        } else if (PaymentBinding.supports(action.getAction())) {
+        } else if (ActionBinding.supports(action.getAction())) {
             if (failure == null || !failure.getMessage().equals("ActionFailed")
-                    || !"payments".equals(failure.member("actionType"))) {
-                throw new StepException(INVALID_REQUEST, "Expected verified payment error evidence");
+                    || !family(action.getAction()).equals(failure.member("actionType"))) {
+                throw new StepException(INVALID_REQUEST, "Expected verified action error evidence");
             }
             expected = ReLangFailure.create("ActionFailed", execution, action.getOperationId(), time, Map.of(
-                    "actionType", "payments", "actionName", action.getAction(),
+                    "actionType", family(action.getAction()), "actionName", action.getAction(),
                     "actionError", failure.member("actionError")));
         } else {
             expected = ReLangFailure.dispatch(execution, action.getOperationId(), time, action.getAction(),
@@ -1276,12 +1278,12 @@ public final class StepProgram {
 
         AwaitableHandle dispatch(String name, Object argument) {
             if (name.isBlank()) throw new StepException(PROGRAM_FAILED, "Missing action name");
-            if (PaymentBinding.supports(name)) throw new StepException(PROGRAM_FAILED, "Expected a linked action");
+            if (ActionBinding.supports(name)) throw new StepException(PROGRAM_FAILED, "Expected a linked action");
             return create(name, argument, null);
         }
 
         AwaitableHandle boundAction(String name, Object argument, ReLangDuration deadline) {
-            PaymentBinding.checkArgument(name, argument);
+            ActionBinding.checkArgument(name, argument);
             return create(name, argument, deadline);
         }
 
@@ -1291,8 +1293,8 @@ public final class StepProgram {
                 throw new StepException(PROGRAM_FAILED, "Action argument is not transferable");
             }
             var ordinal = handles.nextOperation();
-            var bound = PaymentBinding.supports(name);
-            var policy = timeouts.getOrDefault(name, bound ? timeouts.get("payments") : null);
+            var bound = ActionBinding.supports(name);
+            var policy = timeouts.getOrDefault(name, bound ? timeouts.get(family(name)) : null);
             if (policy == null) policy = ActionTimeout.getDefaultInstance();
             Long timeout = policy.hasTimeoutMillis() ? policy.getTimeoutMillis() : null;
             if (bound && timeout == null) timeout = PaymentBinding.DEFAULT.timeoutMillis();
@@ -1301,20 +1303,20 @@ public final class StepProgram {
             if (attempts <= 0) throw new InvalidPolicy(name, "maxAttempts");
             if (!validDelay(attempts, delay)) throw new InvalidPolicy(name, "delayMillis");
             if (timeout != null && invalidTimeout(timeout)) throw new InvalidPolicy(name, "deadline");
-            var invalid = deadline != null && invalidTimeout(deadline.toMillis());
+            var invalid = ActionBinding.invalidUrl(name, argument) || deadline != null && invalidTimeout(deadline.toMillis());
             if (!invalid && deadline != null && (timeout == null || deadline.toMillis() < timeout)) {
                 timeout = deadline.toMillis();
             }
             var handle = handles.dispatch(name, timeout);
             var command = Dispatch.newBuilder().setOperationId(handle.getId()).setAction(name)
                     .setArgument(external(StateValueCodec.toProto(argument), PROGRAM_FAILED));
-            if (bound) command.setBindingVersion(PaymentBinding.VERSION).setMaxAttempts(attempts).setDelayMillis(delay);
+            if (bound) command.setBindingVersion(ActionBinding.version(name)).setMaxAttempts(attempts).setDelayMillis(delay);
             if (timeout != null) command.setTimeoutMillis(timeout).setDeadlineMillis(handle.operation().deadline());
             var operation = StepOperation.newBuilder().setCommand(command).setOrdinal(ordinal)
                     .setCreatedAt(handle.getCreatedAt());
             if (invalid) {
                 // Preserve origin and allocation order, without ever publishing an intent.
-                var failure = PaymentBinding.invalid(handles.executionId(), handle.getId(), handle.getCreatedAt(), name);
+                var failure = ActionBinding.invalid(handles.executionId(), handle.getId(), handle.getCreatedAt(), name, argument);
                 TransitionEngine.resolve(handle, failure);
                 compact(operation, StateValueCodec.toProto(failure), handle.resolutionOrder());
             }

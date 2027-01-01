@@ -1,6 +1,7 @@
 package com.relang.compiler;
 
 import com.relang.conformance.EventScenario;
+import com.relang.conformance.HttpScenario;
 import com.relang.conformance.PaymentScenario;
 import com.relang.conformance.TimerScenario;
 import org.junit.jupiter.api.Test;
@@ -27,6 +28,21 @@ class CompiledStepTest {
         }
         assertEquals(0, compiler.exitValue(), Files.readString(log));
         TimerScenario.checkStep(List.of(binary.toString()), work);
+    }
+
+    @Test
+    void linkedHttpRestarts(@TempDir Path work) throws Exception {
+        var binary = work.resolve("fetch");
+        var log = work.resolve("build.log");
+        var compiler = new ProcessBuilder(System.getProperty("relang.compiler.launcher"), "--step",
+                "--entry", HttpScenario.ENTRY, HttpScenario.SOURCE, "-o", binary.toString())
+                .redirectErrorStream(true).redirectOutput(log.toFile()).start();
+        if (!compiler.waitFor(300, TimeUnit.SECONDS)) {
+            compiler.destroyForcibly();
+            fail("Compilation timed out for fetch");
+        }
+        assertEquals(0, compiler.exitValue(), Files.readString(log));
+        HttpScenario.check(List.of(binary.toString()), work);
     }
 
     @Test

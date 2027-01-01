@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import json
 import math
 import uuid
 from dataclasses import dataclass
@@ -116,17 +117,25 @@ class Failure:
     @classmethod
     def dispatch(cls, execution_id: str, operation_id: str, failed_at: int, action: str, reason: str):
         """Create a failed step reply for a specific dispatch. Retain the same observation on replay."""
-        return cls._action(execution_id, operation_id, failed_at, action, reason, "dispatch", "DispatchError")
+        return cls._action(execution_id, operation_id, failed_at, action, "dispatch",
+                           Record("DispatchError", {"reason": _text(reason)}))
 
     @classmethod
     def payment(cls, execution_id: str, operation_id: str, failed_at: int, action: str, reason: str):
         """Report a payment provider outage. A business decline is a successful Record."""
         if action not in _PAYMENT_ACTIONS:
             raise ValueError("Unknown payment action")
-        return cls._action(execution_id, operation_id, failed_at, action, reason, "payments", "ProviderUnavailable")
+        return cls._action(execution_id, operation_id, failed_at, action, "payments",
+                           Record("ProviderUnavailable", {"reason": _text(reason)}))
 
     @classmethod
-    def _action(cls, execution_id, operation_id, failed_at, action, reason, family, error):
+    def http(cls, execution_id: str, operation_id: str, failed_at: int, error: Record):
+        """Report an HttpStatus, InvalidResponse or InvalidRequest for a linked GET."""
+        _validate_http_error(error)
+        return cls._action(execution_id, operation_id, failed_at, "http.get", "http", error)
+
+    @classmethod
+    def _action(cls, execution_id, operation_id, failed_at, action, family, error):
         _text(execution_id, name=True)
         _text(operation_id, name=True)
         _text(action, name=True)
@@ -137,8 +146,31 @@ class Failure:
         ref = Record("ExecutionRef", {"executionId": execution_id, "functionName": None, "parentExecutionId": None})
         meta = Record("FailureMeta", {"execution": ref, "failedAt": Timestamp(_int64(failed_at)),
                                       "id": str(uuid.UUID(bytes=digest, version=3)), "sourceId": operation_id})
-        return cls(Record("ActionFailed", {"actionError": Record(error, {"reason": _text(reason)}),
+        return cls(Record("ActionFailed", {"actionError": error,
                                             "actionName": action, "actionType": family, "meta": meta}))
+
+
+def _validate_http_error(error: Record):
+    if not isinstance(error, Record) or type(error.fields) is not dict:
+        raise ValueError("Expected HTTP error record")
+    fields = error.fields
+    if error.type_name == "InvalidRequest" and fields.keys() == {"reason"} and type(fields["reason"]) is str:
+        return
+    if (error.type_name == "InvalidResponse" and fields.keys() == {"message", "partialData"}
+            and type(fields["message"]) is str and (fields["partialData"] is None or type(fields["partialData"]) is bytes)):
+        return
+    if error.type_name == "HttpStatus" and fields.keys() == {"status", "statusText", "headers", "body"}:
+        status = fields["status"]
+        headers = fields["headers"]
+        if (type(status) is int and 100 <= status <= 599 and not 200 <= status < 300
+                and type(fields["statusText"]) is str and (fields["body"] is None or type(fields["body"]) is bytes)
+                and isinstance(headers, Json) and type(headers.text) is str):
+            # Preserve every header, including repeated keys. Tuples distinguish objects from arrays.
+            entries = json.loads(headers.text, object_pairs_hook=tuple)
+            if type(entries) is tuple and all(type(v) is str or type(v) is list and all(type(s) is str for s in v)
+                                              for _, v in entries):
+                return
+    raise ValueError("Invalid HTTP action error")
 
 
 def _failure_id(record: Record) -> str:
@@ -195,7 +227,9 @@ def _validate_failure(record: Record):
         tags = {"host": ("HostError",), "dispatch": ("DispatchError",)}.get(fields["actionType"], ())
         if fields["actionType"] == "payments" and fields["actionName"] in _PAYMENT_ACTIONS:
             tags = ("ProviderUnavailable", "InvalidRequest")
-        if not isinstance(error, Record) or error.type_name not in tags or error.fields.keys() != {"reason"} \
+        if fields["actionType"] == "http" and fields["actionName"] == "http.get":
+            _validate_http_error(error)
+        elif not isinstance(error, Record) or error.type_name not in tags or error.fields.keys() != {"reason"} \
                 or type(error.fields["reason"]) is not str:
             raise ValueError("Invalid action error")
     if "timeout" in fields and (not isinstance(fields["timeout"], Duration) or fields["timeout"].millis <= 0):

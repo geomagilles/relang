@@ -10,25 +10,30 @@ import java.util.Map;
 import static com.relang.parser.ReLangType.*;
 import static com.relang.parser.ReLangTypeChecker.DeclarationKind.RECORD;
 
-/** The linked payments adapter has a closed set of operations and nominal data contracts. */
-final class PaymentSignatures {
-    static final PaymentSignatures LOCAL = new PaymentSignatures("");
-    static final PaymentSignatures LINKED = new PaymentSignatures("payments.");
+/** Closed operations and nominal data contracts of the linked adapters. */
+final class BoundActionSignatures {
+    static final BoundActionSignatures LOCAL = new BoundActionSignatures(false);
+    static final BoundActionSignatures LINKED = new BoundActionSignatures(true);
 
     private final String prefix;
+    private final String response;
     final List<FunctionSignature> signatures;
 
-    private PaymentSignatures(String prefix) {
-        this.prefix = prefix;
+    private BoundActionSignatures(boolean linked) {
+        prefix = linked ? "payments." : "";
+        response = linked ? "http.HttpResponse" : "HttpResponse";
         var result = AwaitableType.primitive(union(List.of(type("Receipt"), type("Declined"))));
         var name = new ParamSignature("name", StringType.INSTANCE, null);
         var order = new ParamSignature("argument", type("Order"), null);
         var transfer = new ParamSignature("argument", type("Transfer"), null);
         var deadline = new ParamSignature("deadline", DurationType.INSTANCE, null);
+        var url = new ParamSignature("argument", StringType.INSTANCE, null);
         signatures = List.of(
                 new FunctionSignature("boundAction", List.of(name, order), 2, result, null),
                 new FunctionSignature("boundAction", List.of(name, order, deadline), 3, result, null),
-                new FunctionSignature("boundAction", List.of(name, transfer), 2, result, null));
+                new FunctionSignature("boundAction", List.of(name, transfer), 2, result, null),
+                new FunctionSignature("boundAction", List.of(name, url), 2,
+                        AwaitableType.primitive(new UserType(response)), null));
     }
 
     private UserType type(String name) {
@@ -40,12 +45,20 @@ final class PaymentSignatures {
     }
 
     String action(FunctionSignature signature) {
-        return signature.params().get(1).type().equals(type("Order")) ? "payments.charge" : "payments.transfer";
+        var argument = signature.params().get(1).type();
+        if (argument instanceof StringType) return "http.get";
+        return argument.equals(type("Order")) ? "payments.charge" : "payments.transfer";
     }
 
     String incompatibleRecord(String action, Map<String, UserTypeInfo> types) {
         var text = StringType.INSTANCE;
         var amount = IntType.INSTANCE;
+        if (action.equals("http.get")) {
+            var record = types.get(response);
+            return record != null && record.kind() == RECORD && record.fields().equals(Map.of(
+                    "status", amount, "statusText", text, "headers", JsonType.INSTANCE, "body", BytesType.INSTANCE))
+                    ? null : "HttpResponse";
+        }
         if (!matches(types, "Receipt", Map.of("id", text))) return "Receipt";
         if (!matches(types, "Declined", Map.of("reason", text))) return "Declined";
         if (action.equals("payments.charge")) {

@@ -44,8 +44,11 @@ source operation ID. The worker preserves both when forwarding a failure.
 Keep the original execution reference and timestamp. A generic host request
 uses `HostError` and a generic step dispatch uses `DispatchError`. The
 [payments family](reference-operations.md#deadlines-and-outcomes)
-admits only `ProviderUnavailable` and `InvalidRequest`. Each error contains
-one string field, `reason`. A missing source, wrong family, malformed field
+admits only `ProviderUnavailable` and `InvalidRequest`. These errors each
+contain one string field, `reason`. The [HTTP family](reference-failures.md#failure-variants)
+admits `InvalidRequest`, `HttpStatus` and `InvalidResponse`. Keep the original
+headers and bytes when recording a status error.
+A missing source, wrong family, malformed field
 or a conflicting definition of an existing failure ID invalidates the input.
 
 A failed join retains the decisive direct child and its resolution order.

@@ -30,7 +30,7 @@ the events your own program needs.
 | --- | --- |
 | Local expressions and functions | [A script](reference-source.md) |
 | Code shared across files | [A module](reference-modules.md) |
-| A delay, a provider request or an incoming signal | [Worker operations](reference-operations.md) |
+| A delay, a provider request such as [HTTP GET](reference-operations.md#http-get) or an incoming signal | [Worker operations](reference-operations.md) |
 | An external host that supplies individual replies | [Step commands](reference-step.md) |
 | Recovery after a process stops | [Suspension and recovery](reference-suspension.md) |
 

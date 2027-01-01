@@ -29,6 +29,11 @@ and [payments.relang](bindings/payments.relang) together. The
 uses a step host. Start `checkout.process` with the order in its header,
 then supply the decline shown in its event trace. No live processor is required.
 
+For a [local HTTP GET](../relang-docs/topics/reference-operations.md#http-get),
+compile [fetch.relang](bindings/fetch.relang) with [http.relang](bindings/http.relang).
+Pass the URL from the header to `fetch.load`. Complete command 0 with the
+tagged response in the trace. The body contains the bytes of `hello`.
+
 For either timer example, use the [Start and TimerFired commands](../README.md#checkpoint-and-resume)
 with the same script both times. Choose a fresh state directory and a
 unique execution ID for each run. Keep that ID in both events.

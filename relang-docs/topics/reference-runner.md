@@ -2,10 +2,11 @@
 
 Use `ReferenceRunner` to drive a compiled [step program](reference-step.md)
 one event at a time across Java processes. This local host stores the compiled
-module, runtime, commands and replies. It supplies two deterministic handlers.
+module, runtime, commands and replies. It supplies three deterministic handlers.
 `echo` returns its argument and `fail` uses its string argument as the reason for an
-`ActionFailed` with a [dispatch error](reference-step.md#reporting-a-provider-error). A command
-with no local handler stays outstanding.
+`ActionFailed` with a [dispatch error](reference-step.md#reporting-a-provider-error). For `http.get`, the URL selects
+a [local reply](reference-runner.md#local-http-replies). A command with
+no local handler stays outstanding.
 
 ## Starting and inspecting a run
 
@@ -109,6 +110,25 @@ ID and receipt. Use `invalidate` with a `Fence` only when the provider
 proves that the attempt had no effect and cannot take effect later.
 A terminal verdict joins the input queue. A permitted retry uses the
 saved budget and deadline. See [retrying a command safely](reference-recovery.md#retrying-a-command-safely).
+
+## Local HTTP replies
+
+For the [two-page example](reference-operations.md#http-get), start
+`pages.check` and use `next` twice on the same execution. Serve each GET
+before its captured deadline, 60 seconds after creation by default. At or
+after that deadline, `next` records `ActionTimedOut` for the unsent GET
+without calling the handler. For a repeatable run, set
+`-Drelang.nowMillis=1000` on the Java command for both `start` and each
+`next` call. The built-in handler performs no network I/O.
+
+| URL | Result |
+| --- | --- |
+| `https://example.test/ok` | 200 OK, `content-type` set to `text/plain` and the bytes of `hello` |
+| `https://example.test/missing` | `HttpStatus` with 404 Not Found and the bytes of `missing` |
+| Other valid URLs, including `https://example.test/invalid` | `InvalidResponse` |
+
+Keep the [original command and reply](reference-step.md#http-commands)
+together on restart. A saved success already contains the headers and body.
 
 ## Linked payment commands
 

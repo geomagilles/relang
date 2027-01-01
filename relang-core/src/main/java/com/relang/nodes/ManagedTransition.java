@@ -162,8 +162,8 @@ public final class ManagedTransition {
                 var value = payloads.external(decode(reply.value()));
                 var operation = h.operation();
                 TransitionEngine.checkProviderVerdict(value);
-                if (PaymentBinding.supports(operation.name())) {
-                    PaymentBinding.checkReply(operation.name(), operation.argument(), value);
+                if (ActionBinding.supports(operation.name())) {
+                    ActionBinding.checkReply(operation.name(), operation.argument(), value);
                 }
                 operation.reconcile(reply.attemptId(), CONFIRMED, reply.receipt());
                 FailureGraph.ingress(state, value, true);
@@ -289,10 +289,10 @@ public final class ManagedTransition {
         } else if (time >= op.deadline()) {
             table.fireDue(h, time);
         } else if (op.attempts().size() >= op.maxAttempts()) {
-            if (PaymentBinding.supports(op.name())) {
+            if (ActionBinding.supports(op.name())) {
                 // This private graph is discarded before admission. Preserve the uncertain
                 // attempt until its actual family error and receipt can be confirmed together.
-                throw new IllegalArgumentException("Confirm the final payment attempt with verified error evidence");
+                throw new IllegalArgumentException("Confirm the final action attempt with verified error evidence");
             }
             TransitionEngine.resolve(h, ReLangFailure.host(table.executionId(), id, time, op.name(),
                     "Retry budget exhausted"));

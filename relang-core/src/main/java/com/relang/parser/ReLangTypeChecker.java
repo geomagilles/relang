@@ -8,6 +8,7 @@ import com.relang.diagnostics.ReLangDiagnostic;
 import com.relang.diagnostics.DiagnosticSeverity;
 import com.relang.diagnostics.DiagnosticNote;
 import com.relang.diagnostics.SourceRange;
+import com.relang.nodes.HttpBinding;
 import com.relang.nodes.PaymentBinding;
 import org.antlr.v4.runtime.CharStream;
 import org.antlr.v4.runtime.ParserRuleContext;
@@ -860,17 +861,17 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
     private void registerBuiltins() {
         BUILTINS.forEach(this::registerRuntime);
-        paymentSignatures().signatures.forEach(this::registerRuntime);
+        boundActionSignatures().signatures.forEach(this::registerRuntime);
     }
 
-    private PaymentSignatures paymentSignatures() {
-        return linker != null && linker.qualifiedNames() ? PaymentSignatures.LINKED : PaymentSignatures.LOCAL;
+    private BoundActionSignatures boundActionSignatures() {
+        return linker != null && linker.qualifiedNames() ? BoundActionSignatures.LINKED : BoundActionSignatures.LOCAL;
     }
 
     // An injected overload may share a builtin name without sharing its effects.
     static boolean isBuiltin(FunctionSignature signature) {
         return BUILTINS.stream().anyMatch(builtin -> builtin == signature)
-                || PaymentSignatures.LOCAL.owns(signature) || PaymentSignatures.LINKED.owns(signature);
+                || BoundActionSignatures.LOCAL.owns(signature) || BoundActionSignatures.LINKED.owns(signature);
     }
 
     private void registerRuntime(FunctionSignature signature) {
@@ -3097,27 +3098,29 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         var argument = binding.arguments().stream().filter(a -> a.index() == 0)
                 .map(BoundArgument::expression).findFirst().orElse(null);
         if (argument == null) return;
-        var payments = paymentSignatures();
+        var adapters = boundActionSignatures();
         var expression = argument;
-        if (!payments.owns(binding.signature())) {
+        if (!adapters.owns(binding.signature())) {
             while (expression instanceof ReLangParser.ExprParenContext group) expression = group.expr();
             if (expression instanceof ReLangParser.ExprIdContext id) expression = constantReads.get(id);
         }
         var parts = expression instanceof ReLangParser.ExprStringContext string ? templates.get(string) : null;
         var name = parts != null && parts.size() == 1 && parts.getFirst() instanceof Literals.Text literal
                 ? literal.value() : null;
-        if (!payments.owns(binding.signature())) {
-            if (PaymentBinding.supports(name)) addError(argument, TypeDiagnostics.reservedAction(name));
+        if (!adapters.owns(binding.signature())) {
+            if (PaymentBinding.supports(name) || HttpBinding.supports(name)) {
+                addError(argument, TypeDiagnostics.reservedAction(name));
+            }
             return;
         }
-        var expected = payments.action(binding.signature());
-        if (linker == null || !linker.inModule(argument.start, "payments")) {
+        var expected = adapters.action(binding.signature());
+        if (linker == null || !linker.inModule(argument.start, expected.substring(0, expected.indexOf('.')))) {
             addError(argument, TypeDiagnostics.reservedAction(expected));
         } else if (!expected.equals(name)) {
-            addError(argument, TypeDiagnostics.paymentAction(expected));
+            addError(argument, TypeDiagnostics.boundAction(expected));
         } else {
-            var incompatible = payments.incompatibleRecord(expected, userTypes);
-            if (incompatible != null) addError(argument, TypeDiagnostics.paymentRecord(expected, incompatible));
+            var incompatible = adapters.incompatibleRecord(expected, userTypes);
+            if (incompatible != null) addError(argument, TypeDiagnostics.bindingRecord(expected, incompatible));
         }
     }
 

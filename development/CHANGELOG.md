@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### 2026-12-31 — HTTP request and business response
+
+[039](versions/039-http-action/verification.md) adds a deterministic GET adapter. A successful response includes status,
+headers and body bytes. A final 404 produces HttpStatus. A malformed URL
+fails locally. The host can replay the outcome without another GET.
+
 ### 2026-12-31 — Reconcile uncertain external outcomes
 
 [038](versions/038-reconciliation/verification.md) keeps a timer winner while the host reconciles multiple lost replies.

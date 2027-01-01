@@ -34,6 +34,19 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class StepProgramTest {
     @Test
+    void compilesReferenceRunnerExamples() throws IOException {
+        var root = Path.of("../experiments/native-runtime/examples");
+        try (var files = Files.newDirectoryStream(root, "*.re")) {
+            var programs = files.iterator();
+            assertTrue(programs.hasNext(), "Expected reference runner examples");
+            while (programs.hasNext()) {
+                var file = programs.next();
+                assertDoesNotThrow(() -> StepProgram.load(StepProgram.compile(Files.readString(file))), file.toString());
+            }
+        }
+    }
+
+    @Test
     void rejectsUnsupportedDeclarationMetadataOnLoad() throws IOException {
         var bytes = StepProgram.compile("type Packet {} Packet()");
         StepProgram.load(bytes);

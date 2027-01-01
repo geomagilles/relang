@@ -1,5 +1,5 @@
 fn fetch(path: String) {
-    return dispatch("http.get", path);
+    return dispatch("fetch", path);
 }
 let a = fetch("/items");
 let b = fetch("/prices");

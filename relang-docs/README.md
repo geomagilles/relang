@@ -67,6 +67,8 @@ for `stock`. The signal fixture delivers `Approval(42)`.
 Start a step example with `// Step script` or `// Step module: orders.notify [7]`.
 End with one line per event. Give the clock in UTC milliseconds, then `start`,
 `resume`, `cancel` or a zero-based command index and JSON reply joined by `=`.
+For a [local HTTP command](examples/bindings/pages.relang), use `fixture=0`
+to deliver the deterministic reply for the URL in the first command.
 List new commands in order and the expected wait index or terminal outcome.
 For a [join of dispatches](examples/step/join.re), use `wait=join(0,1)` to
 check the pending join and its direct command indices in operand order.

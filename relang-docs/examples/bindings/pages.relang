@@ -1,0 +1,24 @@
+// Step module: pages.check ["https://example.test"]
+import * as http from http
+import HttpResponse from http
+
+fn describe(url: String): String {
+    let reply = await http.get(url)
+    match reply {
+        response: HttpResponse -> response.statusText,
+        failure: ActionFailed -> match failure.actionError {
+            error: HttpStatus -> "HTTP ${error.status}",
+            _ -> "request failed"
+        },
+        _ -> "timed out or canceled"
+    }
+}
+
+fn check(base: String): String {
+    let first = describe(base + "/ok")
+    let second = describe(base + "/missing")
+    first + ", " + second
+}
+// Event: 100 start http.get(https://example.test/ok) wait=0
+// Event: 200 fixture=0 http.get(https://example.test/missing) wait=1
+// Event: 300 fixture=1 result=OK, HTTP 404

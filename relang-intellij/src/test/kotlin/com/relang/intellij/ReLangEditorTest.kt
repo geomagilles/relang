@@ -70,6 +70,22 @@ class ReLangEditorTest : BasePlatformTestCase() {
         assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
     }
 
+    fun testHttpBindingScopes() {
+        val grammar = Path.of(System.getProperty("relang.grammar"))
+        val source = grammar.resolve("test/http-errors.re").readText().trim()
+        myFixture.configureByText("http-errors.re", source)
+        for (name in listOf("HttpStatus", "InvalidResponse")) {
+            assertScope(source.indexOf(name), name, "support.type")
+        }
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+        val caller = grammar.parent.resolve("examples/bindings/fetch.relang").readText().substringBefore("get(url)")
+        myFixture.configureByText("fetch.relang", caller + "get(url<caret>")
+        assertScope(caller.length, "get", "entity.name.function.call")
+        assertEquals("Missing closing delimiter ')'", myFixture.doHighlighting(HighlightSeverity.ERROR).single().description)
+        myFixture.type(")")
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+    }
+
     fun testPaymentBindingScopes() {
         val grammar = Path.of(System.getProperty("relang.grammar"))
         val source = grammar.resolve("test/payment-errors.re").readText().trim()

@@ -82,7 +82,7 @@ public final class StateInspection {
             }
             if (operation.kind().equals("REQUEST")) {
                 var action = table.get(operation.id()).operation().name();
-                ExecutionTrace.paymentPolicy(item, action, operation.maxAttempts());
+                ExecutionTrace.actionPolicy(item, action, operation.maxAttempts());
             }
             item.addProperty("cancellationRequested", operation.cancellationRequested());
             var attempts = new JsonArray();

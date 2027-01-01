@@ -92,7 +92,9 @@ A JVM worker can set the policy for a [typed payment action](reference-operation
 with `PaymentBinding.withPolicies`. Pass a map of names to
 `PaymentBinding.Policy(maxAttempts, timeoutMillis)` and the operation
 to run on the current thread. An entry for `payments.charge` or
-`payments.transfer` takes precedence over `payments`. The default allows
+`payments.transfer` takes precedence over `payments`. For
+[HTTP GET](reference-operations.md#http-get), use the same API with
+`http.get` taking precedence over `http`. The default allows
 one attempt with a 60-second timeout. A larger budget still requires
 [proof before another send](reference-recovery.md#retrying-a-command-safely).
 
@@ -172,7 +174,7 @@ policy in this order.
 4. An exhausted generic worker request yields `ActionFailed` with
    `HostError`.
 
-For a payment with no attempts left, a fence alone cannot explain the
+For a payment or HTTP GET with no attempts left, a fence alone cannot explain the
 failure. If cancellation and deadline enforcement do not apply, the worker
 rejects an invalidation and keeps the attempt outstanding. Confirm the
 verified family error with its receipt. A [step host](reference-step.md#payment-commands)

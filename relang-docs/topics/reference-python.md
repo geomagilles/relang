@@ -90,6 +90,14 @@ and `deadline_millis` on the command. Report an outage with
 Return a decline as data, for example
 `values.Record("payments.Declined", {"reason": "refused"})`.
 
+For [HTTP GET](reference-step.md#http-commands), save the same command
+fields. A successful result uses `values.Record("http.HttpResponse", fields)`
+with a 2xx integer `status`, a string `statusText`, `values.Json` for
+`headers` and Python `bytes` for `body`. A final 404 uses
+`values.Failure.http(execution_id, command.operation_id, failed_at, error)`
+where `error` is a `values.Record("HttpStatus", fields)` carrying the
+status, status text, headers and optional body.
+
 For a managed action, return ordinary data for a successful business reply.
 Report a definitive service failure with `ActionFailure` or `runner.failure`
 and the provider evidence. The managed success path rejects failure values

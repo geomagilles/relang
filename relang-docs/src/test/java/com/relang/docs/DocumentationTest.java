@@ -5,6 +5,7 @@ import com.relang.module.ModuleBundle;
 import com.relang.module.ModuleLaunch;
 import com.relang.nodes.CheckpointStore;
 import com.relang.nodes.DurableWorker;
+import com.relang.nodes.HttpBinding;
 import com.relang.nodes.StateValueCodec;
 import com.relang.nodes.Operation;
 import com.relang.nodes.ReLangFailure;
@@ -213,6 +214,13 @@ class DocumentationTest {
                 request.setTimerFired(TimerFired.newBuilder()
                         .setOperationId(timerIds.get(Integer.parseInt(firing[0])))
                         .setFiredAt(Long.parseLong(firing[1])));
+            } else if (event[1].startsWith("fixture=")) {
+                var command = commands.get(Integer.parseInt(event[1].substring("fixture=".length())));
+                assertEquals("http.get", command.getAction());
+                var reply = HttpBinding.fixture(state.getExecutionId(), command.getOperationId(),
+                        request.getNowMillis(), command.getArgument().getStringValue());
+                request.setCompletion(Completion.newBuilder().setOperationId(command.getOperationId())
+                        .setValue(StateValueCodec.toProto(reply)));
             } else if (event[1].equals("resume")) {
                 request.setResume(Continue.getDefaultInstance());
             } else if (event[1].equals("cancel")) {

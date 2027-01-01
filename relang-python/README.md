@@ -87,6 +87,13 @@ For a confirmed provider outage, pass
 `values.Failure.payment(execution_id, command.operation_id, failed_at, command.action, reason)`
 to `complete`. Use the same observation time and reply on redelivery.
 
+For [HTTP GET](../relang-docs/topics/reference-step.md#http-commands),
+save the same policy fields. Complete a successful GET with
+`values.Record("http.HttpResponse", fields)`. Supply `status`, `statusText`,
+`headers` as `values.Json` and `body` as bytes. For a final 404 pass a
+`values.Record("HttpStatus", fields)` to
+`values.Failure.http(execution_id, command.operation_id, failed_at, error)`.
+
 For [reconciliation](../relang-docs/topics/reference-step.md#reconciling-lost-replies),
 include the sorted tuple of pending `uncertain_operation_ids` in `Control`
 before each transition. Include the operation being confirmed. A true

@@ -30,11 +30,11 @@ record ExecutionTrace(Consumer<String> sink) {
     }
 
     // Only linked action names are public. Dynamic request names can contain arbitrary guest data.
-    static void paymentPolicy(JsonObject item, String action, int maxAttempts) {
-        if (!PaymentBinding.supports(action)) return;
-        item.addProperty("family", "payments");
+    static void actionPolicy(JsonObject item, String action, int maxAttempts) {
+        if (!ActionBinding.supports(action)) return;
+        item.addProperty("family", ActionBinding.family(action, "host"));
         item.addProperty("action", action);
-        item.addProperty("binding", PaymentBinding.VERSION);
+        item.addProperty("binding", ActionBinding.version(action));
         item.addProperty("maxAttempts", maxAttempts);
         item.addProperty("delayMillis", 0);
         item.addProperty("repeat", maxAttempts > 1 ? "fencedNoEffect" : "never");
@@ -88,7 +88,7 @@ record ExecutionTrace(Consumer<String> sink) {
                     item.addProperty("deadline", timer.deadline());
                 } else if (issued.command() instanceof Dispatch dispatch && dispatch.policy() instanceof Managed policy) {
                     item.addProperty("deadline", policy.deadline());
-                    paymentPolicy(item, dispatch.action(), policy.maxAttempts());
+                    actionPolicy(item, dispatch.action(), policy.maxAttempts());
                 }
                 batch.add(item);
             }

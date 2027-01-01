@@ -369,6 +369,12 @@ captures its binding version, attempt limit, delay and deadline. Check
 `invalid_policy` before committing a step. Keep the original event for
 revalidation after repair.
 
+For [HTTP GET](../relang-docs/topics/reference-step.md#http-commands),
+compile [fetch.relang](../examples/bindings/fetch.relang) and
+[http.relang](../examples/bindings/http.relang) together. The command carries
+the URL and binding version `http-v1`. A 2xx reply yields `http.HttpResponse`.
+A final 404 belongs in `ActionFailed` with a typed `HttpStatus`.
+
 [Source](../examples/guides/dispatch.re)
 
 ```relang

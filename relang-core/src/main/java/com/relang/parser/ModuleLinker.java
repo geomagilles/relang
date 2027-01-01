@@ -17,6 +17,7 @@ import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.Token;
 import org.antlr.v4.runtime.TokenSource;
 import org.antlr.v4.runtime.tree.TerminalNode;
+import org.antlr.v4.runtime.tree.Trees;
 import org.antlr.v4.runtime.misc.Interval;
 import org.antlr.v4.runtime.misc.Pair;
 import org.antlr.v4.runtime.misc.ParseCancellationException;
@@ -368,6 +369,12 @@ public final class ModuleLinker {
                 unit.visit(unit.tree);
             }
         }
+        if (locations.sources.size() == 1 && name.equals("http")) {
+            // The checker only permits http.get as a bound action in this module.
+            directHttpAdapter = Trees.findAllRuleNodes(unit.tree, ReLangParser.RULE_expr).stream()
+                    .anyMatch(node -> node instanceof ReLangParser.ExprCallContext call
+                            && call.ID().getText().equals("boundAction"));
+        }
         unit.declare();
         resolving.remove(name);
         units.put(name, unit);
@@ -378,7 +385,13 @@ public final class ModuleLinker {
 
     boolean inModule(Token token, String name) { return locations.module(token.getLine()).equals(name); }
 
-    boolean qualifiedNames() { return locations.sources.size() > 1; }
+    private boolean directHttpAdapter;
+
+    boolean qualifiedNames() {
+        // GET carries a String, so the provider cannot infer a local nominal prefix from its argument.
+        // Use one wire name for the HTTP adapter whether imported or invoked directly.
+        return locations.sources.size() > 1 || directHttpAdapter;
+    }
 
     private static SourceRange range(Token token) {
         return SourceRange.fromSnippet(token.getLine(), token.getCharPositionInLine(), token.getText());

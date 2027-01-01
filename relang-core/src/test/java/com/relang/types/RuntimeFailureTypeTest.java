@@ -27,7 +27,7 @@ class RuntimeFailureTypeTest {
         for (var name : List.of("Failure", "FailureMeta", "ExecutionRef", "CancellationReason", "CompensationError",
                 "ActionFailed", "ActionTimedOut", "ActionCanceled", "FunctionFailed", "FunctionPanicked",
                 "FunctionTimedOut", "FunctionCanceled", "AndFailed", "OrFailed", "CompensationFailed",
-                "DispatchError", "HostError")) {
+                "DispatchError", "HostError", "HttpStatus", "InvalidResponse")) {
             rejects(name + "(\"forged\")", name, "RL2004");
             rejects("type " + name + " {}", name, "RL2020");
             rejects("signal " + name + " {}", name, "RL2020");
@@ -44,7 +44,14 @@ class RuntimeFailureTypeTest {
     void exhaustivelyInspectOnlyTheActiveVariantsFields() {
         check("""
                 fn describe(f: Failure): String = match f {
-                    a: ActionFailed -> a.actionError.reason,
+                    a: ActionFailed -> match a.actionError {
+                        e: HttpStatus -> e.statusText,
+                        e: InvalidResponse -> e.message,
+                        e: InvalidRequest -> e.reason,
+                        e: HostError -> e.reason,
+                        e: DispatchError -> e.reason,
+                        e: ProviderUnavailable -> e.reason
+                    },
                     a: ActionTimedOut -> a.actionType,
                     a: ActionCanceled -> a.reason.code,
                     a: FunctionFailed -> a.cause.meta.sourceId,
