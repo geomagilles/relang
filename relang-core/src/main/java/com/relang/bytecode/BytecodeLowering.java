@@ -579,7 +579,6 @@ final class BytecodeLowering {
                 body.add(end);
             }
             case ExprCoalesceContext c -> optional(c.left, c.right, result, value -> body.add(new Copy(result, value)));
-            case ExprMapContext m -> navigate(m.op.getText(), m.receiver, result, value -> map(m, value, result));
             case ExprTraversalContext t -> navigate(t.op.getText(), t.receiver, result, value -> traverse(t, value, result));
             case ExprReceiveContext ignored -> {
                 var payload = (ReLangType.UserType) ((ReLangType.AwaitableType) type).inner();
@@ -806,47 +805,60 @@ final class BytecodeLowering {
         body.add(new Binary(result, new BinaryOperator(kind, operatorLocation(access.op)), input, selector));
     }
 
-    private void map(ExprMapContext map, Slot receiver, Slot result) {
-        var lambda = map.trailingLambda();
+    private void traverse(ExprTraversalContext traversal, Slot receiver, Slot result) {
+        var lambda = traversal.trailingLambda();
         if (!checked.types().containsKey(lambda)) return; // The receiver never completes.
-        // The prefix shares the result slot. While suspended in the body it must be
-        // present, even for safe navigation. iterateList saves input, cursor and size
-        // immediately after this marker for BytecodeProgram.validateMapProgress.
-        var prefix = new Slot(result.index(), BytecodePlan.MAP_PREFIX + result.index(), result.type().unwrapOptional());
-        operands.add(prefix);
-        body.add(new Construct(prefix, new RecordShape("<list>", List.of()), List.of()));
-        iterateList(map, map.receiver, receiver, null, (item, labels) -> {
-            if (lambda.lambdaParameter().isEmpty()) {
-                body.add(new Copy(declare(map.method, "it", item.type()), item));
-            } else {
-                var parameter = lambda.lambdaParameter(0);
-                var binding = declare(parameter.ID().getSymbol(), checked.typeOf(parameter));
-                storeBinding(binding, item, parameter);
+        var method = traversal.method.getText();
+        var prefixName = switch (method) {
+            case "map" -> BytecodePlan.MAP_PREFIX;
+            case "filter" -> BytecodePlan.FILTER_PREFIX;
+            default -> null;
+        };
+        // The prefix shares the result slot. Safe navigation skips this loop on absence.
+        // iterateList retains the receiver, cursor and size immediately after the prefix.
+        var prefix = prefixName == null ? null
+                : new Slot(result.index(), prefixName + result.index(), result.type().unwrapOptional());
+        if (prefix != null) {
+            operands.add(prefix);
+            body.add(new Construct(prefix, new RecordShape("<list>", List.of()), List.of()));
+        }
+        var end = label();
+        iterateList(traversal, traversal.receiver, receiver, null, (item, labels) -> {
+            var value = temporary(checked.typeOf(lambda));
+            statements(lambda.statement(), value);
+            if (!method.equals("map")) {
+                var predicate = temporary(BoolType.INSTANCE);
+                var last = lambda.statement().getLast();
+                var site = location(last instanceof StatementExprContext expr ? expr.expr() : last);
+                body.add(new Unary(predicate, CONDITION, value, site));
+                if (method.equals("all")) {
+                    var inverted = temporary(BoolType.INSTANCE);
+                    body.add(new Unary(inverted, NOT, predicate, site));
+                    predicate = inverted;
+                }
+                body.add(new BranchUnless(predicate, labels.advance(), span(traversal)));
             }
-            var mapped = temporary(checked.typeOf(lambda));
-            statements(lambda.statement(), mapped);
-            body.add(new Binary(prefix, new BinaryOperator(BinaryKind.APPEND, operatorLocation(map.method)), prefix, mapped));
+            if (prefix != null) {
+                var append = new BinaryOperator(BinaryKind.APPEND, operatorLocation(traversal.method));
+                body.add(new Binary(prefix, append, prefix, method.equals("map") ? value : item));
+            } else {
+                if (method.equals("find")) body.add(new Copy(result, item));
+                else body.add(new Constant(result, method.equals("any")));
+                body.add(new Jump(end));
+            }
         });
-        operands.removeLast();
+        if (prefix != null) operands.removeLast();
+        else {
+            body.add(new Constant(result, method.equals("find") ? ReLangNone.SINGLETON : method.equals("all")));
+            body.add(end);
+        }
     }
 
-    private void traverse(ExprTraversalContext traversal, Slot receiver, Slot result) {
-        var method = traversal.method.getText();
-        var end = label();
-        iterateList(traversal, traversal.receiver, receiver, traversal.item, (item, labels) -> {
-            var predicate = test(traversal.predicate, CONDITION);
-            if (method.equals("all")) {
-                var inverted = temporary(BoolType.INSTANCE);
-                body.add(new Unary(inverted, NOT, predicate, location(traversal)));
-                predicate = inverted;
-            }
-            body.add(new BranchUnless(predicate, labels.advance(), span(traversal)));
-            if (method.equals("find")) body.add(new Copy(result, item));
-            else body.add(new Constant(result, method.equals("any")));
-            body.add(new Jump(end));
-        });
-        body.add(new Constant(result, method.equals("find") ? ReLangNone.SINGLETON : method.equals("all")));
-        body.add(end);
+    private Slot traversalBinding(ExprTraversalContext traversal, ReLangType element) {
+        var lambda = traversal.trailingLambda();
+        if (lambda.lambdaParameter().isEmpty()) return declare(traversal.method, "it", element);
+        var parameter = lambda.lambdaParameter(0);
+        return declare(parameter.ID().getSymbol(), checked.typeOf(parameter));
     }
 
     private void iterateList(ParserRuleContext owner, ExprContext receiver, Slot value, Token binding,
@@ -857,7 +869,16 @@ final class BytecodeLowering {
         // list stays present even if the original variable is reassigned.
         var listType = checked.typeOf(receiver).unwrapOptional();
         var input = retain(value, listType);
-        var cursor = new Slot(slots.size(), "$cursor" + slots.size(), IntType.INSTANCE);
+        var outer = new HashMap<>(variables);
+        int localsBase = locals.size();
+        var element = listType instanceof ReLangType.ListType list
+                ? list.element() : new ReLangType.UnknownType();
+        var parameter = owner instanceof ExprTraversalContext traversal ? traversalBinding(traversal, element) : null;
+        // A suspended predicate may still have to return the original element after
+        // evaluating its body. Keep that immutable binding identifiable for validation.
+        var cursorName = owner instanceof ExprTraversalContext traversal && !traversal.method.getText().equals("map")
+                ? BytecodePlan.PREDICATE_CURSOR + parameter.key() : "$cursor" + slots.size();
+        var cursor = new Slot(slots.size(), cursorName, IntType.INSTANCE);
         slots.add(cursor);
         body.add(new Constant(cursor, 0L));
         var limit = new Slot(slots.size(), "$size" + slots.size(), IntType.INSTANCE);
@@ -865,13 +886,7 @@ final class BytecodeLowering {
         body.add(new Unary(limit, SIZE, input, location(receiver)));
         operands.add(cursor);
         operands.add(limit);
-        var outer = new HashMap<>(variables);
-        int localsBase = locals.size();
-        var element = listType instanceof ReLangType.ListType list
-                ? list.element() : new ReLangType.UnknownType();
-        var item = binding != null ? declare(binding, element)
-                : owner instanceof ExprTraversalContext traversal ? declare(traversal.method, "it", element)
-                : temporary(element);
+        var item = binding != null ? declare(binding, element) : temporary(element);
         int startIndex = body.size();
         var exit = label();
         var advance = label();
@@ -879,7 +894,11 @@ final class BytecodeLowering {
         body.add(new Binary(test, "<", cursor, limit));
         body.add(new BranchUnless(test, exit, span(owner)));
         body.add(new Binary(item, "element", input, cursor));
-        emitBody.accept(item, new Loop(exit, advance));
+        if (owner instanceof ExprTraversalContext traversal) {
+            var params = traversal.trailingLambda().lambdaParameter();
+            storeBinding(parameter, item, params.isEmpty() ? traversal : params.getFirst());
+        }
+        emitBody.accept(parameter == null ? item : parameter, new Loop(exit, advance));
         body.add(advance);
         body.add(new Binary(cursor, "cursorNext", cursor, constant(1L, IntType.INSTANCE)));
         finishLoop(startIndex, exit);

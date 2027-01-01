@@ -90,11 +90,7 @@ class WaitSelectionTypeTest {
 
     @Test
     void diagnosesTheSelectionAtTheOffendingOperator() {
-        var predicate = assertThrows(ReLangTypeCheckException.class,
-                () -> check("[timer(1ms)].any { (wait it) == it }")).getErrors().getFirst();
-        assertEquals("RL2020", predicate.code());
-        assertEquals("wait it", predicate.sourceSnippet());
-        assertEquals("Direct wait in a collection predicate", predicate.message());
+        check("[timer(1ms)].any { (wait it) == it }");
         var unwrap = assertThrows(ReLangTypeCheckException.class,
                 () -> check("let alarm = timer(1ms); wait alarm!")).getErrors().getFirst();
         assertEquals("!", unwrap.sourceSnippet());

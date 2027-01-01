@@ -61,7 +61,7 @@ package com.relang.parser;
         }
     }
 
-    static final java.util.Set<String> LIST_TRAVERSALS = java.util.Set.of("any", "all", "find", "map");
+    static final java.util.Set<String> LIST_TRAVERSALS = java.util.Set.of("any", "all", "find", "filter", "map");
 
     // In a control header the block after the last operand belongs to the statement.
     // Stop at delimiters so nested arguments and grouped expressions keep their lambdas.
@@ -262,8 +262,7 @@ prefixMember
 
 expr
 @after {checkTestOperand($ctx); checkAwaitOperand($ctx);}
-    : receiver=expr {"map".equals(_input.LT(2).getText())}? op=('.'|'?.') method=ID trailingLambda # ExprMap
-    | receiver=expr op=('.'|'?.') method=ID '{' (item=ID '->')? predicate=expr '}'   # ExprTraversal
+    : receiver=expr op=('.'|'?.') method=ID trailingLambda         # ExprTraversal
     | '{' (entry (',' entry)*)? '}'                              # ExprObject
     | '[' (expr (',' expr)* (comma=',' {notifyErrorListeners($comma, TRAILING_LIST_COMMA, null);})?)? ']'
                                                                 # ExprList

@@ -100,11 +100,6 @@ final class TypeDiagnostics {
                 "Use a signed 64-bit value" + (type.equals("Duration") ? " in milliseconds." : "."));
     }
 
-    static Spec awaitInPredicate(String prefix) {
-        return new Spec(DiagnosticCodes.TYPE_INVALID_DECLARATION, "Direct " + prefix + " in a collection predicate",
-                "Move the " + prefix + " to a named function called from the predicate.");
-    }
-
     static Spec invalidConstant() {
         return new Spec(DiagnosticCodes.TYPE_INVALID_DECLARATION,
                 "A constant requires a scalar literal without interpolation",
@@ -237,8 +232,8 @@ final class TypeDiagnostics {
         );
     }
 
-    static Spec mapParameterCount() {
-        return new Spec(DiagnosticCodes.TYPE_ARITY_MISMATCH, "A map body accepts one parameter",
+    static Spec traversalParameterCount(String method) {
+        return new Spec(DiagnosticCodes.TYPE_ARITY_MISMATCH, "The " + method + " body accepts one parameter",
                 "Name the list element once or use the implicit parameter `it`.");
     }
 

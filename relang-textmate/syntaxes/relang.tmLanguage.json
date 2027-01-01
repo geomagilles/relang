@@ -199,7 +199,7 @@
       "patterns": [
         {
           "name": "meta.function.call.relang",
-          "match": "(?<=\\.)\\s*(map)(?=\\s*\\{)",
+          "match": "(?<=\\.)\\s*(map|filter|find|any|all)(?=\\s*\\{)",
           "captures": {
             "1": { "name": "entity.name.function.call.relang" }
           }

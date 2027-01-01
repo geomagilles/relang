@@ -23,6 +23,8 @@ record BytecodePlan(List<Function> functions, Map<String, UserTypeInfo> declarat
     static final String ENTRY = "<entry>";
     static final String POSITIONS = com.relang.nodes.FrameState.POSITIONS;
     static final String POSITION = com.relang.nodes.FrameState.POSITION;
+    static final String FILTER_PREFIX = "$filterPrefix";
+    static final String PREDICATE_CURSOR = "$cursor:";
     static final String MAP_PREFIX = "$mapPrefix";
     static final String SELECTION = "$selection";
 

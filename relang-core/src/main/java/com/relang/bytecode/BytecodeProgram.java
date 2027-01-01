@@ -392,6 +392,7 @@ public final class BytecodeProgram {
             var slot = slots.get(i);
             var value = frame.getLocals().get(slot.key());
             if (slot.key().startsWith(BytecodePlan.MAP_PREFIX)) validateMapProgress(slots, i, frame.getLocals());
+            if (slot.key().startsWith(BytecodePlan.PREDICATE_CURSOR)) validatePredicateProgress(slots, i, frame.getLocals());
             // A missing parameter holds a sentinel while its own or an earlier default is suspended.
             boolean omitted = value == ReLangNone.SINGLETON
                     && Boolean.TRUE.equals(frame.getLocals().get("$omitted" + slot.index()));
@@ -411,6 +412,29 @@ public final class BytecodeProgram {
                 || !(locals.get(slots.get(start + 3).key()) instanceof Long size)
                 || size != input.elements().size() || cursor != prefix.elements().size() || cursor >= size) {
             throw new IllegalArgumentException("Invalid map progress");
+        }
+    }
+
+    private static void validatePredicateProgress(List<BytecodePlan.Slot> slots, int i, Map<String, Object> locals) {
+        var binding = slots.get(i).key().substring(BytecodePlan.PREDICATE_CURSOR.length());
+        if (i == 0 || i + 1 >= slots.size()
+                || !(locals.get(slots.get(i - 1).key()) instanceof ReLangList input)
+                || !(locals.get(slots.get(i).key()) instanceof Long cursor)
+                || !(locals.get(slots.get(i + 1).key()) instanceof Long size)
+                || size != input.elements().size() || cursor < 0 || cursor >= size
+                || !Objects.equals(locals.get(binding), input.elements().get(cursor.intValue()))) {
+            throw new IllegalArgumentException("Invalid predicate progress");
+        }
+        if (i < 2 || !slots.get(i - 2).key().startsWith(BytecodePlan.FILTER_PREFIX)) return;
+        // A filter can drop any completed item but cannot invent, reorder or duplicate one.
+        if (!(locals.get(slots.get(i - 2).key()) instanceof ReLangList prefix)) {
+            throw new IllegalArgumentException("Invalid filter prefix");
+        }
+        int next = 0;
+        for (var retained : prefix.elements()) {
+            while (next < cursor && !Objects.equals(input.elements().get(next), retained)) next++;
+            if (next == cursor) throw new IllegalArgumentException("Invalid filter prefix");
+            next++;
         }
     }
 }

@@ -40,7 +40,7 @@ class ControlHeaderParsingTest {
     void onlyTheOuterControlHeaderClaimsTheBlock() {
         for (var code : List.of("P { x }", "P() { x }", "if test(P { x }) { 1 }",
                 "if (P { x }) { 1 }", "while test(P() { x }) { break }", "for p in [P { x }] { p }",
-                "if ok { P { x } } else { 2 }")) {
+                "if ok { P { x } } else { 2 }", "if [1].any { x } { 1 }")) {
             var parser = new ReLangParser(new CommonTokenStream(new ReLangLexer(CharStreams.fromString(code))));
             var tree = parser.source();
             assertEquals(0, parser.getNumberOfSyntaxErrors(), code);
@@ -48,7 +48,7 @@ class ControlHeaderParsingTest {
             assertEquals(1, lambdas.size(), code);
             assertEquals("{x}", lambdas.iterator().next().getText(), code);
         }
-        for (var code : List.of("if [1].any { it == 1 } { 1 }", "let x = if yes() { 1 } else { 2 }",
+        for (var code : List.of("let x = if yes() { 1 } else { 2 }",
                 "if ok { work() }", "for x in points() { work(x) }", "match v { x -> 1 }")) {
             var parser = new ReLangParser(new CommonTokenStream(new ReLangLexer(CharStreams.fromString(code))));
             var tree = parser.source();

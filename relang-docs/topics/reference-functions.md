@@ -179,5 +179,5 @@ the body starts. Passing the argument explicitly bypasses it.
 A [map body](reference-lists.md#mapping-each-item) shares the enclosing function’s return boundary.
 Use a named helper when you want a separate return boundary for each item.
 
-Use [list predicates](reference-lists.md#searching-a-list) for `find`,
+Use [list predicates](reference-lists.md#searching-a-list) for `filter`, `find`,
 `any` and `all`. Ordinary function calls do not accept a trailing block.

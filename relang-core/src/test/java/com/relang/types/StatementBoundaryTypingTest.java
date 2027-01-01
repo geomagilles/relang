@@ -73,7 +73,7 @@ class StatementBoundaryTypingTest {
         for (var program : List.of(
                 "let z = (1\n-2); z", "[1\n-2]", "g(5 // comment\r\n  -2)",
                 "type P { n: Int } let p = P(n: 5\n -2); p.n",
-                "[1].any { it\n -1 == 0 }", "g(f(5)\n-2)", "[(5.0)\n-2.0]")) {
+                "g(f(5)\n-2)", "[(5.0)\n-2.0]")) {
             var failure = assertThrows(ReLangSyntaxException.class,
                     () -> ReLangTruffleParser.parseAntlr(source(program)));
             var first = failure.getErrors().getFirst();
@@ -107,6 +107,7 @@ class StatementBoundaryTypingTest {
     void trailingMinusAndUnaryMinusStillParseInFieldsAndPredicates() {
         commands(1, "type P { n: Int } let p = P(n: 5 -\n2)");
         commands(1, "[1].any { it -\n1 == 0 }");
+        assertEquals("Bool", inferred("[1].any { it\n -1 == 0 }"));
         commands(1, "type P { n: Int } let p = P(n:\n-2)");
         commands(1, "[1].any {\n-1 == it }");
     }

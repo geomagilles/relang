@@ -606,6 +606,27 @@ exports.run = async () => {
     await checkScopes('immediate-map.re', {
         'meta.function.call.relang entity.name.function.call': ['map', 'request', 'map'],
     }, '[1, 2].map { request("echo", it, 1, 10s) }.map { await it }');
+    const predicates = syntaxFixture('immediate-predicates.re');
+    await replace(predicates.slice(0, -1));
+    await expectDiagnostics(/^RL1/);
+    await replace('[1, 2].filter { it }');
+    await expectDiagnostics(/^RL2013$/, new vscode.Range(0, 16, 0, 18));
+    await replace('fn keep(n: Int): Bool { let reply: Int = await request("echo", n, 1, 10s) catch 0; reply > 0 }\n' +
+        '[1, 2].find { keep(it) }');
+    const serialFind = await expectDiagnostics(/^RL2031$/, new vscode.Range(1, 7, 1, 11));
+    assert.equal(serialFind.severity, vscode.DiagnosticSeverity.Warning);
+    assert.ok(!(await actionsAt(serialFind)).some(action => action.edit || action.isPreferred));
+    const keepHover = await executionHover(doc.getText().lastIndexOf('keep'));
+    assert.ok(keepHover.some(value => value.includes('may suspend')), JSON.stringify(keepHover));
+    await replace('[1, 2].map { request("echo", it, 1, 10s) }.find { let n: Int = await it catch 0; n > 0 }');
+    await expectDiagnostics(null);
+    await checkScopes('immediate-predicates.re', {
+        'meta.function.call.relang entity.name.function.call': ['filter', 'find', 'any', 'all'],
+    });
+    for (const [name, type] of [['kept', '[Int]'], ['first', 'Int?'], ['some', 'Bool'], ['every', 'Bool']]) {
+        const text = await executionHover(predicates.indexOf(name));
+        assert.ok(text.some(value => value.includes('let ' + name + ': ' + type)), JSON.stringify(text));
+    }
     const updates = syntaxFixture('compound-assignment.re');
     await replace(prefix + 'var total = 10; total +=');
     await expectDiagnostics(/^RL1/);
