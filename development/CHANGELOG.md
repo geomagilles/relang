@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 2027-01-01 — Deliver events and commands through RabbitMQ
+
+[082](versions/082-worker-rabbitmq/verification.md) RabbitMQ workers use confirmed mandatory routing, lazy consumption, bounded prefetch and delayed retries.
+
 ### 2027-01-01 — Deliver events and commands through Kafka
 
 [081](versions/081-worker-kafka/verification.md) Kafka workers publish execution-keyed frames and commit acknowledged partition prefixes.

@@ -436,3 +436,82 @@ partition the same consumer gets back. For example, when a second worker
 joins, the first can lose its attempts on both partitions while keeping
 one partition after reassignment. If settlement reports an inactive
 delivery, poll for a replacement and deduplicate any repeated handoff.
+
+## Delivering through RabbitMQ
+
+Use `RabbitTransport(uri, queue, capacity)` with a RabbitMQ connection
+URI, a dedicated destination and a prefetch limit from 1 to 65535. The worker
+tests use RabbitMQ 4.2.3 and the Java AMQP client 5.25.0.
+
+### Setting up the queues
+
+Use a separate queue for each deployment and destination. Choose 1 to
+200 ASCII letters, digits, underscores or hyphens. The adapter declares
+two durable quorum queues. For example, choosing `orders-prod-events`
+creates the main queue and `orders-prod-events.dead`. Reserve the second
+queue for deliveries that exhaust their retries. Give the worker
+permission to declare, publish to and consume from its queues.
+
+Both queues use `x-delivery-limit=-1`. Repeated channel losses can
+cause repeated broker redelivery without consuming the adapter's
+explicit retry budget. Monitor redelivery rates as well as queue depth.
+If a queue already exists, its declaration must match the adapter's.
+
+Set `max_message_size` to 67108864 bytes (64 MiB) so every producer
+respects the [envelope limit](reference-worker.md#publishing-a-frame).
+An oversized body from another producer can disconnect consumers before
+they can quarantine it. The adapter rejects oversized sends locally.
+
+RabbitMQ 4.2.3 defaults to a 30-minute acknowledgment timeout
+(`consumer_timeout`). This includes frames already prefetched into
+the adapter that the host has yet to poll. If a delivery times out,
+the broker closes the channel and requeues outstanding deliveries.
+Choose a prefetch limit you can settle well within the timeout,
+including time spent waiting for storage and retrying earlier frames.
+
+### Confirming a publication
+
+A publisher can keep its connection open without taking messages
+from the receiving worker. Only the first `poll` starts a subscription.
+After that, the broker can prefetch until the instance closes. Keep
+polling and settling deliveries on any instance used for consumption.
+
+Commit the checkpoint and outgoing intent in the database first.
+Call `publish(executionId, frame)` after commit. The adapter sends a
+persistent message through the default exchange using the queue name
+as the routing key. Mandatory routing lets it detect an unroutable
+message. Keep the intent pending if routing fails or confirmation
+is lost. Republish the same frame and message ID after recovery.
+
+Database commit and broker publication are separate operations. The
+broker may accept a send even if the publisher loses the confirmation.
+Use [durable handoff](reference-worker.md#receiving-a-delivery) to
+recognize a duplicate before acknowledging the delivery.
+
+### Handling retries and disconnects
+
+Suppose the worker saves an event in PostgreSQL and loses the channel
+before acknowledging it. After a transport I/O failure, close the
+instance and construct a new one for the same destination. Discard
+handles from the old channel. When the broker redelivers the event,
+the inbox recognizes the original ID and bytes. Acknowledge the new
+delivery after checking that receipt.
+
+If the sink cannot retain a message, `Handoff.receive` requests a retry.
+The caller waits 250 ms before the first retry. Each successive wait
+doubles up to 16 seconds. The adapter republishes the unchanged frame
+with an incremented `relang-retries` header and waits for confirmation
+before acknowledging the old delivery. A crash can leave two copies.
+The first eleven retries target the main queue. The twelfth sends the
+message to `.dead` after 111.75 seconds of cumulative delays.
+
+Monitor dead letters and correct the underlying failure. To replay,
+pass the original execution ID and unchanged frame bytes to `publish`.
+This resets the retry counter to zero. If using another tool, remove
+`relang-retries` or the next failure may go straight back to `.dead`.
+Acknowledge the dead copy only after confirmed publication. Redelivery
+never authorizes another provider attempt.
+
+A malformed envelope that the sink successfully quarantines requires
+no retry. The dead queue handles repeated failures to retain a delivery,
+including failures of the quarantine store itself.
