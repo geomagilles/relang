@@ -39,6 +39,17 @@ def start(store, order):
             [(cmd.argument, cmd.operation_id) for cmd in step.commands]))
 
 
+async def start_draws(store):
+    source = (FIXTURES / "draws.re").read_text()
+    async with Runner(source, store / "state", "v1") as runner:
+        waiting = await runner.start()
+    with Module((FIXTURES / "draws.rbc").read_bytes()) as module:
+        step = module.start(waiting.execution_id, now_millis=1000)
+        timer, = step.timers
+        (store / "raw").write_bytes(step.state)
+        (store / "timer").write_text(timer.operation_id)
+
+
 async def start_order(store):
     source = (FIXTURES / "worker.re").read_text()
     async with Runner(source, store / "state", "v1") as runner:
@@ -76,6 +87,24 @@ class RestartTests(unittest.IsolatedAsyncioTestCase):
                     pending.update((c.argument, c.operation_id) for c in step.commands)
                     self.assertEqual(event["pending"], list(pending))
                 self.assertEqual(705, step.result)
+
+    async def test_random_draws_match_across_managed_and_raw_restarts(self):
+        await asyncio.to_thread(self.child, "draws")
+        source = (FIXTURES / "draws.re").read_text()
+        async with Runner(source, self.store / "state", "v1") as runner:
+            waiting = await runner.status()
+            done = await runner.wake(waiting)
+            self.assertEqual(done, await runner.status())
+        self.assertEqual(2, len(done.result))
+        for draw in done.result:
+            self.assertIs(type(draw), float)
+            self.assertTrue(0 <= draw < 1)
+        with Module((FIXTURES / "draws.rbc").read_bytes()) as module:
+            state = (self.store / "raw").read_bytes()
+            timer = (self.store / "timer").read_text()
+            for time in (1000, 2000):
+                reply = module.fire_timer(state, timer, time, now_millis=time)
+                self.assertEqual(done.result, reply.result)
 
     async def test_reopen_both_managed_orders(self):
         source = (FIXTURES / "worker.re").read_text()
@@ -173,6 +202,8 @@ if __name__ == "__main__":
         asyncio.run(interrupt(Path(directory)))
     elif mode == "start":
         start(Path(directory), int(index))
+    elif mode == "draws":
+        asyncio.run(start_draws(Path(directory)))
     elif mode == "order":
         asyncio.run(start_order(Path(directory)))
     else:

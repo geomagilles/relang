@@ -264,6 +264,11 @@ test('TextMate assigns scopes for ReLang tokens in context', async () => {
     expect('add(b:2)', ':', 'punctuation.separator.colon');
     expect('let name: String?', '?', 'keyword.operator.optional');
     expect('await receive<Approval>() catch return', 'receive', 'keyword.control');
+    const random = fs.readFileSync(path.join(shared, 'test/random.re'), 'utf8').trim();
+    expect(random, 'random', 'entity.name.function.call');
+    expect('random', 'random', 'variable.other');
+    expect('"random()"', 'random()', 'string.quoted.double');
+    expect('// random()', '// random()', 'comment.line.double-slash');
     const spawn = fs.readFileSync(path.join(shared, 'test/spawn.re'), 'utf8').trim();
     expect(spawn, 'spawn', 'keyword.control');
     expect(spawn, 'child', 'entity.name.function.call');

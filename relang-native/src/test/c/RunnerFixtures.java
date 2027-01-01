@@ -48,6 +48,9 @@ public final class RunnerFixtures {
                 }
                 """, "orders.main"));
         Files.write(out.resolve("timer.rbc"), StepProgram.compile("await timer(1ms);"));
+        var draws = "let saved = random(); await timer(0ms); [saved, random()]";
+        Files.writeString(out.resolve("draws.re"), draws);
+        Files.write(out.resolve("draws.rbc"), StepProgram.compile(draws));
         Files.write(out.resolve("spawn.rbc"), StepProgram.compile("""
                 fn child(caller: String = self.id): String? { await timer(1ms); self.parentId }
                 await spawn child()

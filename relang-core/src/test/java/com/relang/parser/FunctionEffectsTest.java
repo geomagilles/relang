@@ -12,6 +12,42 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class FunctionEffectsTest {
     @Test
+    void randomDrawsAreLocalAndImpureEvenThroughAnOmittedDefault() {
+        var source = check("""
+                fn draw() = random()
+                fn select(value: Float = draw()) = value < 0.5
+                fn indirect() = select()
+                fn captured() = select(0.25)
+                """);
+        var effects = FunctionEffects.analyze(source);
+        assertEquals("Float", source.functions().get("draw").returnType().displayName());
+        for (var name : List.of("draw", "select", "indirect")) {
+            assertTrue(effects.deadlineSafe(name));
+            assertFalse(effects.function(name).pure());
+            assertFalse(effects.function(name).maySuspend());
+        }
+        assertTrue(effects.function("captured").pure());
+        effects.requirePure(call(source, "select(0.25)"));
+        var error = assertThrows(ReLangTypeCheckException.class, () -> effects.requirePure(call(source, "select()")))
+                .getErrors().getFirst();
+        assertEquals("select", error.sourceSnippet());
+        assertTrue(error.message().contains("consumes a random draw"));
+        assertEquals(List.of("Effect through draw", "Effect through random"),
+                error.notes().stream().map(note -> note.message()).toList());
+    }
+
+    @Test
+    void randomTakesNoSeedAndReturnsOnlyFloat() {
+        for (var text : List.of("random(42)", "random(seed: 42)", "spawn random()", "fn random() = 0")) {
+            assertThrows(ReLangTypeCheckException.class, () -> check(text), text);
+        }
+        var error = assertThrows(ReLangTypeCheckException.class, () -> check("let n: Int = random()"))
+                .getErrors().getFirst();
+        assertEquals("Int", error.expected());
+        assertEquals("random()", error.sourceSnippet());
+    }
+
+    @Test
     void childDeadlinesRequireProvenLocalWorkAcrossHelpersDefaultsAndRecursion() {
         var source = check("""
                 signal Ready { n: Int }

@@ -7,5 +7,5 @@
 - [x] Test two overdue timer events at equal UTC readings in opposite queue orders. Persist the first resolution. Reserve source-position tie breaking for branches decided by a single event.
 - [x] Advance UTC between creation and submission. A relative timer must retain the original absolute deadline through delayed submission and process replacement.
 - [x] Run the new focused JVM tests.
-- [ ] Drive the same clock across native interpreter and standalone restarts with TimerScenario in both protocols at [044 qualification](verification.md#native-qualification).
+- [x] Drive the same clock across native interpreter and standalone restarts with TimerScenario in both protocols at [044 qualification](verification.md#native-qualification).
 - [x] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).

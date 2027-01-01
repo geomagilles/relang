@@ -2,7 +2,7 @@
 
 The same program can use different persistence protocols depending on its host.
 
-## Worker snapshot version 7
+## Worker snapshot version 8
 
 The file launcher, compiled executable and `DurableWorker` use a worker snapshot.
 JSON and Protobuf encode the same logical state. The file extension has no effect on the
@@ -16,6 +16,12 @@ chosen encoding. See the [launcher options](reference-cli.md).
 | Continuation frames, site IDs and typed live slots | Resume suspended calls with their earlier operands |
 | Awaitable table, operation history and signals | Preserve outcomes, pending work and delivery information |
 | Closed state and terminal result | Preserve the final outcome across restarts |
+
+The worker saves the next [random draw](reference-random.md) position
+in `SnapshotHeader.random_counter` (22). JSON stores `header.randomCounter`
+as a decimal string. The field is required even at zero. A deferred start
+must have position zero. A negative position is invalid. The runtime
+refuses another draw when the counter reaches the signed 64-bit maximum.
 
 The pinned integer profile limits numeric input bytes, magnitude bits and snapshot bytes.
 A resource suspension retains the input. A terminal panic retains its ID, code and source span.
@@ -183,7 +189,11 @@ A winning tick records the observed firing time in the optional
 `StepOperation.child_timeout_at` (10). Preserve `cancellation_requested`
 after the parent handle resolves.
 
-The compiled module tag is `ReLang-step/18`. The compiled module carries
+The compiled step state keeps the next draw position in the required
+`StepState.random_counter` (20). It advances independently of operation
+IDs. Save it with the continuation, including live operands.
+
+The compiled module tag is `ReLang-step/19`. The compiled module carries
 the result type and linked declarations for checking data after restart.
 The reference runner uses
 `ReLang-runner/7` and `snapshotFormat` 6. Each product in a step value

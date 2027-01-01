@@ -400,7 +400,7 @@ The artifact includes the selected function, qualified declarations and exact
 source texts with relative paths. Rebuilding with a changed dependency invalidates
 the checkpoint before dispatch. Restore with the original artifact.
 
-`ReLang-step/18` stores the compiler's language identity after the format tag.
+`ReLang-step/19` stores the compiler's language identity after the format tag.
 A different runtime identity rejects the module before reading any instructions.
 The [transfer contract](../development/decisions/013-transfer-contract.md)
 also stores the linked declarations and the result type. A transmitted
@@ -423,7 +423,7 @@ Encode `(a & b & c)` as `((a & b) & c)`. The reference runner uses
 `ReLang-runner/7` and `snapshotFormat` 6. Use ABI 3 with RLS3 frames. LocalValue field 18 carries the key type and ordered map entries.
 See [ordered products](../development/decisions/012-ordered-products.md).
 
-Keep `StepState` separate from [version 7 worker snapshots](#durable-execution). A step resumes
+Keep `StepState` separate from [version 8 worker snapshots](#durable-execution). A step resumes
 against the original module digest. The worker checks the source, compiler build, backend and host
 bindings. The two formats cannot be exchanged. Use the worker for `request`.
 The step compiler accepts joins and races on dispatch, timer and receive
@@ -514,7 +514,11 @@ use an ahead-of-time build of the interpreter without a runtime guest compiler.
 
 ### Durable execution
 
-The [version 7 worker snapshot](../development/decisions/018-direct-races.md) supports
+[Random draws](../relang-docs/topics/reference-random.md) use the execution ID
+and next position. Preserve `StepState.random_counter` in compiled steps
+and `SnapshotHeader.random_counter` in worker snapshots.
+
+The [version 8 worker snapshot](../development/decisions/027-replay-random.md) supports
 JSON and [Protobuf](src/main/proto/resumable_state.proto). Both carry the same header,
 continuation, typed values, operation history, signals and terminal result. Use the same
 source, compiler build and host binding version across restarts. The worker's

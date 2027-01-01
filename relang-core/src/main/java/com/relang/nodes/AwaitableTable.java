@@ -1,6 +1,7 @@
 package com.relang.nodes;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.relang.execution.ReplayRandom;
 import com.oracle.truffle.api.source.SourceSection;
 import java.io.Serializable;
 import java.nio.charset.StandardCharsets;
@@ -36,6 +37,7 @@ public class AwaitableTable implements Serializable {
     private transient Set<String> withdrawable;
     private long sequence;
     private long resolutionSequence;
+    private long randomCounter;
     private transient TreeSet<AwaitableHandle> settling;
 
     private transient long triggeringOrder;
@@ -99,6 +101,20 @@ public class AwaitableTable implements Serializable {
     /** Dispatch IDs certified unsent by the step host for this transaction only. */
     public void withdrawableDispatches(Set<String> ids) {
         withdrawable.addAll(ids);
+    }
+
+    public long randomCounter() { return randomCounter; }
+
+    public void restoreRandomCounter(long position) {
+        if (position < 0) throw new IllegalArgumentException("Invalid random counter");
+        randomCounter = position;
+    }
+
+    public double draw() {
+        if (randomCounter == Long.MAX_VALUE) throw new IllegalStateException("Random counter exhausted");
+        double value = ReplayRandom.draw(executionId(), randomCounter);
+        randomCounter++;
+        return value;
     }
 
     public long resolutionCount() { return resolutionSequence; }

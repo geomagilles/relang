@@ -33,6 +33,7 @@
             <toc-element toc-title="Types and values">
                 <toc-element topic="reference-types.md"/>
                 <toc-element topic="reference-numbers.md"/>
+                <toc-element topic="reference-random.md"/>
                 <toc-element topic="reference-casts.md"/>
                 <toc-element topic="reference-strings.md"/>
                 <toc-element topic="reference-time.md"/>

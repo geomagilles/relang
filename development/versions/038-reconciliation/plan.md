@@ -27,4 +27,4 @@ the delivery protocol. Review any persisted changes under the snapshot policy.
 
 - [x] Repeat the ready-caller scenario with durable signal ingress at [041](../041-approval-signals/verification.md).
 - [ ] Repeat with slot refill when dispatch groups arrive in 048.
-- [ ] Run [native qualification](verification.md#native-qualification) with 044.
+- [x] Run [native qualification](verification.md#native-qualification) with 044.

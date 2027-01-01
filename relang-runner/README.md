@@ -166,8 +166,12 @@ After successful closure, keep delivering eligible external requests under
 their recorded IDs. Failed, canceled and panicked owners prevent new sends.
 A late receipt never restarts closed workflow code. Check
 `handle.cancellationReason()` for the effective request reason. An empty string
-means no request. The [version 7 snapshot](../development/decisions/018-direct-races.md)
+means no request. The [version 8 snapshot](../development/decisions/027-replay-random.md)
 and journal retain the evidence together. Keep the two files paired with the same build.
+
+The worker commits the next [random draw](../relang-docs/topics/reference-random.md)
+position with the live values. Replaying a transition after a crash before
+commit reuses its positions under the same execution ID.
 
 ## Failed actions
 

@@ -25,6 +25,7 @@ sourceSets {
         // Keep the source and fixtures at the paths used by the recovery documentation.
         java.setSrcDirs(['src/test/java', rootProject.file('conformance/src')])
         java.include '**/ApprovalScenario.java'
+        java.include '**/RandomScenario.java'
         java.include '**/SpawnScenario.java'
         java.include '**/EventScenario.java'
         java.include '**/PaymentScenario.java'

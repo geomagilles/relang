@@ -45,6 +45,7 @@ the events your own program needs.
 
 - [Types and values](reference-types.md) — Read type annotations and choose a representation.
 - [Numbers and arithmetic](reference-numbers.md) — Write literals, parse integers and handle arithmetic errors.
+- [Random numbers](reference-random.md) — Draw a fraction and reuse it across a restart.
 - [Numeric casts](reference-casts.md) — Convert numbers and choose how to handle precision loss.
 - [Strings and bytes](reference-strings.md) — Interpolate expressions and encode byte literals.
 - [Durations and timestamps](reference-time.md) — Express a delay or a point in time.

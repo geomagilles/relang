@@ -918,6 +918,18 @@ class ReLangLspSessionTest {
                     effectHover(URI, 0, spawn.lastIndexOf("child"), 5));
             assertTrue(hints(URI, range(0, 0, spawn.length())).isEmpty());
 
+            var random = Files.readString(fixture.resolve("random.re")).strip();
+            change(10, random.substring(0, random.indexOf("random(") + "random(".length()));
+            assertTrue(diagnostics(10).getFirst().get("code").getAsString().startsWith("RL1"));
+            var wrongType = random.replace("Float", "Int");
+            change(11, wrongType);
+            assertError(11, "RL2001", wrongType.lastIndexOf("draw"), "draw()".length());
+            change(12, random);
+            assertTrue(diagnostics(12).isEmpty());
+            assertEquals("random → Float\ndoes not suspend, impure", effectHover(URI, 0, random.indexOf("random"), 6));
+            assertEquals("draw → Float\ndoes not suspend, impure", effectHover(URI, 0, random.lastIndexOf("draw"), 4));
+            assertTrue(hints(URI, range(0, 0, random.length())).isEmpty());
+
             Files.createDirectory(root.resolve("shop"));
             for (var file : java.util.List.of("catalog.relang", "shop/items.relang")) {
                 Files.copy(fixture.resolve("modules").resolve(file), root.resolve(file));

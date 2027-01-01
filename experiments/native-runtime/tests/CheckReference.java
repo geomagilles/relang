@@ -1005,6 +1005,7 @@ public record CheckReference(Path store, String library) {
         check(cli(limited, "cancel").getState().hasCanceled(), limited);
         var created = cli(id, "create", file.toString(), library, store.toString(), "notify.send", "[\"secret\"]");
         check(created.getState().hasStart() && created.getCommandsCount() == 0, created);
+        check(created.getState().hasRandomCounter() && created.getState().getRandomCounter() == 0, created);
         Files.delete(file);
         try (var host = new WorkflowRunner(store)) {
             check(host.describe(id).state().equals("Running"), id);

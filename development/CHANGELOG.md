@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### 2027-01-01 — Replayable random values
+
+[044](versions/044-replay-random/verification.md) adds `random(): Float`. Draws use the execution ID and a saved
+position. Replaying a step consumes the same positions, including across
+a suspension inside an operand. Use managed snapshots v8 and ReLang-step/19
+with matching artifacts.
+
 ### 2027-01-01 — Competing child deadlines and cancellation
 
 [043](versions/043-child-deadlines/verification.md) adds deployment deadlines for child functions proven unable to leave

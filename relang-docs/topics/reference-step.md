@@ -391,6 +391,10 @@ the event clock advances. A root has no parent, so `self.parentId` is
 `none`. See [execution identity](reference-state-format.md#execution-identity)
 for a module that returns its ID after a reply.
 
+The execution ID also determines the [random sequence](reference-random.md).
+Commit `StepState.random_counter` with the rest of the response.
+A draw runs inside the step and requires no command or completion event.
+
 A resume event can advance a ready execution, but it does not supply a
 missing reply. Here the host resumes once without satisfying the wait.
 The final expression compares the original execution identity to the

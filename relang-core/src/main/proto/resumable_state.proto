@@ -134,6 +134,8 @@ message SnapshotHeader {
   repeated LocalValue child_arguments = 19;
   optional int64 child_ordinal = 20;
   optional int64 canceled_at = 21;
+  // Required from version 8, including zero. The next execution-local draw position.
+  optional int64 random_counter = 22;
 }
 
 message IntegerProfile {

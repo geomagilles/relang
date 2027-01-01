@@ -155,7 +155,7 @@ public final class WorkflowRunner implements AutoCloseable {
         var checked = StepWire.response(program.runner().step(program.handle(), validation));
         if (checked.hasResourceLimit()) throw new IntegerLimits.Breach(checked.getResourceLimit());
         if (!checked.getValidated()) throw new IOException("Start was not validated");
-        var state = StepState.newBuilder().setStart(StartRecord.newBuilder().addAllArguments(inputs))
+        var state = StepState.newBuilder().setRandomCounter(0).setStart(StartRecord.newBuilder().addAllArguments(inputs))
                 .setCreatedAt(nowMillis).setExecutionId(id).setModuleId(moduleId).setIntegerProfile(defaultProfile)
                 .addAllBlockers(reasons).build();
         program.runner().validate(program.handle(), state.toByteArray());
