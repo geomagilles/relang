@@ -55,3 +55,13 @@ protected specification checks passed. PR review and verifyAll pending.
 :relang-native:nativeInterpreterTest, compiled ApprovalScenario,
 :relang-native:runnerTest, shared library and installed Python wheel
 for approval replay, FIFO, matching, integer admission and reconciliation.
+
+## 2027-01-01 UTC — PR #118 review
+
+Claude P2 reproduced with a signal in a pending join. Before accepting
+a new ID, reserve the deepest pending product on that channel. Replaying a
+previous receipt remains valid after creation of a deeper join.
+StepSignalTest initially admitted a payload at 47 pairs, now accepts 46
+and refuses 47. StepProtocolTest and verifyFast passed again in the
+isolated setup (13m31s). The Reference distinguishes nesting depth from
+a snapshot byte budget and notes the limitation for later joins.

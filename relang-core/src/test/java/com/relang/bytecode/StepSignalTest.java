@@ -166,4 +166,28 @@ class StepSignalTest {
         assertEquals("OrFailed", done.getResult().getFailure().getTypeName());
         StepProgram.load(module).validate(done);
     }
+
+    @Test
+    void admissionReservesPendingJoinDepthWithoutRevokingEarlierReceipts() throws Exception {
+        for (int timers : List.of(46, 47)) {
+            var module = StepProgram.compile("""
+                    signal Approval { approved: Bool, reviewer: String }
+                    let a = receive<Approval>()
+                    await (a%s)
+                    42
+                    """.formatted(" and timer(1ms)".repeat(timers)));
+            var first = send(module, StepRequest.newBuilder().setStart("job").setDeferStart(true)).getState();
+            var early = send(module, event(first).setSignalAccepted(decision("early", true))).getState();
+            var waiting = send(module, event(early).setResume(Continue.getDefaultInstance())).getState();
+            var duplicate = send(module, event(waiting).setSignalAccepted(decision("early", true)));
+            assertEquals("early", duplicate.getAcceptedSignalId());
+            assertEquals(waiting, duplicate.getState());
+            var fresh = event(waiting).setSignalAccepted(decision("fresh", true));
+            if (timers == 47) {
+                assertEquals(StepException.Kind.TOO_LARGE, assertThrows(StepException.class, () -> send(module, fresh)).kind());
+            } else {
+                assertEquals("fresh", send(module, fresh).getAcceptedSignalId());
+            }
+        }
+    }
 }

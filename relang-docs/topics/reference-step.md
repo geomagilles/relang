@@ -73,6 +73,15 @@ has the message. It does not mean the program has read it.
    During [reconciliation](reference-recovery.md#signals-during-reconciliation)
    even a different channel can have to wait.
 
+Before acknowledging a new signal, reserve enough nesting depth for
+every pending join that uses a receive on its channel. A deeply nested
+message that exceeds this limit fails with `TOO_LARGE` and leaves the ID available.
+Exceeding the snapshot byte budget returns a resource diagnostic with
+disposition `reject`. A join
+created after acceptance cannot be checked in advance. It does not
+invalidate the receipt. Delivery can still exceed the checkpoint depth
+limit, so keep payloads shallow when joining many receives.
+
 Reject unknown executions, mismatched tags, conflicting reuse of an ID
 and fresh deliveries after closure. Keep the prior state on rejection.
 A new signal must fit the receiver's saved integer limits. For example,

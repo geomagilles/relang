@@ -282,8 +282,16 @@ public final class StepProgram {
         var closed = isClosed(previous);
         if (request.hasSignalAccepted()) {
             var accepted = StepSignals.accept(previous, request.getSignalAccepted(), transfer, position.origins()::validate);
-            if (accepted.getState() != previous) {
-                checkStateDepth(accepted.getState(), false);
+            if (accepted.getState().getSignalsCount() > previous.getSignalsCount()) {
+                // A withdrawal can redirect this message to another pending receive on the same channel.
+                var signal = request.getSignalAccepted();
+                int reserve = 0;
+                for (var receive : previous.getReceivesList()) {
+                    if (receive.getResolutionOrder() == 0 && receive.getType().equals(signal.getType())) {
+                        reserve = Math.max(reserve, position.origins().joinDepths().getOrDefault(receive.getOperationId(), 0));
+                    }
+                }
+                checkValueDepth(signal.getValue(), HANDLE_VALUE_DEPTH + reserve);
                 if (accepted.getSerializedSize() + 8L > profile.getSnapshotBytes()
                         || reservedStateSize(accepted.getState()) > MAX_STATE_BYTES) {
                     throw new IntegerLimits.Breach(IntegerLimits.diagnostic("snapshot", profile.getSnapshotBytes(), "signal", "reject"));
