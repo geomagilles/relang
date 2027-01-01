@@ -39,3 +39,16 @@ For a standalone terminal panic use `closePanic` with the prior admitted
 position. For receipts on a previously closed execution use `settleClosed`.
 Save the resulting state as described in
 [Committing terminal evidence](../relang-docs/topics/reference-worker.md#committing-terminal-evidence).
+
+## Messaging
+
+Use `Transport` to publish encoded `Envelope` frames and poll deliveries.
+Use `Handoff.receive` with a durable application sink for acceptance and
+quarantine. Preserve message identity across retries and use the operation
+ID to correlate a command with its reply. The host still owns the event loop.
+
+`MemoryTransport` exercises redelivery and stale acknowledgments within a
+process. Its capacity bounds outstanding deliveries only. For the wire
+format see [RFC 029](../development/decisions/029-delivery-envelope.md).
+For delivery order and failure handling see the
+[transport reference](../relang-docs/topics/reference-worker.md#delivering-events-and-commands).

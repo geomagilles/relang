@@ -159,3 +159,77 @@ an external action. See [lost replies](reference-step.md#reconciling-lost-replie
 The store retains records after closure. Back up the entire database
 and matching application build together. Stop writers before restoring
 a backup.
+
+## Delivering events and commands
+
+Use separate transport destinations for events and commands and isolate
+each deployment. For the byte count example, the worker publishes the
+committed `echo` command. The handler returns a separate event carrying
+the reply. Both messages refer to the same operation. Give each message
+its own stable ID.
+
+### Publishing a frame
+
+Build an `Envelope` with the following fields in order.
+
+| Field | Value |
+| --- | --- |
+| Kind | `Envelope.Kind.EVENT` or `Envelope.Kind.COMMAND` |
+| Execution ID | The execution that owns the operation |
+| Message ID | A unique ID for this message within that execution and channel |
+| Operation ID | The correlated operation or an empty string for an uncorrelated event such as start |
+| Payload | The application's immutable `ByteString` |
+
+Call `encode()` and pass the resulting frame to
+`transport.publish(executionId, frame)`. Use the same execution ID
+for routing and for the envelope. Keep the entire encoded frame within
+64 MiB. Keep delivery attempts, broker offsets and lease tokens outside
+the frame.
+
+A successful return confirms publication. The consumer may still see
+duplicates. If confirmation is lost, retry with the same ID and exact
+frame. A transport retry gives no permission to repeat a provider call.
+
+### Receiving a delivery
+
+Call `transport.poll(timeout)` with a nonnegative `Duration`. An empty
+result can mean the timeout elapsed or the in-flight limit was reached.
+Pass a delivery to
+`Handoff.receive(delivery, expectedKind, sink)`. The host supplies
+a `Handoff.Sink` with two responsibilities.
+
+- In `accept(envelope)`, durably record the message before returning.
+  For an ordinary event, use the [worker inbox](reference-worker.md#keeping-inputs-before-execution)
+  through `Handoff.admitEvent(store, envelope, receivedAt)`. It saves
+  the message ID and full frame and maps `WorkerStore.InputConflict`
+  to `Handoff.Conflict`. Other SQL failures become `IOException`. An identical duplicate succeeds
+  without adding a second input. Report an ID reused with different
+  bytes as `Handoff.Conflict`. Keep the original input intact.
+- In `quarantine(frame, reason)`, retain the original bytes and reason
+  durably. This handles malformed frames, an unexpected kind and
+  conflicting message IDs.
+
+Handoff acknowledges only after one of these writes succeeds. If the
+store is unavailable, throw `IOException` so Handoff requests redelivery.
+If acknowledgment fails after a write, the next attempt must recognize
+the duplicate. Make quarantine writes safe to repeat as well. A delivery
+attempt is single-use. After a failed acknowledgment, wait for a new
+delivery instead of calling `ack()` or `retry()` again on that attempt.
+
+Suppose the transport delivers B, A and a second copy of A for the same
+execution. If the inbox first accepts B and then A as ordinary inputs,
+process B before A. The second copy of A keeps the first copy's
+position. Use durable acceptance order even if the broker later
+redelivers the messages in another order.
+
+### Testing redelivery
+
+`MemoryTransport(capacity)` is an in-process test queue. Capacity limits
+the number of deliveries held by consumers. Queued frames can still
+accumulate. With capacity one, publish A then B and poll A. Calling
+`retry()` on that delivery moves A to the tail, so the next poll can
+return B. Call `expire()` to release outstanding deliveries and test
+that a stale consumer cannot acknowledge a new attempt.
+
+Close the transport when finished. Its contents do not survive a process
+restart. The application supplies durable storage and recovery separately.
