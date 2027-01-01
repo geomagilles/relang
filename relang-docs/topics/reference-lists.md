@@ -221,6 +221,13 @@ Use a [loop](reference-loops.md) for `break` or `continue`.
 
 <code-block lang="text" src="../examples/lists/predicate-return.re"/>
 
+A record field can have the same name as a traversal. When two blocks
+follow a condition, put parentheses around the condition to make the
+boundary clear. Here the first block belongs to `if`. The empty map is
+the function’s fallback result.
+
+<code-block lang="text" src="../examples/lists/predicate-field.re"/>
+
 ### Predicates and suspension
 
 A predicate can use `wait` or `await` directly or call a helper that

@@ -69,3 +69,35 @@ warnings use the language server.
 On the integrated changes over `46cab935`, `./gradlew --continue verifyFast`
 passed in 17m 53s, including 282 JVM conformance cases. Full verification,
 packaged editors and Writerside remain pending review.
+
+## 2027-01-01 — Review of 0a80f58e
+
+[Claude review](https://github.com/geomagilles/relang/pull/132#pullrequestreview-6586579747)
+identified two regressions. Both failed under
+`./gradlew :relang-core:test --tests '*StepRestoreProfileTest' --tests '*ControlHeaderParsingTest'`.
+
+- A one-bit integer profile rejected cursor 2 after the second reply.
+  Classify predicate cursors as list metadata alongside ordinary cursors.
+  Keep the range and consistency checks. Verify all four methods by
+  validating and reloading the saved module at each of three replies.
+- A field condition took its control block as a trailing lambda before an
+  empty map literal. Restrict traversal names to built-ins. An independent
+  recheck reproduced the same ambiguity on a field named `filter`. Preserve
+  control blocks with top-level jumps before a separate empty object.
+  Keep expression predicates with an empty control block on either line.
+  The CLI returned 1 for the paired true and false field checks.
+
+The expanded rerun with predicate, map, statement boundary and diagnostic
+matrix tests passed 129 cases. Stopped the superseded fast run to include
+the additional field-name correction.
+
+A follow-up check reproduced two cases that a first-token check missed.
+A call can precede the return, and a real predicate can start with a
+declaration. Both CLI examples now return 1. The updated 130-test run
+passed, including a next-line empty control block, nested returns,
+`catch return`, explicit parameters and a literal list. Added a seventh
+[guide example](../../../relang-docs/examples/lists/predicate-field.re)
+showing explicit grouping for a field that shares a traversal name.
+Independent recheck confirmed both examples. On these changes over
+`0a80f58e`, `./gradlew --continue verifyFast` passed in 16m 6s, including
+282 JVM conformance cases and the new documentation example.

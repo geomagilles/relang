@@ -63,6 +63,36 @@ package com.relang.parser;
 
     static final java.util.Set<String> LIST_TRAVERSALS = java.util.Set.of("any", "all", "find", "filter", "map");
 
+    private boolean allowsTraversal() {
+        if (!LIST_TRAVERSALS.contains(_input.LT(2).getText())) return false;
+        if (!"{".equals(_input.LT(3).getText()) || allowsTrailingLambda()) return true;
+        // A field can share a traversal name. In an ungrouped header, a
+        // top-level jump followed by a separate empty object belongs to the
+        // control block. Explicit lambda parameters and list literals are
+        // unambiguous. Nested jumps and catch return do not end the block.
+        var receiver = _ctx instanceof ExprTraversalContext t ? t.receiver : _ctx;
+        if (receiver instanceof ExprListContext) return true;
+        boolean jumps = false;
+        int depth = 1;
+        for (int i = 4; _input.LA(i) != Token.EOF; i++) {
+            switch (_input.LT(i).getText()) {
+                case "->" -> { if (depth == 1) return true; }
+                case "return", "break", "continue" -> {
+                    if (depth == 1 && !"catch".equals(_input.LT(i - 1).getText())) jumps = true;
+                }
+                case "{" -> depth++;
+                case "}" -> {
+                    if (--depth == 0) {
+                        return !jumps || sameLine(i, i + 1) || !"{".equals(_input.LT(i + 1).getText())
+                                || !"}".equals(_input.LT(i + 2).getText())
+                                || "else".equals(_input.LT(i + 3).getText());
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
     // In a control header the block after the last operand belongs to the statement.
     // Stop at delimiters so nested arguments and grouped expressions keep their lambdas.
     private boolean allowsTrailingLambda() {
@@ -262,7 +292,8 @@ prefixMember
 
 expr
 @after {checkTestOperand($ctx); checkAwaitOperand($ctx);}
-    : receiver=expr op=('.'|'?.') method=ID trailingLambda         # ExprTraversal
+    : receiver=expr {allowsTraversal()}?
+        op=('.'|'?.') method=ID trailingLambda                    # ExprTraversal
     | '{' (entry (',' entry)*)? '}'                              # ExprObject
     | '[' (expr (',' expr)* (comma=',' {notifyErrorListeners($comma, TRAILING_LIST_COMMA, null);})?)? ']'
                                                                 # ExprList
