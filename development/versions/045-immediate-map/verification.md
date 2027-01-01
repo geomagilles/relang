@@ -144,3 +144,23 @@ Independent recheck confirmed both positions directly and through one
 and two wrappers. No change to execution, editor protocols or saved state.
 On the changes over `ba2b336a`, `./gradlew --continue verifyFast` passed
 in 16m 15s with all 278 JVM cases passing.
+
+## 2027-01-01 — Recursive failure propagation
+
+[Review of c0583c50](https://github.com/geomagilles/relang/pull/128#discussion_r5119024101)
+found a missing RL2031 after a recursive helper with only a propagated
+failure as its base case. The new test reproduced zero warnings with
+`catch return` and one with `catch { f -> return f }`. Record the failure
+as a possible return while continuing on success. Both forms now warn.
+All 23 tests in SequentialRequestsTest and ConditionalRequestTest passed.
+
+Independent review reproduced a related false positive for a fallible
+list helper. Its failure path could publish an unknown shape before the
+successful return supplied the original positions. Defer that result
+while other calls can progress. When only recursive dependencies remain,
+resume from a known return. The new warning and silence pair failed
+before the fix and passed afterward for both handler forms. All 24 focused
+tests passed. Stopped the superseded fast run and restarted on both fixes.
+Eight independent probes passed, including mutually recursive helpers.
+On these changes over `c0583c50`, `./gradlew --continue verifyFast` passed
+in 15m 59s with 278 JVM cases passing.

@@ -250,6 +250,46 @@ class SequentialRequestsTest {
     }
 
     @Test
+    void preservesPositionsWhileAFallibleHelperWaitsForItsSuccessValue() {
+        for (var handler : List.of("{ f -> return f }", "return")) {
+            var code = """
+                    fn check(n: Int): !Int = n
+                    fn seed0(h: *Int): [*Int] = [h]
+                    fn seed(h: *Int): ![*Int] {
+                        let ok = check(1) catch %s
+                        return seed0(h)
+                    }
+                    [1,2].map {
+                        let jobs = (seed(prior) catch return).append(dispatch("echo",it))
+                        await jobs[%%d]
+                    }
+                    """.formatted(handler);
+            warnings(0, code.formatted(0));
+            warnings(1, code.formatted(1));
+        }
+    }
+
+    @Test
+    void followsRecursiveHelpersThatExitByPropagatingFailure() {
+        for (var handler : List.of("{ f -> return f }", "return")) {
+            warnings(1, """
+                    fn check(n: Int, stop: Failure): !Int = if n == 0 { stop } else { n }
+                    fn drain(n: Int, stop: Failure): !Int {
+                        let next = check(n, stop) catch %s
+                        return drain(next - 1, stop)
+                    }
+                    let stock = request("stock", 1, 1, 1ms)
+                    await stock catch 0
+                    let stop = stock.failure()!
+                    [1, 2].map {
+                        let last = drain(it, stop) catch 0
+                        await request("echo", last, 1, 10s)
+                    }
+                    """.formatted(handler));
+        }
+    }
+
+    @Test
     void settlesMutuallyRecursiveHelpersRegardlessOfFirstEntry() {
         warnings(2, """
                 fn a(n: Int): !Int = if n == 0 { fetch(n) } else { b(n - 1) }

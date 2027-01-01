@@ -222,7 +222,12 @@ final class SequentialRequests {
                 var value = flow.scan(function instanceof FunctionBlockContext block
                         ? block.block() : ((FunctionExprContext) function).expr());
                 if (!flow.exited) flow.complete(value);
-                if (flow.returned != null) {
+                // A failure alone says nothing about the shape of a pending
+                // success value. Prefer its positions before waking callers.
+                if (result == null && flow.returned == Origin.OLD && flow.blocked) {
+                    deferred.add(this);
+                } else if (flow.returned != null) {
+                    deferred.remove(this);
                     var next = (result == null ? flow.returned : result.join(flow.returned)).bounded(MAX_ORIGIN_DEPTH);
                     if (!next.equals(result)) pending.addAll(callers);
                     result = next;
@@ -235,13 +240,23 @@ final class SequentialRequests {
 
     private final Map<Context, Invocation> calls = new HashMap<>();
     private final Set<Invocation> pending = new LinkedHashSet<>();
+    private final LinkedHashSet<Invocation> deferred = new LinkedHashSet<>();
 
     private boolean waitsForRequest(TrailingLambdaContext lambda) {
         calls.clear();
         pending.clear();
+        deferred.clear();
         var body = new Invocation(null, null, null);
         pending.add(body);
-        while (!pending.isEmpty() && !body.waited) {
+        while (!body.waited && (!pending.isEmpty() || !deferred.isEmpty())) {
+            if (pending.isEmpty()) {
+                // Recursive calls can depend on their own failure exit. Seed
+                // one base case, then exhaust its consequences before the next.
+                var base = deferred.removeLast();
+                base.result = Origin.OLD;
+                pending.addAll(base.callers);
+                continue;
+            }
             var current = pending.iterator().next();
             pending.remove(current);
             current.evaluate(lambda);
@@ -263,6 +278,7 @@ final class SequentialRequests {
         private Map<String, Origin> continues;
         private boolean waited;
         private boolean exited;
+        private boolean blocked;
         private Origin returned;
 
         private void complete(Origin value) {
@@ -416,6 +432,8 @@ final class SequentialRequests {
                 return conditional(fallback.left, fallback.right, false);
             }
             var value = scan(fallback.left);
+            // A propagated failure can be the only return from a recursive helper.
+            if (!exited && fallback.propagate != null) complete(Origin.OLD);
             if (exited || fallback.handler == null) return value;
             return value.join(alternatives(List.of(fallback.handler), true, handler -> scoped(() -> {
                 declare(handler.ID().getText(), Origin.OLD);
@@ -617,6 +635,7 @@ final class SequentialRequests {
             if (helper.result != null) return helper.result;
             // Suspend this path only. Other branches can still establish a
             // recursive base case. The caller is queued when the result arrives.
+            blocked = true;
             exited = true;
             return Origin.OLD;
         }
