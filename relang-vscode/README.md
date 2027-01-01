@@ -20,6 +20,12 @@ list and map types after calls and on unannotated local names for other
 initializers. Both ReLang settings default to true. Toggle each separately
 without restarting the language server.
 
+The [sequential map example](https://github.com/geomagilles/relang/blob/main/relang-textmate/test/immediate-map.re)
+shows warning `RL2031` on `map` because `fetch` waits for a new request
+before the next item starts. Hover over `fetch` to see that it may suspend.
+If the requests are independent, create the handles in one traversal
+and await them in a second traversal. The warning then clears.
+
 If you reassign a local declared with `let`, review the `RL2026`
 diagnostic. When you intend to change the value, Quick Fix can replace
 `let` with `var` at its declaration. Hover over the declaration name to

@@ -1540,7 +1540,7 @@ public record CheckReference(Path store, String library) {
         var queued = Path.of("../../conformance/events/queued");
         var events = EventScenario.discover(queued.getParent());
         var ids = events.stream().map(EventScenario::id).toList();
-        check(ids.containsAll(List.of("queued", "positional-await")), ids);
+        check(ids.containsAll(List.of("queued", "positional-await", "immediate-map")), ids);
         for (var scenario : events) host.queued(scenario);
         System.out.println("Reference runner passed event scenarios " + ids);
         host.rejectsWrongEchoReply(queued);

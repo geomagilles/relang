@@ -99,6 +99,10 @@ The saved frame still uses the existing slot keys and value format.
 
 ## Maps and JSON objects
 
+A [list traversal](../conformance/collections/immediate-map/program.re) runs each
+`map` body in order. [Step recovery](../conformance/events/immediate-map/program.re)
+preserves the result prefix and enclosing variables across a suspended helper.
+
 A [typed map](../conformance/collections/map-access/program.re) has integer or
 string keys. A lookup returns an optional value. An absent receiver skips
 the key in `m?[key]` and both arguments of `m?.put(key, value)`. The

@@ -23,6 +23,7 @@ record BytecodePlan(List<Function> functions, Map<String, UserTypeInfo> declarat
     static final String ENTRY = "<entry>";
     static final String POSITIONS = com.relang.nodes.FrameState.POSITIONS;
     static final String POSITION = com.relang.nodes.FrameState.POSITION;
+    static final String MAP_PREFIX = "$mapPrefix";
     static final String SELECTION = "$selection";
 
     record Function(String name, int parameterCount, List<Slot> slots, List<Op> body, SourceSection section) {}

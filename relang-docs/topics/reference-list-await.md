@@ -81,7 +81,7 @@ a successful `none` keeps its position.
 ### Mixing handle types
 
 The compiler combines the success types of the handles in a list
-literal. If every [source type](reference-awaitables.md#keeping-the-source-type)
+literal or returned by branches of a [map body](reference-lists.md#mapping-each-item). If every [source type](reference-awaitables.md#keeping-the-source-type)
 is visible, it combines the sources separately. Hiding even one
 source hides the common source. The original handles keep their
 types and identities.

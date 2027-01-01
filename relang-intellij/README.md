@@ -32,6 +32,10 @@ for `and`, `wait` and `await` and recovery from an unfinished pair.
 The [cancellation example](../relang-textmate/test/cancel.re) checks that
 both calls to `cancel` use method highlighting and that closing the
 parenthesis clears the local diagnostic.
+The [sequential map example](../relang-textmate/test/immediate-map.re)
+checks method highlighting for `map` before a brace and recovery after
+closing the body. Warning `RL2031` for sequential requests requires the
+language server.
 The [compound assignment fixture](../relang-textmate/test/compound-assignment.re)
 checks that each update operator forms one token next to a variable and a number.
 The [record fixture](../relang-textmate/test/records.re) checks

@@ -237,6 +237,11 @@ final class TypeDiagnostics {
         );
     }
 
+    static Spec mapParameterCount() {
+        return new Spec(DiagnosticCodes.TYPE_ARITY_MISMATCH, "A map body accepts one parameter",
+                "Name the list element once or use the implicit parameter `it`.");
+    }
+
     static Spec trailingLambda(String name, boolean constructor) {
         return new Spec(DiagnosticCodes.UNSUPPORTED_CONSTRUCT, "A trailing lambda is not supported on '" + name + "'",
                 constructor ? "Construct the value with parentheses and pass fields as arguments."

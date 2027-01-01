@@ -84,7 +84,7 @@ server resolves each name independently and checks the union alternatives.
 | Context | Scope |
 |---------|-------|
 | Function definition (`fn foo(`) | `entity.name.function.relang` |
-| Function or method call ([`cancel()`](test/cancel.re)) | `entity.name.function.call.relang` |
+| Function or method call ([`cancel()`](test/cancel.re), [`.map { … }`](test/immediate-map.re)) | `entity.name.function.call.relang` |
 | Variable | `variable.other.relang` |
 
 [Record constructors](test/records.re) use the ordinary call scope, including

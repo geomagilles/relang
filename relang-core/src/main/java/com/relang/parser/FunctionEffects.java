@@ -295,6 +295,7 @@ public final class FunctionEffects {
             case ExprCoalesceContext c -> child == c.right;
             case ExprAndContext c -> child == c.right && !(checked.types().get(c) instanceof ReLangType.AwaitableType);
             case ExprOrContext c -> child == c.right && !(checked.types().get(c) instanceof ReLangType.AwaitableType);
+            case ExprMapContext c -> child == c.trailingLambda();
             case ExprTraversalContext c -> child == c.predicate;
             case ExprIndexContext c -> child != c.receiver && c.op.getText().equals("?[");
             case ExprAppendContext c -> child != c.receiver && c.op.getText().equals("?.");

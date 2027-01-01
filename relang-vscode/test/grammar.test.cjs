@@ -226,6 +226,16 @@ test('TextMate assigns scopes for ReLang tokens in context', async () => {
     for (const token of ['for', 'in', 'if', 'continue', 'return']) {
         expect(statements, token, 'keyword.control');
     }
+    const traversal = fs.readFileSync(path.join(shared, 'test/immediate-map.re'), 'utf8').trim().split(/\r?\n/)[1];
+    expect(traversal, 'map', 'entity.name.function.call');
+    expect(traversal, 'fetch', 'entity.name.function.call');
+    expect(traversal, 'it', 'variable.other');
+    expect('values?.map{ it }', 'map', 'entity.name.function.call');
+    expect('values.map', 'map', 'variable.other');
+    expect('if map { 1 }', 'map', 'variable.other');
+    expect('values.remap { it }', 'remap', 'variable.other');
+    expect('// values.map { it }', '// values.map { it }', 'comment.line.double-slash');
+    expect('"values.map { it }"', 'values.map { it }', 'string.quoted.double');
     const updates = fs.readFileSync(path.join(shared, 'test/compound-assignment.re'), 'utf8').trim();
     for (const op of ['+=', '-=', '*=', '/=', '%=']) {
         expect(updates, op, 'keyword.operator.assignment');
