@@ -37,3 +37,7 @@ verification pending.
 candidate to compare Core interpreter and compiled step recovery,
 the managed runner, shared library and Python hosts. The worker module
 targets the JVM.
+
+## 2027-01-01 UTC — PR #124 review
+
+Added restart decoding and exact pending input guidance in the worker reference. Ran :relang-docs:checkExamples successfully. No runtime changes.

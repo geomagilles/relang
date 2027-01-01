@@ -97,7 +97,9 @@ the head differs. Submit a corrected start under a new ID. Keep
 temporarily blocked replies available for retry.
 
 After restart, read `store.pending(executionId)` in delivery order, even when
-the start has no checkpoint yet. Before first delivery to Core,
+the start has no checkpoint yet. For inputs saved by `Handoff.admitEvent`,
+[decode the stored frame](reference-worker.md#reading-an-admitted-event).
+Before first delivery to Core,
 the host must separately persist the emission time with the event ID
 and bytes. The inbox records receipt only. If an event arrives at 100 ms
 and first reaches Core at 500 ms, set `nowMillis` to 500, including on
@@ -221,6 +223,18 @@ execution. If the inbox first accepts B and then A as ordinary inputs,
 process B before A. The second copy of A keeps the first copy's
 position. Use durable acceptance order even if the broker later
 redelivers the messages in another order.
+
+### Reading an admitted event
+
+For each pending entry saved by `Handoff.admitEvent`, call
+`Envelope.decode(pending.input().payload())`. Use the decoded envelope's
+`operationId()` and application bytes from `payload()` to build the event
+for the `StepRequest`. For example, parse a byte count reply from those
+application bytes alone.
+
+Pass the unchanged `pending.input()` to `WorkerStore.Commit`. The inbox
+checks the entire encoded frame against the pending head. It rejects a
+replacement entry containing only the application bytes.
 
 ### Testing redelivery
 
