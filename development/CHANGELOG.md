@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 2027-01-01 — Define transport contracts and shared delivery tests
+
+[078](versions/078-worker-messaging/verification.md) The JVM worker exposes versioned event and command frames, confirmed publication and durable handoff with an in-memory test transport.
+
 ### 2027-01-01 — Persist worker transactions in SQLite and PostgreSQL
 
 [077](versions/077-worker-storage/verification.md) The JVM worker stores typed checkpoints, pending inputs, receipts and ordered intents in SQLite or PostgreSQL.

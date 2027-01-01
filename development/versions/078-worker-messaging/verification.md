@@ -41,3 +41,15 @@ targets the JVM.
 ## 2027-01-01 UTC — PR #124 review
 
 Added restart decoding and exact pending input guidance in the worker reference. Ran :relang-docs:checkExamples successfully. No runtime changes.
+
+## 2027-01-01 UTC — Standard verification
+
+Claude cleared `255d535440d8bfc28775682fe01d3840b0f8105f`. Ran
+`./gradlew --no-daemon --continue verifyAll` on that revision in the
+environment above. All required checks passed including 275 JVM cases,
+packaged editors and Writerside. Optional Kotlin configuration and searchable
+options tasks skipped. TextMate and native default tests have no sources.
+Dedicated tokenization checks passed. Native execution remains deferred
+to 088. Only development records changed afterward.
+
+34 worker tests, 43 IntelliJ tests and 181 Writerside pages passed.
