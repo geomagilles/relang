@@ -11,4 +11,4 @@
 - [x] Give a child a caller parameter defaulting to `self.id` and an Int parameter defaulting to a helper that waits on a timer. With both omitted, preserve the parent ID and suspend the parent with no child intent. Recover the caller and queue a single spawn with both values. Require the child to return the parent ID. Contrast explicit arguments.
 - [x] Run `./gradlew :relang-runner:test --tests '*.DurableContinuationTest'` and the new focused tests.
 - [x] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).
-- [ ] Run deferred native verification with 044, including SpawnScenario and installed wheel child recovery.
+- [x] Run deferred native verification with 044, including SpawnScenario and installed wheel child recovery.

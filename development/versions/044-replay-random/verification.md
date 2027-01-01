@@ -43,3 +43,47 @@ UNVERIFIED pending combined verifyNative for 037 through 044 after
 standard checks and review. Include RandomScenario across processes,
 ABI 3 interrupted checkpoint, reference runner creation and installed
 wheel replay against the same execution ID.
+
+### 2027-01-01 UTC — Combined results for 037–044
+
+Claude cleared `4e5d024b4f6367781e1a7d764fee9d7871c219a9`. The following results
+supersede the pending entries above. Only development records changed
+after qualification. All commands used the indexed source copy described
+above on macOS arm64.
+
+- `./gradlew --no-daemon --continue verifyAll` passed in 4m48s.
+  Same fast suite inputs and counts, 43 IntelliJ tests, packaged editor
+  and TextMate checks and 181 Writerside inspections with no warnings
+  or errors. Optional Kotlin and searchable options tasks skipped.
+  TextMate and native default test tasks have no sources. Separate
+  verification exercises their hosts.
+- `./gradlew --no-daemon --continue verifyNative` passed in 40m30s with
+  GraalVM CE 25.6.5.1+2.1, native-image 25.0.5.1. All 275 native
+  conformance cases passed, matching the JVM. Passed nativeInterpreterTest
+  (30), compiledProgramTest (43), nativeCompilerTest, nativeBytecodeTest
+  (23), managedRunnerTest, runnerTest and pythonNativeTest (143).
+  JUnit reported zero errors, failures or skips in the three native
+  JUnit suites. The reference runner matched both JVM event orders.
+
+| Origin | Evidence on this revision |
+| --- | --- |
+| 037 | PaymentScenario on interpreter and compiled step, CheckReference.linkedActions, installed wheel payment reopen |
+| 040 | TimerScenario on interpreter and standalone, CheckReference.timers and Python timer reopen |
+| 038 | EventScenario direct-race across restarts, reference journal replay and Python reconciliation of both attempts |
+| 039 | HttpScenario on interpreter and compiled step, CheckReference.httpGet and Python linked HTTP replay |
+| 041 | ApprovalScenario on interpreter and compiled step, Python early signal receipt and receiver budget, shared JVM and native signal and timer state |
+| 042 | SpawnScenario on interpreter and compiled step, separate child and parent restore and single report in the installed wheel |
+| 043 | SpawnScenario with a winning child deadline and delayed report, Python deadline reopen and unsafe child refusal |
+| 044 | RandomScenario on interpreter and compiled step, reference admission at zero, interrupted managed C checkpoint at position one, installed wheel managed and raw restarts with one ID |
+
+Managed ABI 3 and the reference provider runner still reject child
+creation. Spawn coverage uses raw steps with an external scheduler.
+Deterministic fixtures exercise providers. No release or live service
+qualification was attempted.
+
+Build outputs relative to the verification root include
+`relang-native/build/native/nativeCompile/relang`,
+`relang-compiler/build/native/nativeCompile/relangc`,
+`relang-native/build/native/stepLibrary/librelang.dylib`,
+`relang-runner/build/native/bytecodePoc/runner` and
+`relang-python/build/dist/relang-0.1.0.dev0-py3-none-macosx_26_0_arm64.whl`.

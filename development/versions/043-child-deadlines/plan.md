@@ -7,4 +7,4 @@
 - [x] Crash after the deadline commit but before sending cancellation. Observe a late child panic independently. The parent keeps its timeout. Repeat with cancellation winning before creation and verify no stale creator can start work.
 - [x] Run `./gradlew :relang-runner:test --tests '*.DurableWorkerTest'` and the new focused tests.
 - [x] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).
-- [ ] Verify native behavior in 044.
+- [x] Verify native behavior in 044.

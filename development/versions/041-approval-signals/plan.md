@@ -8,5 +8,5 @@
 - [x] Construct Approval with positional and named arguments. Compare the serialized fields, channel and acknowledgement after restart. Verify host deduplication uses the payload and ID independently of argument spelling.
 - [x] Repeat the 005 wrong-tag test before acknowledging a signal. A refused input must leave its ID available for a valid retry and must not consume a waiting receiver.
 - [x] Run the new focused JVM tests.
-- [ ] Use `./gradlew :relang-native:nativeInterpreterTest` with 044 when qualifying native recovery.
+- [x] Use `./gradlew :relang-native:nativeInterpreterTest` with 044 when qualifying native recovery.
 - [x] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).
