@@ -18,6 +18,7 @@ import com.relang.proto.StepProtos.Completion;
 import com.relang.proto.StepProtos.Continue;
 import com.relang.proto.StepProtos.Dispatch;
 import com.relang.proto.StepProtos.StepRequest;
+import com.relang.proto.StepProtos.SetBlockers;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -345,8 +346,15 @@ class WorkerActionTest {
         loop.actions().run("run", provider, 106);
         assertEquals(1, loop.enqueueDue(109, 1));
         assertTrue(loop.advance("run", 110).orElseThrow().getState().getReconciliationReady());
+        var pause = StepRequest.newBuilder().setSetBlockers(SetBlockers.newBuilder().addBlockers("InvalidPolicy")).build();
+        var clear = StepRequest.newBuilder().setSetBlockers(SetBlockers.getDefaultInstance()).build();
+        loop.control(WorkerLoop.event("run", "pause", pause), 110);
+        loop.advance("run", 110).orElseThrow();
         provider.lookup = new Fenced("second invalidated");
         loop.actions().run("run", provider, 111);
+        assertTrue(loop.advance("run", 111).isEmpty());
+        loop.control(WorkerLoop.event("run", "clear", clear), 111);
+        loop.advance("run", 112).orElseThrow();
         assertEquals(42, loop.advance("run", 112).orElseThrow().getState().getResult().getLongValue());
         loop.actions().run("run", provider, 116);
         assertEquals(3, provider.sends.size());
@@ -370,6 +378,26 @@ class WorkerActionTest {
         var command = payments(db).advance("run", Long.MAX_VALUE).orElseThrow().getCommands(0);
         assertEquals(Long.MAX_VALUE, command.getDeadlineMillis());
         assertEquals(2, command.getMaxAttempts());
+    }
+
+    @Test
+    void misroutedEchoRemainsAvailable(@TempDir Path work) throws Exception {
+        var loop = new WorkerLoop(sqlite(work), StepProgram.compile("await dispatch(\"echo\", 42)"));
+        try (var queue = new MemoryTransport(1)) {
+            var start = StepRequest.newBuilder().setStart("run").build();
+            queue.publish("run", WorkerLoop.event("run", "start", start).encode());
+            loop.receive(queue.poll(Duration.ZERO).orElseThrow(), 100);
+            loop.advance("run", 100).orElseThrow();
+            assertTrue(loop.relay("run", queue, 101));
+            var echo = queue.poll(Duration.ZERO).orElseThrow();
+            assertThrows(IOException.class, () -> loop.actions().receive(echo, 102));
+            var retry = queue.poll(Duration.ZERO).orElseThrow();
+            var reply = WorkerLoop.echo(Envelope.decode(retry.frame()));
+            retry.ack();
+            queue.publish("run", reply.encode());
+            loop.receive(queue.poll(Duration.ZERO).orElseThrow(), 103);
+            assertEquals(42, loop.advance("run", 104).orElseThrow().getState().getResult().getLongValue());
+        }
     }
 
     private static void cancel(WorkerLoop loop) throws Exception {

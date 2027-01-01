@@ -251,8 +251,7 @@ public final class WorkerLoop {
             var head = WorkerInbox.pending(connection, execution, true);
             if (head.isEmpty()) return Optional.empty();
             var entry = head.getFirst().input();
-            var request = decode(Envelope.decode(entry.payload()));
-            if (!isControl(request) && store.load(connection, execution)
+            if (!WorkerInbox.priority(connection, execution, entry) && store.load(connection, execution)
                     .map(snapshot -> snapshot.state().getBlockersCount() != 0).orElse(false)) {
                 return Optional.empty();
             }
@@ -276,8 +275,10 @@ public final class WorkerLoop {
             if (head.isEmpty() || !head.getFirst().input().equals(input)) return Optional.empty();
             var snapshot = store.load(connection, execution);
             var request = decode(Envelope.decode(input.payload()));
+            // The local continuation after fencing carries Resume at ordinary priority.
+            boolean hostControl = WorkerInbox.priority(connection, execution, input);
             // A priority control can commit between selection and this transaction.
-            if (!isControl(request) && snapshot.isPresent() && snapshot.get().state().getBlockersCount() != 0) {
+            if (!hostControl && snapshot.isPresent() && snapshot.get().state().getBlockersCount() != 0) {
                 return Optional.empty();
             }
             if (request.hasStart() == snapshot.isPresent()) {
@@ -304,10 +305,10 @@ public final class WorkerLoop {
             } catch (StepException invalid) {
                 return switch (invalid.kind()) {
                     case INVALID_REQUEST, REJECTED_COMPLETION -> reject(connection, execution, input, invalid.kind().name());
-                    case TOO_LARGE, TRANSPORT_LIMIT -> isControl(request) || request.hasStart()
+                    case TOO_LARGE, TRANSPORT_LIMIT -> hostControl || request.hasStart()
                             ? reject(connection, execution, input, invalid.kind().name()) : Optional.empty();
                     case PROGRAM_FAILED -> {
-                        if (request.hasStart() || request.hasResume()) {
+                        if (request.hasStart() || hostControl && request.hasResume()) {
                             yield reject(connection, execution, input, invalid.kind().name());
                         }
                         throw invalid;
@@ -349,7 +350,7 @@ public final class WorkerLoop {
                             List.of(new Entry(input.id(), result.toByteString())), List.of());
                     return store.commit(connection, change) ? Optional.of(result) : Optional.empty();
                 }
-                if (isControl(request)) return reject(connection, execution, input, "Control exceeds resource limit");
+                if (hostControl) return reject(connection, execution, input, "Control exceeds resource limit");
                 return Optional.empty();
             }
             if (!result.hasState() && !result.hasTerminalPanic()) {
@@ -358,7 +359,7 @@ public final class WorkerLoop {
             var state = position(builder.build(), result);
             if (state.getReceivesCount() != 0
                     || result.getCommandsList().stream().anyMatch(command -> !supported(command))) {
-                if (!request.hasStart() && !request.hasResume()) throw new SQLException("Unsupported worker command family");
+                if (!request.hasStart() && !(hostControl && request.hasResume())) throw new SQLException("Unsupported worker command family");
                 return reject(connection, execution, input, "Unsupported worker command family");
             }
             var intents = new ArrayList<Entry>();

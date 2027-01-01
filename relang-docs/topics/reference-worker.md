@@ -139,6 +139,22 @@ typed `ActionFailed`. A lost response leaves the attempt uncertain.
 Supply a reconciliation implementation to recover it. The default
 HTTP lookup returns `Unknown`.
 
+Return an `ActionRunner.HttpResponse` from `HttpGet.send` with these fields.
+
+| Field | Required value |
+| --- | --- |
+| `status` | HTTP status from 100 through 599. Only 200 through 299 indicate success. |
+| `statusText` | A non-null string. Use an empty string if no reason phrase is available. |
+| `headersJson` | A JSON object with strings or arrays of strings as values. Use `{}` for no headers. |
+| `body` | Bytes. Return an empty byte array for a 204 or any other empty success. Only a non-2xx response permits `null`. |
+| `observedAt` | UTC milliseconds when the response arrived. This sets the failure time. |
+| `evidence` | Nonblank receipt text without NUL characters. |
+
+Malformed response fields such as missing success bytes or invalid
+headers produce a final `ActionFailed` with `InvalidResponse`. Throwing
+`IOException` or failing to provide valid evidence after a send leaves
+the attempt uncertain and requires reconciliation.
+
 Use `WorkerLoop(db, module)` for the default action policies. To override
 them, pass a list of `ActionTimeout` entries as the fourth argument of
 `WorkerLoop(db, module, echoTimeoutMillis, policies)`. The third argument
@@ -147,7 +163,10 @@ on every worker. Each committed command retains its effective timeout,
 maximum number of attempts and retry delay.
 
 1. Publish a committed dispatch with `loop.relay`. Poll the command
-   destination and call `loop.actions().receive(delivery, nowMillis)`.
+   destination and inspect `Dispatch.action` in the envelope payload.
+   Route `echo` to [the echo handler](reference-worker.md#following-an-echo-request).
+   For linked commands call `loop.actions().receive(delivery, nowMillis)`.
+   Passing a committed echo here requests redelivery and throws `IOException`.
    The worker checks the delivery against the committed command and
    records admission before acknowledging it. Receiving a command
    alone never calls the provider.

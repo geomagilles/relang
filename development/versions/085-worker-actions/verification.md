@@ -38,3 +38,7 @@ verification pending.
 candidate to compare Core interpreter and compiled step recovery,
 the managed runner, shared library and Python hosts. The worker module
 targets the JVM.
+
+## 2027-01-01 UTC — PR #133 review
+
+Two WorkerActionTest regressions failed before the priority and routing changes and passed afterward. Documented HTTP response fields and command routing. Independent rechecks and verifyFast passed with 144 worker tests.

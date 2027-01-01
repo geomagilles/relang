@@ -69,6 +69,8 @@ public final class WorkerActions {
             public void accept(Envelope input) throws IOException {
                 try {
                     fresh = db.transaction(c -> admit(c, input, now));
+                } catch (WrongRoute wrong) {
+                    throw new IOException("Route this command to its own handler", wrong);
                 } catch (WorkerStore.InputConflict invalid) {
                     throw new Handoff.Conflict("Unrecognized action command");
                 } catch (SQLException failure) {
@@ -93,6 +95,8 @@ public final class WorkerActions {
         return sink.fresh;
     }
 
+    private static final class WrongRoute extends SQLException {}
+
     private boolean admit(Connection c, Envelope input, long now) throws SQLException {
         WorkerJournal.check(c);
         var execution = input.executionId();
@@ -112,7 +116,7 @@ public final class WorkerActions {
         }
         var state = store.load(c, execution).orElseThrow().state();
         var op = operation(state, input.operationId());
-        if (!linked(op)) throw new WorkerStore.InputConflict();
+        if (!linked(op)) throw new WrongRoute();
         if (!op.getReplyDigest().isEmpty() || op.getCancellationRequested()) return false;
         return update(c, """
                 INSERT INTO worker_action(execution_id,operation_id,record_id,received,eligible,status)
