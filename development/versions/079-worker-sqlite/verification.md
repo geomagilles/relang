@@ -43,3 +43,15 @@ is active". Reset the driver flag on failed BEGIN. Repeated contention,
 claim and acknowledgment on one physical connection now pass. Reran
 :relang-worker:test verifyExecutionGraph and verifyFast successfully
 with 49 worker tests and 275 JVM cases. Independent rechecks cleared.
+
+## 2027-01-01 UTC — Standard verification
+
+Claude cleared `b4bb7cffeafae11b3e4f09fd342bdb5940b4283a`. Ran
+`./gradlew --no-daemon --continue verifyAll` on that revision in the
+environment above. All required checks passed including 275 JVM cases,
+packaged editors and Writerside. Optional Kotlin configuration and searchable
+options tasks skipped. TextMate and native default tests have no sources.
+Dedicated tokenization checks passed. Native execution remains deferred
+to 088. Only development records changed afterward.
+
+49 worker tests, 43 IntelliJ tests and 181 Writerside pages passed. The pooled test exercises Xerial's own handles.

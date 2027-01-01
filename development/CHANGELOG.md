@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 2027-01-01 — Run embedded queues on SQLite
+
+[079](versions/079-worker-sqlite/verification.md) SQLite hosts can atomically enqueue frames with state and reclaim expired leases.
+
 ### 2027-01-01 — Define transport contracts and shared delivery tests
 
 [078](versions/078-worker-messaging/verification.md) The JVM worker exposes versioned event and command frames, confirmed publication and durable handoff with an in-memory test transport.
