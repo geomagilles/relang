@@ -101,3 +101,20 @@ showing explicit grouping for a field that shares a traversal name.
 Independent recheck confirmed both examples. On these changes over
 `0a80f58e`, `./gradlew --continue verifyFast` passed in 16m 6s, including
 282 JVM conformance cases and the new documentation example.
+
+## 2027-01-01 — Integrated checks on a5246055
+
+After merging 084, ran `./gradlew --continue :relang-worker:test verifyExecutionGraph :relang-docs:test :relang-docs:checkExamples`.
+All checks passed with 131 worker and 374 documentation tests. [Claude
+confirmed both fixes](https://github.com/geomagilles/relang/pull/132#pullrequestreview-6586711871).
+Use parentheses around a field condition sharing a traversal name when
+a block without a top-level jump precedes an empty object. Unsupported
+traversal names now fail during parsing.
+
+The first `./gradlew --continue verifyAll` failed in `testVSCodeHost`.
+The older record-fields fixture includes an `any` call. Its expected
+token sequence omitted the new method highlighting. Independent review
+confirmed the updated sequence. With this expectation corrected,
+`./gradlew --continue testVSCodeHost` passed both development and installed
+VSIX modes in 1m 46s. The host test and this record do not change fast
+inputs. Full verification remains pending on the reviewed correction.

@@ -269,7 +269,7 @@ exports.run = async () => {
     assert.ok(!(await actionsAt(required)).some(action => action.edit || action.isPreferred));
     assert.equal(doc.getText(), incomplete);
     await checkScopes('record-fields.re', {
-        'meta.function.call.relang entity.name.function.call': ['User', 'work', 'User'],
+        'meta.function.call.relang entity.name.function.call': ['User', 'work', 'any', 'User'],
         'keyword.operator.arrow': ['->', '->', '->'],
     });
     const points = syntaxFixture('records.re').replace('1, y: 3', '1, 3');
