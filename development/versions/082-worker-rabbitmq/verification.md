@@ -43,3 +43,15 @@ Oversized frames fail before publication. Updated timeout, broker size
 and replay guidance. Independent rechecks cleared. Reran
 :relang-worker:test verifyExecutionGraph and verifyFast successfully
 with 91 worker tests and 275 JVM conformance cases.
+
+## 2027-01-01 UTC — Standard verification
+
+Claude cleared `7fb5102ae62d4e0a6193fb24796508dd15a61eac`. Ran
+`./gradlew --no-daemon --continue verifyAll` on that revision in the
+environment above. All required checks passed including 275 JVM cases,
+packaged editors and Writerside. Optional Kotlin configuration and searchable
+options tasks skipped. TextMate and native default tests have no sources.
+Dedicated tokenization checks passed. Native execution remains deferred
+to 088. Only development records changed afterward.
+
+91 worker tests, 43 IntelliJ tests and 181 Writerside pages passed.
