@@ -59,6 +59,7 @@ The [RFC 013 declaration amendment](013-transfer-contract.md#declaration-metadat
 - [RFC 031 — PGMQ delivery](031-pgmq-delivery.md) (accepted for 080)
 - [RFC 032 — Kafka delivery](032-kafka-delivery.md) (accepted for 081)
 - [RFC 033 — RabbitMQ delivery](033-rabbit-delivery.md) (accepted for 082)
+- [RFC 034 — Worker transitions](034-worker-transitions.md) (accepted for 083)
 
 Draft new RFCs and proposed amendments to contracts 08 and 10 here as numbered decisions.
 Link the affected contract and revision, the implementation increment and the
