@@ -315,6 +315,7 @@ class ReLangLspSessionTest {
             checkRace();
             checkListAwait();
             checkImmediateMap();
+            checkImmediatePredicates();
             send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", URI)));
             assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
             assertTrue(actions(current).isEmpty());
@@ -348,6 +349,39 @@ class ReLangLspSessionTest {
         assertTrue(diagnostics(148).isEmpty());
         assertEquals("let copies: [Int]", hover(corrected.indexOf("copies")).getAsJsonObject()
                 .getAsJsonObject("contents").get("value").getAsString());
+    }
+
+    private void checkImmediatePredicates() throws IOException {
+        var source = Files.readString(Path.of("../relang-textmate/test/immediate-predicates.re")).strip();
+        int version = 149;
+        change(version, source.substring(0, source.length() - 1));
+        assertTrue(diagnostics(version++).getFirst().get("code").getAsString().startsWith("RL1"));
+        for (var method : java.util.List.of("filter", "find", "any", "all")) {
+            var start = "[1, 2]." + method + " { ";
+            change(version, start + "it }");
+            assertError(version++, "RL2013", start.length(), 2);
+            var helper = "fn keep(n: Int): Bool { let reply: Int = await request(\"echo\", n, 1, 10s) catch 0; reply > 0 }\n";
+            change(version, helper + start + "keep(it) }");
+            var issues = diagnostics(version++);
+            assertEquals(1, issues.size(), issues.toString());
+            var warning = issues.getFirst();
+            assertEquals("RL2031", warning.get("code").getAsString());
+            assertEquals(2, warning.get("severity").getAsInt());
+            assertEquals(range(1, 7, method.length()), warning.get("range"));
+            assertTrue(actions(warning).isEmpty());
+            assertTrue(effectHover(URI, 1, start.length(), 4).contains("may suspend"));
+            change(version, start + "request(\"echo\", it, 1, 10s); it > 0 }");
+            assertTrue(diagnostics(version++).isEmpty());
+            change(version, "[1, 2].map { request(\"echo\", it, 1, 10s) }." + method
+                    + " { let n: Int = await it catch 0; n > 0 }");
+            assertTrue(diagnostics(version++).isEmpty());
+        }
+        change(version, source);
+        assertTrue(diagnostics(version).isEmpty());
+        for (var entry : Map.of("kept", "[Int]", "first", "Int?", "some", "Bool", "every", "Bool").entrySet()) {
+            assertEquals("let " + entry.getKey() + ": " + entry.getValue(), hover(source.indexOf(entry.getKey()))
+                    .getAsJsonObject().getAsJsonObject("contents").get("value").getAsString());
+        }
     }
 
     private void checkListAwait() throws Exception {

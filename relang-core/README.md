@@ -102,6 +102,10 @@ The saved frame still uses the existing slot keys and value format.
 A [list traversal](../conformance/collections/immediate-map/program.re) runs each
 `map` body in order. [Step recovery](../conformance/events/immediate-map/program.re)
 preserves the result prefix and enclosing variables across a suspended helper.
+[Predicates](../conformance/collections/immediate-predicates/program.re) share
+that traversal machinery. A [nested filter](../conformance/events/nested-predicates/program.re)
+resumes an inner search without repeating earlier calls. `find`, `any` and
+`all` stop at the decisive input.
 
 A [typed map](../conformance/collections/map-access/program.re) has integer or
 string keys. A lookup returns an optional value. An absent receiver skips

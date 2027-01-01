@@ -20,6 +20,12 @@ list and map types after calls and on unannotated local names for other
 initializers. Both ReLang settings default to true. Toggle each separately
 without restarting the language server.
 
+In the [predicate example](https://github.com/geomagilles/relang/blob/main/relang-textmate/test/immediate-predicates.re),
+hover over `kept` and `first` to compare the list returned by `filter` with
+the optional item returned by `find`. Both `any` and `all` return `Bool`.
+Warning `RL2031` also applies to these methods. Moving a request before a
+short-circuiting predicate could start work on items the predicate would skip.
+
 The [sequential map example](https://github.com/geomagilles/relang/blob/main/relang-textmate/test/immediate-map.re)
 shows warning `RL2031` on `map` because `fetch` waits for a new request
 before the next item starts. Hover over `fetch` to see that it may suspend.

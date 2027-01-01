@@ -80,7 +80,19 @@ class StepRestoreProfileTest {
 
     @Test
     void listSizeAndCursorAreNotGuestIntegersAcrossResumes() throws IOException {
-        var module = StepProgram.compile("for x in [1, 0, 1] { await dispatch(\"work\", x); }; 1;");
+        checkListProgress("for x in [1, 0, 1] { await dispatch(\"work\", x); }; 1;");
+    }
+
+    @Test
+    void predicateCursorsAreMetadataAcrossResumes() throws IOException {
+        for (var method : List.of("filter", "find", "any", "all")) {
+            checkListProgress("[1, 0, 1]." + method + " { await dispatch(\"work\", it); "
+                    + !List.of("find", "any").contains(method) + " }; 1");
+        }
+    }
+
+    private static void checkListProgress(String source) throws IOException {
+        var module = StepProgram.compile(source);
         var response = StepProgram.load(module).step(start()
                 .setIntegerProfile(IntegerLimits.defaults().toBuilder().setMagnitudeBits(1)).build());
         for (long expected : List.of(1L, 0L, 1L)) {

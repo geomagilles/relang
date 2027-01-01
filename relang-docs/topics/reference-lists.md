@@ -177,38 +177,84 @@ in a variable or pass it to an ordinary function.
 
 ## Searching a list
 
-Lists support `find`, `any` and `all` with a predicate. Use an explicit item name
-or the implicit `it`. A predicate cannot use `wait` or `await` directly.
+Use `filter` to keep every matching item in input order. For a list of
+`T`, the result is another list of `T`. Both passing scores survive here,
+even though they have the same value.
 
-<code-block lang="text" src="../examples/lists/predicates.re"/>
+<code-block lang="text" src="../examples/lists/filter.re"/>
 
-`find` returns the first matching item or `none`. Use `any` when you only need
-to know whether a match exists. Use `all` to check a condition for every item.
-On an empty list, `any` is false and `all` is true.
+Name the item before the arrow or use the implicit `it`. The last
+expression must produce a `Bool`. Adding one produces an integer and
+triggers `RL2013`. Use a comparison as in the passing scores example, or
+use [map](#mapping-each-item) to produce new values.
+
+<code-block lang="text" src="../examples/lists/invalid-predicate.re"/>
+
+Use `find` to get the first match as `T?`. It gives `none` when no item
+matches. Use `any` to ask whether a match exists and `all` to ask
+whether every item matches. Both give a `Bool`.
 
 <code-block lang="text" src="../examples/lists/find.re"/>
 
-See [loops](reference-loops.md) for processing items in order.
+<code-block lang="text" src="../examples/lists/predicates.re"/>
+
+An empty list runs no predicate. Filtering it produces an empty list,
+`find` gives `none`, `any` gives `false` and `all` gives `true`.
+On an absent optional list, `?.` skips the body and gives `none` for
+all four methods.
+
+<code-block lang="text" src="../examples/lists/filter-empty.re"/>
 
 ### How much of the list is visited?
 
-For a list of `T`, `find` gives `T?` and `any` and `all` give `Bool`.
-The predicate must produce a Boolean. Each method stops as soon as the
-answer is known. The zero in this example is never used as a divisor.
+`filter` checks each item. `find` and `any` stop at the first true
+result. `all` stops at the first false result. The zero in this example
+is never used as a divisor.
 
 <code-block lang="text" src="../examples/lists/short-circuit.re"/>
 
+Each invocation has fresh local bindings. An assignment to an outer
+variable is visible to the next invocation. An explicit `return` exits
+the enclosing [function](reference-functions.md), skipping the remaining
+items even in nested traversals. A named helper returns to its caller.
+Use a [loop](reference-loops.md) for `break` or `continue`.
+
+<code-block lang="text" src="../examples/lists/predicate-return.re"/>
+
+A record field can have the same name as a traversal. When two blocks
+follow a condition, put parentheses around the condition to make the
+boundary clear. Here the first block belongs to `if`. The empty map is
+the function’s fallback result.
+
+<code-block lang="text" src="../examples/lists/predicate-field.re"/>
+
 ### Predicates and suspension
 
-You cannot write `wait` or `await` directly in the predicate. A named function
-called by the predicate can suspend. On restart the worker continues
-with the same item. The example visits 1 and 2, then stops at the
-first match without waiting a third time.
+A predicate can use `wait` or `await` directly or call a helper that
+suspends. The compiler follows the call to `accepted` when
+[inferring suspension](reference-functions.md#which-calls-can-suspend).
+This search visits 1 and 2, then stops without a third wait.
 
 <code-block lang="text" src="../examples/lists/suspended-predicate.re"/>
 
-The compiler follows the call to `accepted` when [inferring suspension](reference-functions.md#which-calls-can-suspend).
-Stopping early can reduce the number of waits on a particular run.
+Name the outer item when nesting predicates. Here `it` is the inner
+candidate. The three scores take two, one and two visits respectively.
+At the last wait, the worker can restart with 2 already kept, the current
+score 3 and the counter at five. It resumes the comparison without
+incrementing the counter again.
 
-Name the outer item when nesting predicates. The inner `it` denotes the
-inner item. Use an ordinary loop if the body needs to await an operation.
+<code-block lang="text" src="../examples/lists/filter-resume.re"/>
+
+Warning `RL2031` points to a method that waits for a new request on each
+visit, even through a helper. Here the [example worker](reference-recovery.md) echoes 3 and then 8.
+The match at 8 prevents a request for 9. A failure exits through
+`catch return`.
+
+<code-block lang="text" src="../examples/lists/find-request.re"/>
+
+Keep the request inside the predicate when later work depends on earlier
+answers. Creating all the handles first would also start the request for 9.
+Observing [existing handles](reference-list-await.md) alone gives no such
+warning. Stopping a search leaves already queued work under the same
+[ownership rules](reference-cancellation.md#when-the-execution-ends). An external
+action can still run after the execution finishes successfully.

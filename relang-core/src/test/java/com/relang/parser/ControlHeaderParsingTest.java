@@ -12,6 +12,36 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ControlHeaderParsingTest {
     @Test
+    void fieldConditionKeepsItsBlockBeforeAnEmptyMap() {
+        for (var header : List.of("if r.skip", "while r.skip", "for x in r.items",
+                "if r.filter", "while r.any", "for x in r.map")) {
+            var source = """
+                    type Rule { skip: Bool, items: [Int], filter: Bool, any: Bool, map: [Int] }
+                    fn overrides(r: Rule): Map<String, Int> {
+                        %s { %sreturn { "a": 1 } }
+                        {}
+                    }
+                    """.formatted(header, header.equals("if r.filter") ? "ping(); " : "");
+            var parser = new ReLangParser(new CommonTokenStream(new ReLangLexer(CharStreams.fromString(source))));
+            var tree = parser.source();
+            assertEquals(0, parser.getNumberOfSyntaxErrors(), header);
+            assertTrue(Trees.findAllRuleNodes(tree, ReLangParser.RULE_trailingLambda).isEmpty(), header);
+        }
+    }
+
+    @Test
+    void emptyControlBlockCanFollowAMultiStatementPredicate() {
+        for (var code : List.of("if [1].any { let n = it; n > 0 }", "if xs.any { let n = it; n > 0 }",
+                "if xs.any { check(it) catch return }", "if [1].any { return true }",
+                "while xs.all { x -> return x }", "if xs.any { if it { return true }; false }")) {
+            var parser = new ReLangParser(new CommonTokenStream(new ReLangLexer(CharStreams.fromString(code + "\n{}"))));
+            var tree = parser.source();
+            assertEquals(0, parser.getNumberOfSyntaxErrors(), code);
+            assertEquals(1, Trees.findAllRuleNodes(tree, ReLangParser.RULE_trailingLambda).size(), code);
+        }
+    }
+
+    @Test
     void nestedHeadersDoNotRescanTheirBodiesInFullContext() {
         for (var header : List.of("if ok", "if cfg_ok", "if yes()", "if ok and yes()", "while ok", "while yes()",
                 "for x in xs", "for x in points()", "for x in 0 .. n", "for x in 0 ..= end()")) {
@@ -40,7 +70,8 @@ class ControlHeaderParsingTest {
     void onlyTheOuterControlHeaderClaimsTheBlock() {
         for (var code : List.of("P { x }", "P() { x }", "if test(P { x }) { 1 }",
                 "if (P { x }) { 1 }", "while test(P() { x }) { break }", "for p in [P { x }] { p }",
-                "if ok { P { x } } else { 2 }")) {
+                "if ok { P { x } } else { 2 }", "if [1].any { x } { 1 }",
+                "if [1].any { x } {}", "if [1].any { x }\n{}", "if ([1].any { x })\n{}")) {
             var parser = new ReLangParser(new CommonTokenStream(new ReLangLexer(CharStreams.fromString(code))));
             var tree = parser.source();
             assertEquals(0, parser.getNumberOfSyntaxErrors(), code);
@@ -48,7 +79,7 @@ class ControlHeaderParsingTest {
             assertEquals(1, lambdas.size(), code);
             assertEquals("{x}", lambdas.iterator().next().getText(), code);
         }
-        for (var code : List.of("if [1].any { it == 1 } { 1 }", "let x = if yes() { 1 } else { 2 }",
+        for (var code : List.of("let x = if yes() { 1 } else { 2 }",
                 "if ok { work() }", "for x in points() { work(x) }", "match v { x -> 1 }")) {
             var parser = new ReLangParser(new CommonTokenStream(new ReLangLexer(CharStreams.fromString(code))));
             var tree = parser.source();

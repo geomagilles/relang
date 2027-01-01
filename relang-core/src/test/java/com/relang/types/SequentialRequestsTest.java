@@ -298,4 +298,39 @@ class SequentialRequestsTest {
                 [1, 2].map { b(it) }
                 """);
     }
+
+    @Test
+    void distinguishesFreshRequestsFromObservedHandlesInPredicates() {
+        for (var method : List.of("filter", "find", "any", "all")) {
+            var call = "[1,2]." + method;
+            warnings(1, call + " { (fetch(it) catch 0) > 0 }");
+            warnings(1, call + " { await start(it) catch 0; true }");
+            warnings(0, call + " { let next = start(it); await prior catch 0; true }");
+            warnings(0, call + " { await timer(0ms); false }");
+            warnings(0, "[1,2].map { start(it) }." + method + " { (await it catch 0) > 0 }");
+        }
+    }
+
+    @Test
+    void nestedSearchesOnlyObserveHandlesAtReachablePositions() {
+        for (var method : List.of("find", "any", "all")) {
+            var stops = !method.equals("all");
+            for (var start : List.of(
+                    "[prior, start(it)]." + method + " { await it; ",
+                    "var h = prior; [1,2]." + method + " { await h; h = start(it); ")) {
+                var prefix = "[1,2].filter { " + start;
+                warnings(0, prefix + stops + " }; true }");
+                warnings(1, prefix + !stops + " }; true }");
+            }
+        }
+    }
+
+    @Test
+    void filteringPreservesItemProvenanceAcrossNestedTraversals() {
+        var prefix = "[1,2].map { let jobs = [prior, start(it)].filter { true }; await jobs";
+        warnings(0, prefix + "[0] }");
+        warnings(1, prefix + "[1] }");
+        warnings(1, "[1,2].map { await [start(it)].filter { true }.find { true }! }");
+        warnings(2, "[1,2].filter { [it].any { (fetch(it) catch 0) > 0 } }");
+    }
 }
