@@ -52,7 +52,9 @@ class WorkerTransitionTest {
 
     @Test
     void canceledClaimWithLostConfirmationReplaysOriginalEcho() throws Exception {
-        var first = start(CANCEL);
+        loop = new WorkerLoop(db, StepProgram.compile(CANCEL), 10);
+        admit("start", START);
+        var first = loop.advance("job", 150).orElseThrow();
         try (var queue = new MemoryTransport(1)) {
             assertTrue(loop.relay("job", queue, 151));
             queue.close();
@@ -61,12 +63,42 @@ class WorkerTransitionTest {
         admit("gate", reply(first));
         assertTrue(loop.advance("job", 153).orElseThrow().getState().hasCheckpoint());
         try (var queue = new MemoryTransport(1)) {
-            assertTrue(loop.relay("job", queue, 154));
+            assertEquals(0, loop.enqueueDue(160, 1));
+            assertTrue(loop.relay("job", queue, 161));
             var frame = queue.poll(Duration.ZERO).orElseThrow().frame();
             var echo = WorkerLoop.echo(Envelope.decode(frame));
             admit(echo.messageId(), StepRequest.parseFrom(echo.payload()));
-            assertEquals(42, loop.advance("job", 155).orElseThrow().getState().getResult().getLongValue());
+            assertEquals(42, loop.advance("job", 162).orElseThrow().getState().getResult().getLongValue());
         }
+    }
+
+    @Test
+    void policyOverflowCannotParkAnUnrecoverableStart() throws Exception {
+        loop = new WorkerLoop(db, StepProgram.compile("await dispatch(\"echo\", 1)"), 10);
+        admit("tiny", START.toBuilder().setIntegerProfile(
+                IntegerLimits.defaults().toBuilder().setSnapshotBytes(1)).build());
+        assertTrue(loop.advance("job", Long.MAX_VALUE - 5).isEmpty());
+        assertTrue(loop.invalidPolicy("job").isEmpty());
+        assertEquals(1, quarantineCount());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void policyFailureAllowsQueuedCancelAcrossResumes(boolean queued) throws Exception {
+        loop = new WorkerLoop(db, StepProgram.compile("await dispatch(\"echo\", 1)"), 10);
+        admit("deferred", START.toBuilder().setDeferStart(true).build());
+        assertTrue(loop.advance("job", 100).orElseThrow().getState().hasStart());
+        var next = com.relang.proto.StepProtos.Continue.getDefaultInstance();
+        var resume = StepRequest.newBuilder().setResume(next).build();
+        var cancel = WorkerLoop.event("job", "stop", StepRequest.newBuilder().setCancel(next).build());
+        loop.control(WorkerLoop.event("job", "first", resume), 101);
+        loop.control(WorkerLoop.event("job", "second", resume), 102);
+        if (queued) loop.control(cancel, 103);
+        assertTrue(loop.advance("job", Long.MAX_VALUE - 5).orElseThrow().hasInvalidPolicy());
+        if (!queued) loop.control(cancel, Long.MAX_VALUE - 4);
+        assertTrue(loop.advance("job", Long.MAX_VALUE - 3).orElseThrow().getState().hasCanceled());
+        assertTrue(loop.invalidPolicy("job").isEmpty());
+        assertEquals(2, quarantineCount());
     }
 
     @Test
@@ -272,7 +304,7 @@ class WorkerTransitionTest {
         var module = StepProgram.compile("42");
         loop = new WorkerLoop(db, module);
         assertThrows(SQLException.class, () -> new WorkerLoop(db, StepProgram.compile("43")));
-        for (int version : new int[]{0, 2}) {
+        for (int version : new int[]{1, 3}) {
             db.transaction(connection -> {
                 try (var sql = connection.createStatement()) {
                     sql.execute("UPDATE worker_loop_schema SET version = " + version);

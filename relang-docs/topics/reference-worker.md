@@ -5,7 +5,7 @@ application owns the event loop for a compiled [step program](reference-step.md)
 The adapter takes typed protobuf messages. Your application supplies
 the clock, stores state and delivers each event. It also runs or routes
 the work requested by the program. For a database-backed event loop
-with a deterministic echo handler, use [WorkerLoop](reference-worker.md#running-the-worker-loop).
+with durable timers and a deterministic echo handler, use [WorkerLoop](reference-worker.md#running-the-worker-loop).
 
 ## Loading and validating
 
@@ -118,6 +118,59 @@ the first evaluation of a deferred start. The host can still cancel
 the execution. An unsupported command during reply processing rolls
 back the transition and leaves the input pending.
 
+### Scheduling timers
+
+Call `loop.enqueueDue(observedAtMillis, limit)` periodically, including
+after a restart. Supply the scheduler's observation in UTC milliseconds
+and a positive batch limit. The method queues at most one due event
+per execution in the durable inbox and returns the number queued.
+It leaves guest execution to `advance`. Visit the pending executions,
+advance each by one event and scan again for more due work.
+
+For example, run the [clock program](reference-time.md#reading-the-clock-after-a-restart)
+with execution ID `clock`.
+
+1. Advance the start at 1000 ms. The worker commits a timer due at
+   61000 ms. Stop the worker and reopen the same database after that
+   deadline. Inspecting the checkpoint still shows a wait.
+2. Call `loop.enqueueDue(62000, 1)` to queue a `TimerFired` event.
+   If the worker stops here, the queued firing survives. Scanning
+   again at 63000 ms keeps the original observation.
+   Call `loop.advance("clock", 63000)`. The timer returns the observation
+   time 62000. The resumed code reads 63000 from `now()` and registers
+   a second timer with the past deadline 1000.
+3. Call `loop.enqueueDue(64000, 1)` and then
+   `loop.advance("clock", 64000)`. The second firing completes the
+   program with `true`.
+
+Within an execution the scheduler selects timers by deadline, breaking
+ties by creation order. A canceled timer cannot wake the execution.
+Repeated delivery of the same firing cannot resolve a timer twice.
+If an external scheduler supplies the firing, put the timer operation ID
+and observation time in the [timer event](reference-step.md#delivering-a-timer).
+Use `WorkerLoop.event(executionId, messageId, request)` to wrap it and
+deliver it through `receive`. Keep the same message ID on redelivery.
+
+### Setting an echo deadline
+
+Use `WorkerLoop(db, module, echoTimeoutMillis)` to apply a deployment
+timeout to new `echo` commands. The database pins this configuration
+with the module. Keep it identical across workers and restarts. Zero
+disables the timeout. Poll `enqueueDue` even when no language timer is
+pending. The loop queues a local `Tick` for due action deadlines.
+Only the local scheduler supplies this event. A tick cannot fire a
+timer, and a timer firing cannot double as a tick. Give each event
+its own call to `advance`.
+
+If adding the deployment timeout would overflow, `advance` returns
+the `InvalidPolicy` diagnostic. The worker preserves the triggering
+input and first emission time without committing any new operation.
+Inspect `loop.invalidPolicy(executionId)` after restart. To repair,
+call `loop.resumePolicy(executionId, correctedEchoTimeoutMillis)` and
+then `advance`. The override applies only to new operations in that
+execution. Previously committed deadlines stay fixed. A trusted cancel
+can close the suspended execution without retrying the failed step.
+
 ### Handling a stalled execution
 
 An empty result can also mean another worker won the transition.
@@ -144,7 +197,8 @@ after recovery. Investigate persistent program errors before retrying.
 
 ### Restarting after interruption
 
-Scan `loop.pendingExecutions()` on restart and periodically alongside
+Run [the timer scan](reference-worker.md#scheduling-timers) and check
+`loop.pendingExecutions()` on restart and periodically alongside
 broker polling. For example, a host can acknowledge a start and crash
 before calling `advance`. Even if the event queue is empty, the scan
 returns the execution ID. Revisit `advance` and `relay` for each ID.
@@ -154,7 +208,12 @@ leased commands can remain in the scan without making progress.
 Cancellation prevents a first claim on the affected operation. Core
 can withdraw an unclaimed operation with no queued outcome. A claim
 that won before cancellation may already have published. Replay that
-same echo command until confirmation to recover its outcome.
+same pure echo command until confirmation to recover its outcome.
+After a cancellation request, Core excludes that operation from deadline
+ticks. Recovery of a previously claimed echo can therefore continue
+past its original deadline. This never authorizes a new provider attempt.
+For an uncanceled echo at or after expiry call `enqueueDue` and
+`advance` to process the deadline instead of retrying the relay.
 Successful completion leaves eligible background commands available.
 
 Receipt time and delivery time to Core can differ. The loop records
@@ -167,7 +226,8 @@ itself. Retrying an uncommitted step uses the original input and time.
 A relay claims work for 30 seconds. A crash after publication but before
 recording confirmation can cause the relay to send the same message
 again after the lease expires. Keep polling and deduplicate by message
-identity. A published command still needs an explicit completion event.
+identity. Publication alone never resolves a command. Deliver the reply or a due
+deadline event explicitly.
 
 ## Storing a step in SQLite or PostgreSQL
 

@@ -15,7 +15,7 @@ See the [JVM worker reference](../relang-docs/topics/reference-worker.md),
 
 | Use case | Entry point |
 | --- | --- |
-| Database-backed echo workflow | [WorkerLoop](../relang-docs/topics/reference-worker.md#running-the-worker-loop) |
+| Database-backed timers and echo workflows | [WorkerLoop](../relang-docs/topics/reference-worker.md#running-the-worker-loop) |
 | Java host with explicit events | `WorkerEngine` over Core's `StepProgram` |
 | File-backed JVM execution and CLI | [DurableWorker and the launcher](../relang-runner/README.md) |
 | Native embedding | [Shared library](../relang-native/README.md#shared-library) |
@@ -36,6 +36,19 @@ Use `WorkerLoop.echo` to produce a deterministic reply and send that
 reply back through the event destination. Keep the same message IDs
 on retries. See [the complete exchange](../relang-docs/topics/reference-worker.md#following-an-echo-request)
 and [RFC 034](../development/decisions/034-worker-transitions.md).
+
+### Timers and deadlines
+
+Call `loop.enqueueDue(observedAtMillis, limit)` to queue at most one due
+event per execution per scan. Use `pendingExecutions()` and `advance`
+to process the inbox, then scan again. Reopening the database never
+fires a timer. An external scheduler can also supply `TimerFired`
+through `receive`.
+
+Use `WorkerLoop(db, module, echoTimeoutMillis)` to configure deadlines for
+echo commands. The local scheduler queues a separate `Tick` for deadlines.
+See [the restart example](../relang-docs/topics/reference-worker.md#scheduling-timers)
+and [RFC 035](../development/decisions/035-worker-timers.md).
 
 ## Database store
 
