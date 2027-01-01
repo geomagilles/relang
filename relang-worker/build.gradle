@@ -4,7 +4,9 @@ plugins {
 
 dependencies {
     api project(':relang-core')
+    api project(':relang-runner')
     api libs.protobuf.java
+    compileOnly libs.graalvm.truffle.api
     implementation 'org.xerial:sqlite-jdbc:3.54.1.0'
     implementation 'org.postgresql:postgresql:42.7.13'
     implementation 'org.apache.kafka:kafka-clients:4.1.1'

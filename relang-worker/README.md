@@ -15,7 +15,7 @@ See the [JVM worker reference](../relang-docs/topics/reference-worker.md),
 
 | Use case | Entry point |
 | --- | --- |
-| Database-backed timers and echo workflows | [WorkerLoop](../relang-docs/topics/reference-worker.md#running-the-worker-loop) |
+| Database-backed timers and action workflows | [WorkerLoop](../relang-docs/topics/reference-worker.md#running-the-worker-loop) |
 | Java host with explicit events | `WorkerEngine` over Core's `StepProgram` |
 | File-backed JVM execution and CLI | [DurableWorker and the launcher](../relang-runner/README.md) |
 | Native embedding | [Shared library](../relang-native/README.md#shared-library) |
@@ -36,6 +36,20 @@ Use `WorkerLoop.echo` to produce a deterministic reply and send that
 reply back through the event destination. Keep the same message IDs
 on retries. See [the complete exchange](../relang-docs/topics/reference-worker.md#following-an-echo-request)
 and [RFC 034](../development/decisions/034-worker-transitions.md).
+
+### Linked actions
+
+The loop uses schema 3 and the [JVM action runner](../relang-runner/README.md#database-worker-providers)
+for linked payments and HTTP GET. Pass deployment overrides as a list
+of `ActionTimeout` values to `WorkerLoop(db, module, echoTimeoutMillis, policies)`.
+All workers must agree on the module and policies.
+
+Call `loop.actions().receive(delivery, nowMillis)` for command admission
+and `loop.actions().run(executionId, provider, System::currentTimeMillis)` for one send
+or reconciliation. Use `advance` to consume the local outcome. Keep
+reconciling uncertain attempts across restart before authorizing a retry.
+See [linked actions](../relang-docs/topics/reference-worker.md#running-linked-actions)
+and [RFC 036](../development/decisions/036-worker-actions.md).
 
 ### Timers and deadlines
 
