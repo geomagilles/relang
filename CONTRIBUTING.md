@@ -134,8 +134,9 @@ the snapshot. See [durable execution](relang-core/README.md#durable-execution).
 `./gradlew verifyFast` runs JVM and Python unit tests, [conformance cases](conformance/),
 language server tests, documentation examples, TextMate validation and VS Code
 lint, tests and compilation. Install JDK 21, Python 3.9–3.13 with pip and venv, and Node.js 24 with npm.
-Worker database tests in `verifyFast` require a running Docker daemon
-and access to `postgres:17` and `ghcr.io/pgmq/pg17-pgmq:v1.8.1`.
+Worker integration tests in `verifyFast` require a running Docker daemon
+and access to `postgres:17`, `ghcr.io/pgmq/pg17-pgmq:v1.8.1` and
+`apache/kafka:4.1.1`. Kafka tests use client and broker version 4.1.1.
 The PGMQ tests use PostgreSQL 17 with extension version 1.8.1.
 SQLite tests use JDBC and local files. Run `./gradlew :relang-worker:test` for the worker suite alone.
 

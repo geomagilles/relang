@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 2027-01-01 — Deliver events and commands through Kafka
+
+[081](versions/081-worker-kafka/verification.md) Kafka workers publish execution-keyed frames and commit acknowledged partition prefixes.
+
 ### 2027-01-01 — Deliver through PostgreSQL and PGMQ
 
 [080](versions/080-worker-pgmq/verification.md) PostgreSQL workers can send PGMQ frames atomically with state and settle individual claims.
