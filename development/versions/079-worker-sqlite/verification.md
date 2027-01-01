@@ -34,3 +34,12 @@ verification pending.
 candidate to compare Core interpreter and compiled step recovery,
 the managed runner, shared library and Python hosts. The worker module
 targets the JVM.
+
+## 2027-01-01 UTC — PR #125 review
+
+After correcting the test callback's checked exception handling, the
+driver's pooled connection reproduced "cannot rollback - no transaction
+is active". Reset the driver flag on failed BEGIN. Repeated contention,
+claim and acknowledgment on one physical connection now pass. Reran
+:relang-worker:test verifyExecutionGraph and verifyFast successfully
+with 49 worker tests and 275 JVM cases. Independent rechecks cleared.

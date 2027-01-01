@@ -92,7 +92,14 @@ public final class WorkerDatabase {
         var original = config.getTransactionMode();
         config.setTransactionMode(SQLiteConfig.TransactionMode.IMMEDIATE);
         try {
-            connection.setAutoCommit(false);
+            try {
+                connection.setAutoCommit(false);
+            } catch (SQLException failure) {
+                // Xerial clears this flag before BEGIN. If BEGIN fails there is
+                // no transaction for the pooled handle to roll back on close.
+                config.setAutoCommit(true);
+                throw failure;
+            }
             // The driver starts another transaction after commit or rollback. Avoid
             // competing for a second writer lock after the durable commit.
             config.setTransactionMode(SQLiteConfig.TransactionMode.DEFERRED);

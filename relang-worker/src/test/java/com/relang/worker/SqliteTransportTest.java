@@ -186,6 +186,32 @@ class SqliteTransportTest extends TransportContract {
     }
 
     @Test
+    void contendedPollReturnsReusablePhysicalConnection() throws Exception {
+        var source = new org.sqlite.javax.SQLiteConnectionPoolDataSource();
+        source.setUrl(url);
+        var pooled = source.getPooledConnection();
+        var reusable = new WorkerDatabase(new org.sqlite.SQLiteDataSource() {
+            @Override
+            public java.sql.Connection getConnection() throws SQLException {
+                return pooled.getConnection();
+            }
+        });
+        try (var transport = new SqliteTransport(reusable, "events", LEASE, 1)) {
+            transport.publish("job", FRAME);
+            db.transaction(connection -> {
+                assertTrue(assertDoesNotThrow(() -> transport.poll(Duration.ZERO)).isEmpty());
+                assertTrue(assertDoesNotThrow(() -> transport.poll(Duration.ZERO)).isEmpty());
+                return null;
+            });
+            var claimed = transport.poll(Duration.ZERO).orElseThrow();
+            assertEquals(FRAME, claimed.frame());
+            claimed.ack();
+        } finally {
+            pooled.close();
+        }
+    }
+
+    @Test
     void contendedPollReturnsPromptlyAndRecoversAfterWriterCommits() throws Exception {
         try (var transport = open()) {
             transport.publish("job", FRAME);
