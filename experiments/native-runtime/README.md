@@ -17,7 +17,7 @@ This builds the [shared library](../../relang-native/README.md#shared-library) a
 The [Java 25 runner](Runner.java) uses the foreign function and memory API. Its `step(long, byte[])`
 method passes the same RLS3 frames as `StepWire.step(program, input)`. Read a buffered response with `relang_step_result` if the initial buffer was too small.
 
-[CheckEvents](tests/CheckEvents.java) drives [two HTTP actions and a store](examples/events.re).
+[CheckEvents](tests/CheckEvents.java) drives [two fetch actions and a store](examples/events.re).
 It compares each JVM and native response byte for byte, delivers the second result first,
 checks duplicate and conflicting replies and the code of each rejection, evicts the module, and resumes Java state in a new native handle.
 The test supplies synthetic replies. A real runner owns persistence, publication, retries and action execution.
