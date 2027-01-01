@@ -165,7 +165,11 @@ its own call to `advance`.
 If adding the deployment timeout would overflow, `advance` returns
 the `InvalidPolicy` diagnostic. The worker preserves the triggering
 input and first emission time without committing any new operation.
-Inspect `loop.invalidPolicy(executionId)` after restart. To repair,
+Inspect `loop.invalidPolicy(executionId)` after restart. While blocked,
+`loop.control` accepts only cancellation. A `Resume` or `SetBlockers`
+raises `SQLException` with the message `Repair the policy or cancel`.
+The worker discards that control without quarantining it. Submit it
+again after repair. To repair,
 call `loop.resumePolicy(executionId, correctedEchoTimeoutMillis)` and
 then `advance`. The override applies only to new operations in that
 execution. Previously committed deadlines stay fixed. A trusted cancel

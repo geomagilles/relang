@@ -2,7 +2,8 @@
 
 ## 2027-01-01 UTC — Focused and fast verification
 
-Implementation `68699147e2a39c3dd541222bd289ba88786ab483` from `46cab9356a8950da999062d15db88a804fbcaa4e`.
+Local pre-rebase implementation `68699147e2a39c3dd541222bd289ba88786ab483` from `3c9a9e7c76e4800e2140a6053423df0eaa205079`.
+Published as `ed4ce91d0795d412396610b19bad204b769bb1b7` with identical worker sources.
 The [pinned scope](README.md) matches the target specification tree.
 
 WorkerTimerTest began with the missing enqueueDue API. Recover after process
@@ -41,3 +42,7 @@ targets the JVM.
 Rebased before publication onto 46cab935. Repeated verifyFast on
 dbc7223f with 278 JVM conformance cases and 131 worker tests passing.
 Only dashboard context overlapped. Retain the 045 regression for 088.
+
+## 2027-01-01 UTC — PR #131 review
+
+Verified the pre-rebase parent with git rev-parse and compared worker trees. Documented control rejection and resubmission after repair. :relang-docs:checkExamples passed.
