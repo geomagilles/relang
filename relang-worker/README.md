@@ -3,8 +3,9 @@
 The JVM adapter runs a compiled step program behind an application-owned
 event loop. Load the module with `com.relang.worker.WorkerEngine.load(bytes)`.
 Use `validate(StepState)` when reopening a checkpoint. Call `step(StepRequest)`
-once per event and handle the entire `StepResponse`. The application owns
-atomic persistence, delivery, deduplication and recovery.
+once per event and handle the entire `StepResponse`. The application
+controls delivery and recovery and can use the database store below for
+atomic writes and input deduplication.
 
 See the [JVM worker reference](../relang-docs/topics/reference-worker.md),
 [step messages](../relang-core/src/main/proto/step.proto) and
@@ -14,18 +15,25 @@ See the [JVM worker reference](../relang-docs/topics/reference-worker.md),
 
 | Use case | Entry point |
 | --- | --- |
-| Java host with its own store and explicit events | `WorkerEngine` over Core's `StepProgram` |
+| Java host with explicit events | `WorkerEngine` over Core's `StepProgram` |
 | File-backed JVM execution and CLI | [DurableWorker and the launcher](../relang-runner/README.md) |
 | Native embedding | [Shared library](../relang-native/README.md#shared-library) |
 | Python | [Module for direct steps or Runner for managed execution](../relang-docs/topics/reference-python.md) |
 
 Keep compiled step state separate from managed snapshots. Core owns the
-transition rules. The [worker roadmap](../development/ROADMAP.md#worker-and-messaging)
-places database and queue coordination in this module and external
-action execution in the runner. The adapter alone provides no storage,
-broker connection or action handlers.
+transition rules. The application routes committed work to handlers.
 
-Run `./gradlew :relang-worker:test` from the repository root.
+## Database store
+
+Supply a SQLite or PostgreSQL JDBC data source to `WorkerDatabase`,
+run `migrate()` and create a `WorkerStore`. Store the module, step
+state, consumed input, evidence and outgoing intents in one transaction.
+Use the same connection for any related writes. Wait for commit before
+performing external work. See the [database reference](../relang-docs/topics/reference-worker.md#storing-a-step-in-sqlite-or-postgresql)
+and [schema contract](../development/decisions/028-worker-storage.md).
+
+Run `./gradlew :relang-worker:test` from the repository root with Docker
+available for the PostgreSQL 17 tests.
 
 For a standalone terminal panic use `closePanic` with the prior admitted
 position. For receipts on a previously closed execution use `settleClosed`.

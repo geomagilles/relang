@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 2027-01-01 — Persist worker transactions in SQLite and PostgreSQL
+
+[077](versions/077-worker-storage/verification.md) The JVM worker stores typed checkpoints, pending inputs, receipts and ordered intents in SQLite or PostgreSQL.
+
 ### 2027-01-01 — Define the worker boundary and Lemline reuse
 
 [076](versions/076-worker-boundary/verification.md) The JVM WorkerEngine validates compiled state without advancing it and applies one explicit input through Core.

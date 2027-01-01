@@ -52,6 +52,8 @@ The [RFC 013 declaration amendment](013-transfer-contract.md#declaration-metadat
 - [RFC 026 — Child deadlines](026-child-deadlines.md) (accepted for 043)
 - [RFC 027 — Replayable random draws](027-replay-random.md) (accepted for 044)
 
+- [RFC 028 — Worker database transactions](028-worker-storage.md) (accepted for 077)
+
 Draft new RFCs and proposed amendments to contracts 08 and 10 here as numbered decisions.
 Link the affected contract and revision, the implementation increment and the
 [snapshot policy](../../specs/v0.1/contracts/05-snapshot-rfc-policy.md). Describe the exact
