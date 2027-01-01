@@ -64,3 +64,15 @@ Focused WorkerTransitionTest and graph checks passed. Docker storage
 pressure interrupted Kafka testing. After cleaning unused test volumes,
 verifyFast passed with 114 worker tests and 275 JVM conformance cases.
 Independent rechecks cleared.
+
+## 2027-01-01 UTC — Standard verification
+
+Claude cleared `234820280e76bc2d243f85071ddbf4eb4d88dd64`. Ran
+`./gradlew --no-daemon --continue verifyAll` on that revision in the
+environment above. All required checks passed including 275 JVM cases,
+packaged editors and Writerside. Optional Kotlin configuration and searchable
+options tasks skipped. TextMate and native default tests have no sources.
+Dedicated tokenization checks passed. Native execution remains deferred
+to 088. Only development records changed afterward.
+
+114 worker tests, 43 IntelliJ tests and 181 Writerside pages passed. The first review fix was b715015c, the second is the full revision above.

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 2027-01-01 — Commit one event and its outgoing commands atomically
+
+[083](versions/083-worker-transitions/verification.md) WorkerLoop commits a single explicit event with evidence and ordered intents. The relay publishes eligible commands after commit.
+
 ### 2027-01-01 — Deliver events and commands through RabbitMQ
 
 [082](versions/082-worker-rabbitmq/verification.md) RabbitMQ workers use confirmed mandatory routing, lazy consumption, bounded prefetch and delayed retries.
