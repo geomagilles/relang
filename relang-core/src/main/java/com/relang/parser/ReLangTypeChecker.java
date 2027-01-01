@@ -787,7 +787,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 warnRepeatedPositionalTypes(call);
             }
         }
-        if (errors.isEmpty()) SequentialRequests.check(tree, callSignatures, argumentIndices, templates, this::warn);
+        if (errors.isEmpty()) SequentialRequests.check(tree, callSignatures, argumentIndices, templates, types, this::warn);
         return List.copyOf(errors);
     }
 

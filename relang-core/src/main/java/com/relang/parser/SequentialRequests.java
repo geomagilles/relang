@@ -7,7 +7,6 @@ import com.relang.diagnostics.SourceRange;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.tree.TerminalNode;
 
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -24,20 +23,22 @@ final class SequentialRequests {
     private final Map<ExprCallContext, ReLangTypeChecker.FunctionSignature> signatures;
     private final Map<CallArgContext, Integer> indices;
     private final Map<ExprStringContext, List<Literals.Part>> templates;
+    private final Map<ParserRuleContext, ReLangType> types;
     private final Map<String, FunctionContext> functions = new HashMap<>();
 
     private SequentialRequests(SourceContext tree, Map<ExprCallContext, ReLangTypeChecker.FunctionSignature> signatures,
-                               Map<CallArgContext, Integer> indices, Map<ExprStringContext, List<Literals.Part>> templates) {
+                               Map<CallArgContext, Integer> indices, Map<ExprStringContext, List<Literals.Part>> templates, Map<ParserRuleContext, ReLangType> types) {
         this.signatures = signatures;
         this.indices = indices;
         this.templates = templates;
+        this.types = types;
         for (var fn : tree.function()) functions.put(fn.getToken(ID, 0).getText(), fn);
     }
 
     static void check(SourceContext tree, Map<ExprCallContext, ReLangTypeChecker.FunctionSignature> signatures,
                       Map<CallArgContext, Integer> indices, Map<ExprStringContext, List<Literals.Part>> templates,
-                      Consumer<ReLangDiagnostic> warn) {
-        var analysis = new SequentialRequests(tree, signatures, indices, templates);
+                      Map<ParserRuleContext, ReLangType> types, Consumer<ReLangDiagnostic> warn) {
+        var analysis = new SequentialRequests(tree, signatures, indices, templates, types);
         new ReLangBaseVisitor<Void>() {
             @Override public Void visitExprString(ExprStringContext string) {
                 for (var part : templates.getOrDefault(string, List.of())) {
@@ -60,36 +61,78 @@ final class SequentialRequests {
         }.visit(tree);
     }
 
-    // A group retains positions for product bindings and literal list indices.
-    // Unknown indices and iteration inspect all possible elements.
-    private record Origin(boolean fresh, List<Origin> parts) {
-        static final Origin OLD = new Origin(false, List.of());
-        static final Origin FRESH = new Origin(true, List.of());
+    // Numeric keys identify product/list positions. Field names identify record members.
+    private record Origin(boolean fresh, Map<String, Origin> parts, int length) {
+        Origin(boolean fresh, Map<String, Origin> parts) {
+            this(fresh, parts, -1);
+        }
+
+        static Origin list(List<Origin> items) {
+            var group = group(items);
+            return new Origin(group.fresh, group.parts, items.size());
+        }
+
+        static Origin mapped(Origin item) {
+            return item.fresh ? new Origin(true, Map.of("*", item)) : OLD;
+        }
+
+        Origin append(Origin value) {
+            if (length < 0) return mapped(element().join(value));
+            var items = new HashMap<>(parts);
+            if (value.fresh) items.put(Integer.toString(length), value);
+            return new Origin(!items.isEmpty(), items, length + 1);
+        }
+
+        static final Origin OLD = new Origin(false, Map.of());
+        static final Origin FRESH = new Origin(true, Map.of());
 
         static Origin group(List<Origin> parts) {
-            return parts.stream().anyMatch(Origin::fresh) ? new Origin(true, parts) : OLD;
+            var members = new HashMap<String, Origin>();
+            for (int i = 0; i < parts.size(); i++) {
+                if (parts.get(i).fresh) members.put(Integer.toString(i), parts.get(i));
+            }
+            return members.isEmpty() ? OLD : new Origin(true, members);
         }
 
         Origin join(Origin other) {
-            if (!fresh || this == other) return other;
+            if (this == other || this == OLD) return other;
+            if (other == OLD) return this;
+            if (length != other.length && (length >= 0 || other.length >= 0)) {
+                return mapped(element().join(other.element()));
+            }
+            if (!fresh) return other;
             if (!other.fresh) return this;
             if (parts.isEmpty() || other.parts.isEmpty()) return FRESH;
-            var merged = new ArrayList<Origin>();
-            for (int i = 0; i < Math.max(parts.size(), other.parts.size()); i++) {
-                merged.add(component(i).join(other.component(i)));
-            }
-            return group(merged);
+            var merged = new HashMap<>(parts);
+            other.parts.forEach((name, value) -> merged.merge(name, value, Origin::join));
+            return new Origin(true, merged, length);
+        }
+
+        Origin member(String name) {
+            return parts.isEmpty() ? this : parts.getOrDefault(name, OLD);
         }
 
         Origin component(int index) {
-            if (parts.isEmpty()) return this;
-            return index < parts.size() ? parts.get(index) : OLD;
+            return member(Integer.toString(index)).join(parts.getOrDefault("*", OLD));
         }
 
         Origin element() {
-            return parts.isEmpty() ? this : parts.stream().reduce(OLD, Origin::join);
+            if (!fresh) return OLD;
+            return parts.isEmpty() ? this : parts.values().stream().reduce(OLD, Origin::join);
+        }
+
+        // Recursive records can wrap a prior value indefinitely. Widen deeper paths
+        // at back edges so the analysis reaches a fixed point without losing a fresh handle.
+        Origin bounded(int depth) {
+            if (parts.isEmpty()) return this;
+            if (depth == 0) return FRESH;
+            var limited = new HashMap<String, Origin>();
+            parts.forEach((name, value) -> limited.put(name, value.bounded(depth - 1)));
+            return new Origin(true, limited, length);
         }
     }
+
+    private static final int MAX_ORIGIN_DEPTH = 8;
 
     private record Invocation(String name, Map<Integer, Origin> supplied) {}
     private record Result(Origin value, boolean waited) {}
@@ -112,6 +155,8 @@ final class SequentialRequests {
     private final class Flow {
         private Map<String, Origin> locals = new HashMap<>();
         private Map<String, Origin> shadowed = new HashMap<>();
+        private Map<String, Origin> breaks;
+        private Map<String, Origin> continues;
         private boolean waited;
         private boolean exited;
         private Origin returned = Origin.OLD;
@@ -137,7 +182,7 @@ final class SequentialRequests {
             if (id != null) {
                 declare(id.getText(), value);
             } else if (record != null) {
-                for (var field : record.fields) declare(field.getText(), value);
+                for (var field : record.fields) declare(field.getText(), value.member(field.getText()));
             } else {
                 // A & B & C is ((A & B) & C).
                 var parts = product.binding();
@@ -174,19 +219,92 @@ final class SequentialRequests {
             return alternatives(blocks, blocks.size() == 1, this::scan);
         }
 
+        private void pattern(MatchPatternContext pattern, Origin value) {
+            switch (pattern) {
+                case PatternBindingContext binding -> declare(binding.ID().getText(), value);
+                case PatternProductContext product -> {
+                    var items = product.matchPattern();
+                    for (int i = items.size() - 1; i >= 0; i--) {
+                        pattern(items.get(i), i == 0 ? value : value.component(1));
+                        value = value.component(0);
+                    }
+                }
+                default -> scan(pattern);
+            }
+        }
+
         private Origin match(ExprContext subject, List<MatchArmContext> arms) {
             var input = scan(subject);
             return alternatives(arms, false, arm -> scoped(() -> {
-                if (arm.matchPattern() instanceof PatternBindingContext binding) declare(binding.ID().getText(), input);
-                else scan(arm.matchPattern());
+                pattern(arm.matchPattern(), input);
                 return scan(arm.matchBody());
             }));
         }
 
-        private Origin loop(List<ExprContext> bounds, BlockContext block) {
+        // Include zero iterations and feed assignments back into subsequent iterations.
+        private Origin repeat(Supplier<Origin> body) {
+            var outerBreaks = breaks;
+            var outerContinues = continues;
+            breaks = new HashMap<>();
+            continues = new HashMap<>();
+            var result = Origin.OLD;
+            Map<String, Origin> before;
+            do {
+                before = locals;
+                var next = alternatives(List.of(body), true, Supplier::get);
+                result = result.join(next);
+                locals.replaceAll((name, value) -> value.join(continues.getOrDefault(name, Origin.OLD))
+                        .bounded(MAX_ORIGIN_DEPTH));
+            } while (!locals.equals(before));
+            locals.replaceAll((name, value) -> value.join(breaks.getOrDefault(name, Origin.OLD)));
+            breaks = outerBreaks;
+            continues = outerContinues;
+            return result;
+        }
+
+        private Origin range(List<ExprContext> bounds, TerminalNode index, BlockContext block) {
             bounds.forEach(this::scan);
-            alternatives(List.of(block), true, this::scan);
+            repeat(() -> scoped(() -> {
+                declare(index.getText(), Origin.OLD);
+                return scan(block);
+            }));
             return Origin.OLD;
+        }
+
+        private Origin whileLoop(ExprContext condition, BlockContext block) {
+            scan(condition);
+            repeat(() -> {
+                scan(block);
+                return scan(condition);
+            });
+            return Origin.OLD;
+        }
+
+        private Origin logical(ExprContext op, ExprContext left, ExprContext right, boolean and) {
+            var test = left;
+            while (test instanceof ExprParenContext group) test = group.expr();
+            if (test instanceof ExprTrueContext || test instanceof ExprFalseContext) {
+                return (test instanceof ExprTrueContext) == and ? scan(right) : Origin.OLD;
+            }
+            return conditional(left, right, types.get(op) instanceof ReLangType.AwaitableType);
+        }
+
+        private Origin conditional(ExprContext left, ExprContext right, boolean eager) {
+            var value = scan(left);
+            if (exited) return Origin.OLD;
+            return value.join(eager ? scan(right) : alternatives(List.of(right), true, this::scan));
+        }
+
+        private Origin recover(ExprCatchContext fallback) {
+            if (fallback.handler == null && fallback.right != null) {
+                return conditional(fallback.left, fallback.right, false);
+            }
+            var value = scan(fallback.left);
+            if (exited || fallback.handler == null) return value;
+            return value.join(alternatives(List.of(fallback.handler), true, handler -> scoped(() -> {
+                declare(handler.ID().getText(), Origin.OLD);
+                return children(handler);
+            })));
         }
 
         Origin scan(ParserRuleContext node) {
@@ -195,19 +313,26 @@ final class SequentialRequests {
                 case null -> Origin.OLD;
                 case ExprIdContext id -> locals.getOrDefault(id.getText(), Origin.OLD);
                 case ExprCallContext call -> call(call);
+                case ExprFieldAccessContext field -> scan(field.expr()).member(field.ID().getText());
                 case ExprStringContext string -> {
                     for (var part : templates.getOrDefault(string, List.of())) {
                         if (part instanceof Literals.Embedded embedded) scan(embedded.expression());
                     }
                     yield Origin.OLD;
                 }
+                case ExprCatchContext fallback -> recover(fallback);
+                case ExprCoalesceContext coalesce -> conditional(coalesce.left, coalesce.right, false);
+                // Coordinating handles evaluates both operands. Boolean operators short-circuit.
+                case ExprAndContext and -> logical(and, and.left, and.right, true);
+                case ExprOrContext or -> logical(or, or.left, or.right, false);
                 case ExprAwaitContext await -> {
                     var operand = scan(await.expr());
                     waited |= operand.fresh();
                     yield Origin.OLD;
                 }
                 case ExprProductContext pair -> Origin.group(List.of(scan(pair.left), scan(pair.right)));
-                case ExprListContext list -> Origin.group(list.expr().stream().map(this::scan).toList());
+                case ExprAppendContext append -> scan(append.receiver).append(scan(append.value));
+                case ExprListContext list -> Origin.list(list.expr().stream().map(this::scan).toList());
                 case ExprIndexContext index -> {
                     var input = scan(index.receiver);
                     scan(index.lower);
@@ -227,6 +352,13 @@ final class SequentialRequests {
                     locals.put(assignment.ID().getText(), value);
                     yield Origin.OLD;
                 }
+                case StatementContext jump when jump instanceof StatementBreakContext
+                        || jump instanceof StatementContinueContext -> {
+                    var target = jump instanceof StatementBreakContext ? breaks : continues;
+                    locals.forEach((name, value) -> target.merge(name, value, Origin::join));
+                    exited = true;
+                    yield Origin.OLD;
+                }
                 case StatementReturnContext exit -> {
                     var value = scan(exit.expr());
                     returned = returned.join(value);
@@ -239,25 +371,26 @@ final class SequentialRequests {
                 case ExprIfElseContext branch -> branches(branch.expr(), branch.block());
                 case ExprMatchSubjectContext branch -> match(branch.expr(), branch.matchArm());
                 case ExprMatchSubjectlessContext branch -> match(null, branch.matchArm());
-                case StatementWhileContext loop -> loop(List.of(loop.expr()), loop.block());
-                case StatementWhileNoParensContext loop -> loop(List.of(loop.expr()), loop.block());
-                case StatementForRangeContext loop -> loop(loop.expr(), loop.block());
-                case StatementForRangeInclusiveContext loop -> loop(loop.expr(), loop.block());
+                case StatementWhileContext loop -> whileLoop(loop.expr(), loop.block());
+                case StatementWhileNoParensContext loop -> whileLoop(loop.expr(), loop.block());
+                case StatementForRangeContext loop -> range(loop.expr(), loop.ID(), loop.block());
+                case StatementForRangeInclusiveContext loop -> range(loop.expr(), loop.ID(), loop.block());
                 case StatementForListContext loop -> {
                     var items = scan(loop.expr());
-                    alternatives(List.of(loop.block()), true, block -> scoped(() -> {
+                    repeat(() -> scoped(() -> {
                         bind(loop.ID(), loop.recordBinding(), loop.productBinding(), items.element());
-                        return scan(block);
+                        return scan(loop.block());
                     }));
                     yield Origin.OLD;
                 }
                 case ExprMapContext map -> {
                     var input = scan(map.receiver);
-                    yield alternatives(List.of(map.trailingLambda()), true, body -> scoped(() -> {
+                    yield Origin.mapped(repeat(() -> scoped(() -> {
+                        var body = map.trailingLambda();
                         var params = body.lambdaParameter();
                         declare(params.isEmpty() ? "it" : params.getFirst().ID().getText(), input.element());
                         return scan(body);
-                    }));
+                    })));
                 }
                 default -> children(node);
             };
@@ -286,8 +419,16 @@ final class SequentialRequests {
             var fn = functions.get(name);
             if (fn == null) {
                 if (name.equals("request") || name.equals("boundAction") || name.equals("dispatch")) return Origin.FRESH;
+                if (signature.returnType() instanceof ReLangType.UserType record && record.name().equals(name)) {
+                    var fields = new HashMap<String, Origin>();
+                    supplied.forEach((index, value) -> {
+                        if (value.fresh()) fields.put(signature.params().get(index).name(), value);
+                    });
+                    if (!fields.isEmpty()) return new Origin(true, fields);
+                }
                 return Origin.OLD;
             }
+            supplied.replaceAll((index, value) -> value.bounded(MAX_ORIGIN_DEPTH));
             var key = new Invocation(name, supplied);
             var result = results.getOrDefault(key, new Result(Origin.OLD, false));
             if (visited.add(key)) {
@@ -303,7 +444,7 @@ final class SequentialRequests {
                 }
                 var value = helper.scan(fn instanceof FunctionBlockContext block
                         ? block.block() : ((FunctionExprContext) fn).expr());
-                var next = new Result(value.join(helper.returned), helper.waited);
+                var next = new Result(value.join(helper.returned).bounded(MAX_ORIGIN_DEPTH), helper.waited);
                 changed |= !next.equals(result);
                 results.put(key, next);
                 result = next;

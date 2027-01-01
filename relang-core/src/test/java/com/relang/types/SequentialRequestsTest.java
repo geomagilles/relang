@@ -3,7 +3,10 @@ package com.relang.types;
 import com.oracle.truffle.api.source.Source;
 import com.relang.diagnostics.SourceRange;
 import com.relang.parser.ReLangTypeChecker;
+import com.relang.parser.ReLangType;
 import org.junit.jupiter.api.Test;
+
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -32,11 +35,19 @@ class SequentialRequestsTest {
 
     private static void warnings(int expected, String body) {
         var source = """
-                fn start(n: Int) = request("echo", n, 1, 10s)
+                type Job { task: *Int, other: *Int }
+                type Node { task: *Int, prev: Node? }
+                fn start(n: Int) = dispatch("echo", n)
                 fn fetch(n: Int): !Int = await start(n)
                 let prior = start(0)
                 """ + body;
-        var checked = ReLangTypeChecker.parseAndCheck(Source.newBuilder("relang", source, "origins.re").build());
+        var integer = ReLangType.IntType.INSTANCE;
+        var dispatch = new ReLangTypeChecker.FunctionSignature("dispatch", List.of(
+                new ReLangTypeChecker.ParamSignature("name", new ReLangType.StringType(), null),
+                new ReLangTypeChecker.ParamSignature("argument", integer, null)), 2,
+                ReLangType.AwaitableType.primitive(integer), null);
+        var checked = ReLangTypeChecker.parseAndCheck(Source.newBuilder("relang", source, "origins.re").build(),
+                List.of(dispatch));
         assertEquals(expected, checked.warnings().stream().filter(w -> w.code().value().equals("RL2031")).count(), body);
     }
 
@@ -80,6 +91,64 @@ class SequentialRequestsTest {
         warnings(0, list + "0] }");
         warnings(1, list + "1] }");
         warnings(1, list + "it - 1] }");
+    }
+
+    @Test
+    void projectsFreshHandlesThroughNestedProductPatterns() {
+        var pair = "[1, 2].map { match (prior & start(it)) { (a & b) -> await ";
+        warnings(1, pair + "b } }");
+        warnings(0, pair + "a } }");
+        var nested = "[1, 2].map { match (prior & (start(it) & prior)) { (_ & (a & b)) -> await ";
+        warnings(1, nested + "a } }");
+        warnings(0, nested + "b } }");
+    }
+
+    @Test
+    void followsOnlyTheSelectedRecordFieldAcrossCallsAndBindings() {
+        var setup = """
+                fn make(task: *Int, other: *Int): Job = Job(other: other, task: task)
+                """;
+        var body = setup + "[1, 2].map { let job = make(start(it), prior); ";
+        warnings(1, body + "await job.task }");
+        warnings(0, body + "await job.other }");
+        warnings(1, body + "let { task } = job; await task }");
+        warnings(0, body + "let { other } = job; await other }");
+    }
+
+    @Test
+    void tracksAssignmentsThatReachALaterLoopIteration() {
+        var loop = "[1, 2].map { var h = prior; for i in 0..2 { await h; h = ";
+        warnings(1, loop + "start(i) }; it }");
+        warnings(0, loop + "prior }; it }");
+        warnings(1, "[1, 2].map { var h = prior; for i in [1, 2] { await h; h = start(i) }; it }");
+        warnings(1, "[1, 2].map { var h = prior; var i = 0; while i < 2 { await h; h = start(i); i += 1 }; it }");
+    }
+
+    @Test
+    void terminatesWhenALoopNestsThePreviousRecord() {
+        warnings(0, """
+                [1, 2].map {
+                    var node = Node(prior, none)
+                    for i in 0..2 { node = Node(start(i), node) }
+                    await prior
+                }
+                """);
+    }
+
+    @Test
+    void distinguishesListPositionsFromNestedProductAndRecordFields() {
+        warnings(1, "[1,2].map { let jobs = [it].map { (prior & start(it)) }; let (a & b) = jobs[0]; await b }");
+        warnings(0, "[1,2].map { let jobs = [it].map { Job(start(it), prior) }; await jobs[0].other }");
+        warnings(1, "[1,2].map { let jobs = [it].map { Job(start(it), prior) }; await jobs[0].task }");
+        warnings(0, "[1,2].map { let jobs = [prior].append(start(it)); await jobs[0] }");
+        warnings(1, "[1,2].map { let jobs = [prior].append(start(it)); await jobs[1] }");
+    }
+
+    @Test
+    void skipsUnreachableLoopAndBooleanOperands() {
+        warnings(0, "[1,2].map { var h = prior; false and if true { h = start(it); true } else { false }; await h }");
+        warnings(0, "[1,2].map { var h = prior; for i in [1,2] { await h; h = start(i); break }; it }");
+        warnings(1, "[1,2].map { var h = prior; for i in [1,2] { await h; h = start(i); continue; h = prior }; it }");
     }
 
     @Test

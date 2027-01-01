@@ -17,4 +17,10 @@
 
 ## Compatibility and limits
 
-No automatic parallelization. Compare mapping requests first with waiting inside each iteration. Test mixed handle branches and extend to spawn and compensation once available.
+No automatic parallelization. Compare mapping requests first with waiting inside each iteration. Test mixed handle branches and child creation. Extend to compensation once available.
+
+RL2031 applies to a fresh action request under §5.2. Follow the distinction
+between sending a request and starting a child in §6.1. ADR 9.1 describes
+the broader risk of serializing work. A child awaited in each body also
+runs sequentially, but does not itself issue an action request in the parent.
+Cover that order in the step example and keep the warning silent for spawn.

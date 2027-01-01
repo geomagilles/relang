@@ -158,6 +158,13 @@ For independent operations, you
 can map the inputs to handles first and then [await the list](reference-list-await.md).
 This starts work for every item, including items a failure might otherwise skip.
 
+Creating a child and immediately awaiting it also runs the items in order.
+The step host below starts the second child only after the first child
+reports its result. `RL2031` covers action requests. It stays silent for
+child creation and timers.
+
+<code-block lang="text" src="../examples/lists/map-children.re"/>
+
 ### Leaving a traversal
 
 Use the final expression to supply each value. An explicit `return`,
