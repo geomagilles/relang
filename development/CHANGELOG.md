@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 2027-01-01 — Map lists in order across suspension
+
+[045](versions/045-immediate-map/verification.md) List `map` resumes at the active item with earlier results intact. RL2031 warns about waiting for a fresh request on each item.
+
 ### 2027-01-01 — Commit one event and its outgoing commands atomically
 
 [083](versions/083-worker-transitions/verification.md) WorkerLoop commits a single explicit event with evidence and ordered intents. The relay publishes eligible commands after commit.
