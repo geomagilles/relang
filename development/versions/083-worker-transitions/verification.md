@@ -53,3 +53,14 @@ verified no volume growth. Reran :relang-worker:test verifyExecutionGraph,
 focused WorkerTransitionTest after the last fix, and verifyFast.
 112 worker tests and 275 JVM conformance cases passed. Independent
 rechecks cleared.
+
+## 2027-01-01 UTC — PR #130 review
+
+Reproduced immediate start suspension without a recoverable position.
+Commit the blocked admission record, diagnostic and input atomically.
+Reject starts too large for the blocked record. The one-byte test failed
+before that check and now accepts a corrected start under a new ID.
+Focused WorkerTransitionTest and graph checks passed. Docker storage
+pressure interrupted Kafka testing. After cleaning unused test volumes,
+verifyFast passed with 114 worker tests and 275 JVM conformance cases.
+Independent rechecks cleared.

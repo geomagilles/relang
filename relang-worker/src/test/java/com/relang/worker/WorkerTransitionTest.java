@@ -70,6 +70,38 @@ class WorkerTransitionTest {
     }
 
     @Test
+    void startThatCannotFitItsBlockedRecordIsQuarantined() throws Exception {
+        loop = new WorkerLoop(db, StepProgram.compile("42"));
+        admit("tiny", START.toBuilder().setIntegerProfile(
+                IntegerLimits.defaults().toBuilder().setSnapshotBytes(1)).build());
+        assertTrue(loop.advance("job", 200).isEmpty());
+        assertTrue(store.load("job").isEmpty());
+        assertTrue(loop.pendingExecutions().isEmpty());
+        assertEquals(1, quarantineCount());
+        admit("corrected", START);
+        assertEquals(42, loop.advance("job", 300).orElseThrow().getState().getResult().getLongValue());
+    }
+
+    @Test
+    void oversizedImmediateStartSuspendsUntilCanceled() throws Exception {
+        loop = new WorkerLoop(db, StepProgram.compile("\"" + "a".repeat(9000) + "\""));
+        admit("start", START.toBuilder().setIntegerProfile(
+                IntegerLimits.defaults().toBuilder().setSnapshotBytes(6000)).build());
+        var result = loop.advance("job", 200).orElseThrow();
+        assertTrue(result.hasResourceLimit());
+        var saved = store.load("job").orElseThrow().state();
+        assertTrue(saved.hasStart());
+        assertTrue(saved.getBlockersList().contains("ResourceLimit"));
+        assertEquals(200, saved.getCreatedAt());
+        assertTrue(loop.pendingExecutions().isEmpty());
+        assertTrue(store.records("job", WorkerStore.Kind.INTENT).isEmpty());
+        assertTrue(loop.advance("job", 203).isEmpty());
+        var next = com.relang.proto.StepProtos.Continue.getDefaultInstance();
+        loop.control(WorkerLoop.event("job", "cancel", StepRequest.newBuilder().setCancel(next).build()), 204);
+        assertTrue(loop.advance("job", 205).orElseThrow().getState().hasCanceled());
+    }
+
+    @Test
     void oversizedResumeCannotBlockCancel() throws Exception {
         loop = new WorkerLoop(db, StepProgram.compile("\"" + "a".repeat(9000) + "\""));
         admit("start", START.toBuilder().setDeferStart(true).setIntegerProfile(

@@ -184,7 +184,7 @@ public final class WorkerLoop {
             } catch (StepException invalid) {
                 return switch (invalid.kind()) {
                     case INVALID_REQUEST, REJECTED_COMPLETION -> reject(connection, execution, input, invalid.kind().name());
-                    case TOO_LARGE, TRANSPORT_LIMIT -> isControl(request)
+                    case TOO_LARGE, TRANSPORT_LIMIT -> isControl(request) || request.hasStart()
                             ? reject(connection, execution, input, invalid.kind().name()) : Optional.empty();
                     case PROGRAM_FAILED -> {
                         if (request.hasStart() || request.hasResume()) {
@@ -196,6 +196,23 @@ public final class WorkerLoop {
                 };
             }
             if (result.hasResourceLimit() && !"reject".equals(result.getResourceLimit().getDisposition())) {
+                if (request.hasStart()) {
+                    var initial = engine.initialPosition(builder.build()).toBuilder();
+                    if (!initial.getBlockersList().contains("ResourceLimit")) initial.addBlockers("ResourceLimit");
+                    var blocked = initial.build();
+                    var image = StepResponse.newBuilder().setState(blocked).build();
+                    if (image.getSerializedSize() + 8L > blocked.getIntegerProfile().getSnapshotBytes()) {
+                        return reject(connection, execution, input, "Blocked start exceeds snapshot budget");
+                    }
+                    try {
+                        engine.validate(blocked);
+                    } catch (StepException invalid) {
+                        return reject(connection, execution, input, "Start cannot be retained");
+                    }
+                    var change = new WorkerStore.Commit(0, module, blocked, input,
+                            List.of(new Entry(input.id(), result.toByteString())), List.of());
+                    return store.commit(connection, change) ? Optional.of(result) : Optional.empty();
+                }
                 if (isControl(request)) return reject(connection, execution, input, "Control exceeds resource limit");
                 return Optional.empty();
             }

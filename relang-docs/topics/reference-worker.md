@@ -126,6 +126,13 @@ retrying. Inspect the `frame` and `reason` columns in `worker_quarantine`
 for malformed or rejected inputs such as unknown operations. The
 worker skips rejected entries. Submit corrected input with a fresh ID.
 
+If initial execution exceeds a resource limit with a suspension
+diagnostic, `advance` returns the diagnostic and commits the start
+position with a `ResourceLimit` blocker, without outgoing commands.
+Read that position from the store. The host can cancel it. Avoid
+automatic retries under the same profile. A start too large to admit
+or retain goes to quarantine. Correct it and use a fresh message ID.
+
 A size or resource limit can leave a reply pending with no change to
 the checkpoint. Repeating the same oversized input cannot clear that
 limit. A control that exceeds the limit goes to quarantine so it cannot
