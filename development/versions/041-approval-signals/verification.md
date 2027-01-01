@@ -72,3 +72,20 @@ excluded one pending receive for each earlier buffered message on the
 channel. An empty queue still reserves all reachable joins. Independent
 language and reference rechecks passed, as did StepSignalTest,
 StepProtocolTest, ApprovalProcessTest and verifyFast (13m31s).
+
+## 2027-01-01 UTC — Final standard verification
+
+The two 13m31s fast runs were independent. The depth log started at
+00:54:53 UTC and the FIFO log at 01:12:04 UTC. Claude reported CLEAN on
+`d2187b9eea896d827b10624f0a80a3cd5c9f9081`. On that candidate,
+`./gradlew --no-daemon --continue verifyAll` passed in 4m38s.
+The indexed input digest excluding delivery records was
+`0a59785119b33f5107f8d54d6371227eb1372c589bd5f4b764708623ad7bf3bc`.
+The same isolated setup passed 2,428 core, 861 runner, 19 compiler,
+63 LSP, 351 documentation, 41 IntelliJ, 67 Python tests and 275 JVM
+conformance cases. Writerside passed 181/181 inspections. Gradle reused
+unchanged checks. VSIX installation and host tests passed and the IntelliJ
+ZIP built. Kotlin configuration and searchable options tasks skipped.
+Empty default TextMate and native tests add no coverage. Dedicated grammar
+and host tests passed. Native execution stays deferred as above.
+Only development records changed afterward.
