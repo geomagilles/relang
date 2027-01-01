@@ -43,3 +43,15 @@ role grants. The non-owner can now publish, poll and acknowledge without
 waiting for that send. Reran :relang-worker:test verifyExecutionGraph
 and verifyFast with 64 worker tests and 275 JVM cases passing.
 Independent rechecks cleared.
+
+## 2027-01-01 UTC — Standard verification
+
+Claude cleared `71e6e397dae42960da5d8c610150349969b66c7e`. Ran
+`./gradlew --no-daemon --continue verifyAll` on that revision in the
+environment above. All required checks passed including 275 JVM cases,
+packaged editors and Writerside. Optional Kotlin configuration and searchable
+options tasks skipped. TextMate and native default tests have no sources.
+Dedicated tokenization checks passed. Native execution remains deferred
+to 088. Only development records changed afterward.
+
+64 worker tests, 43 IntelliJ tests and 181 Writerside pages passed.

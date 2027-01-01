@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 2027-01-01 — Deliver through PostgreSQL and PGMQ
+
+[080](versions/080-worker-pgmq/verification.md) PostgreSQL workers can send PGMQ frames atomically with state and settle individual claims.
+
 ### 2027-01-01 — Run embedded queues on SQLite
 
 [079](versions/079-worker-sqlite/verification.md) SQLite hosts can atomically enqueue frames with state and reclaim expired leases.
