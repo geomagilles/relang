@@ -20,7 +20,9 @@ final class FailureGraph {
     // new local failure. All other local evidence must already be on the table.
     void checkOrigins(AwaitableTable table, Object settling) {
         forEach(failure -> {
-            if (failure == settling || !failure.executionId().equals(table.executionId())) return;
+            if (!failure.executionId().equals(table.executionId())) return;
+            failure.requireParent(table.parentId());
+            if (failure == settling) return;
             var source = table.get(failure.sourceId());
             if (source == null || !source.isFailed() || !failure.equals(source.getResult())) {
                 throw new IllegalArgumentException("Unconfirmed local failure origin");
@@ -37,6 +39,7 @@ final class FailureGraph {
         // Compare with all retained evidence before the journal admits the event.
         var retained = new FailureGraph(false);
         retained.identities.putAll(graph.identities);
+        for (var argument : state.header().getChildArgumentsList()) retained.accept(ManagedTransition.decode(argument));
         retained.accept(state.terminalResult());
         for (var frame : state.framesInnermostFirst()) frame.getLocals().values().forEach(retained::accept);
         for (var handle : table.getAll().values()) {

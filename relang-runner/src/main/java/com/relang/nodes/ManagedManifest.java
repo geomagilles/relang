@@ -172,6 +172,7 @@ final class ManagedManifest {
             case Withdrawn withdrawal -> withdrawal.operationId();
             case TimerFired tick -> tick.operationId();
             case SignalMatched match -> match.operationId();
+            case ChildReported child -> child.operationId();
             case Completion reply -> reply.operationId();
             default -> null;
         };
@@ -182,6 +183,7 @@ final class ManagedManifest {
         var item = new JsonObject();
         var kind = switch (event.event()) {
             case Confirmed ignored -> "reply";
+            case ChildReported ignored -> "child";
             case Completion ignored -> "reply";
             case Invalidated ignored -> "no_effect";
             case Withdrawn ignored -> "no_effect";
@@ -218,26 +220,29 @@ final class ManagedManifest {
 
     private JsonObject action(AwaitableHandle handle) throws IOException {
         var op = handle.operation();
-        var intent = com.relang.proto.StepProtos.Dispatch.newBuilder().setOperationId(handle.getId())
-                .setAction(op.name()).setArgument(StateValueCodec.toProto(op.argument())).setDeadlineMillis(op.deadline())
-                .setTimeoutMillis(op.timeoutMillis()).build();
+        boolean spawn = op.kind() == Operation.Kind.SPAWN;
+        var dispatch = com.relang.proto.StepProtos.Dispatch.newBuilder().setOperationId(handle.getId())
+                .setAction(op.name()).setArgument(StateValueCodec.toProto(op.argument()));
+        if (spawn) dispatch.setIsSpawn(true).setSpawnProfile(op.spawnProfile());
+        else dispatch.setDeadlineMillis(op.deadline()).setTimeoutMillis(op.timeoutMillis());
         var policy = new JsonObject();
-        policy.addProperty("attemptLimit", Integer.toString(op.maxAttempts()));
+        policy.addProperty("attemptLimit", spawn ? "1" : Integer.toString(op.maxAttempts()));
         policy.add("delays", new JsonArray());
         policy.addProperty("repeat", "proof");
         policy.add("guarantee", null);
         var action = new JsonObject();
         action.addProperty("operationId", handle.getId());
-        var linked = ActionBinding.supports(op.name());
-        var binding = linked ? ActionBinding.version(op.name()) : "host";
-        action.addProperty("actionType", ActionBinding.family(op.name(), "host"));
+        var linked = !spawn && ActionBinding.supports(op.name());
+        var binding = spawn ? "spawn" : linked ? ActionBinding.version(op.name()) : "host";
+        action.addProperty("actionType", spawn ? "spawn" : ActionBinding.family(op.name(), "host"));
         action.addProperty("actionName", op.name());
-        action.addProperty("timeout", Long.toString(op.timeoutMillis()));
+        action.addProperty("timeout", spawn ? null : Long.toString(op.timeoutMillis()));
         action.addProperty("createdAt", Long.toString(handle.getCreatedAt()));
-        action.addProperty("deadline", Long.toString(op.deadline()));
+        action.addProperty("deadline", spawn ? null : Long.toString(op.deadline()));
         action.add("policy", policy);
-        action.add("intent", ref(SnapshotCodec.canonical(intent)));
-        var result = linked ? binding + "/" + ActionBinding.resultType(op.name()) : "ReLang-request-result/1";
+        action.add("intent", ref(SnapshotCodec.canonical(dispatch.build())));
+        var result = spawn ? "ReLang-child-result/1"
+                : linked ? binding + "/" + ActionBinding.resultType(op.name()) : "ReLang-request-result/1";
         action.add("resultContract", ref(result.getBytes(UTF_8)));
         action.addProperty("bindingId", binding + "/" + op.name());
         return action;
@@ -333,7 +338,8 @@ final class ManagedManifest {
         var cancellations = new java.util.HashMap<String, Envelope>();
         if (state != null) {
             for (var handle : state.getAwaitableTable().getAll().values()) {
-                if (handle.operation().kind() == Operation.Kind.REQUEST) actions.add(action(handle));
+                if (handle.operation().kind() == Operation.Kind.REQUEST
+                        || handle.operation().kind() == Operation.Kind.SPAWN) actions.add(action(handle));
             }
         }
         var blockers = new JsonArray();
@@ -355,7 +361,8 @@ final class ManagedManifest {
             var event = JournalCodec.envelope(input.getEnvelope());
             if (event.event() instanceof Start) start = input;
             else if (!(event.event() instanceof Cancel || event.event() instanceof SetBlockers)) {
-                boolean verified = event.event() instanceof Confirmed || event.event() instanceof Invalidated;
+                boolean verified = event.event() instanceof Confirmed || event.event() instanceof Invalidated
+                        || event.event() instanceof ChildReported;
                 var status = entry.getSuperseded() && !verified ? "rejected" : "consumed";
                 if (event.event() instanceof SignalAccepted signal && state != null
                         && state.getAwaitableTable().signals().stream()
@@ -406,7 +413,7 @@ final class ManagedManifest {
         if (state != null) {
             for (var handle : state.getAwaitableTable().getAll().values()) {
                 var op = handle.operation();
-                if (op.kind() != Operation.Kind.REQUEST) continue;
+                if (op.kind() != Operation.Kind.REQUEST && op.kind() != Operation.Kind.SPAWN) continue;
                 var cancellation = cancellations.get(handle.getId());
                 // Work created and withdrawn together never publishes a dispatch or a cancellation command.
                 if (cancellation == null && handle.cancellationRequested()) {
@@ -414,7 +421,7 @@ final class ManagedManifest {
                 }
                 if (!state.closed() || op.uncertain()) continue;
                 var value = handle.getResult();
-                if (value == null && handle.cancellationRequested()) {
+                if (value == null && handle.cancellationRequested() && op.kind() == Operation.Kind.REQUEST) {
                     value = handle.canceledFailure(cancellation == null ? handle.getCreatedAt() : cancellation.timestamp());
                 }
                 if (value == null) continue;

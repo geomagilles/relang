@@ -76,6 +76,40 @@ Update the state and control for each call. Check again after committing.
 If a terminal panic has no replacement state, retain `settled_signal`
 with the panic. The managed script API below has no signal ingress.
 
+## Running a compiled child
+
+Save the parent state after every transition. `Response.spawns` lists
+only newly emitted intents. Read `module.pending_spawns(parent_state)`
+after each commit and on restart to find later cancellation requests.
+Each `Spawn` exposes
+`operation_id`, `function`, `arguments`, `profile`, `ordinal` and
+`cancellation_requested`. Keep these separate from provider commands.
+
+Follow the [creation and cancellation rules](reference-step.md#starting-a-child)
+in your store. While holding both locks, use a module matching the
+captured profile and call
+`module.start_child(parent_state, operation_id, now_millis=now)` for a
+new child. Pass `defer_start=True` to persist a start before entering
+the body. Recover an existing child from its own state.
+
+If `cancellation_requested` is true, prevent a new start. For an existing
+live child, call `module.cancel_child(child_state, now_millis=now)` on its
+own module and save the result. A request leaves the parent handle pending.
+Only a child report can settle it.
+
+After saving the terminal outcome, use the parent module to call
+`module.report_child(parent_state, operation_id, value, now_millis=now)`.
+Pass exactly one outcome. An explicit `None` counts as a value.
+For panic or cancellation omit the value and supply `panic_id=`
+or `canceled_at=`. Both calls accept `control=`.
+
+For an action failure inside the child, pass `parent_execution_id=` with
+the parent's ID to `values.Failure.dispatch`, `values.Failure.payment`
+or `values.Failure.http`. Preserve the original metadata when forwarding
+an existing failure.
+
+The managed `Runner` uses ABI 3 and rejects spawn operations.
+
 ## Run a script with actions
 
 ```bash

@@ -6,6 +6,7 @@ import com.relang.nodes.CheckpointStore.Ticket;
 import com.relang.module.ModuleBundle;
 import com.relang.module.ModuleLaunch;
 import com.relang.proto.ResumableStateProtos.ResumableStateProto;
+import com.relang.proto.ResumableStateProtos.IntegerProfile;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Source;
 import org.graalvm.polyglot.PolyglotException;
@@ -452,6 +453,10 @@ public final class DurableWorker {
         var before = loaded == null ? null : loaded.state().toProto();
         var input = ticket.input();
         var event = input.event();
+        if (event instanceof ChildReported report && (loaded == null
+                || !report.equals(childOutcome(loaded, report.operationId(), input.timestamp())))) {
+            throw new IllegalArgumentException("Unverified child outcome");
+        }
         var evaluation = ManagedTransition.prepare(payloads, bindings, before, input, builder);
         boolean admit = !control && original == null;
         if (admit) {
@@ -465,7 +470,7 @@ public final class DurableWorker {
                 if (admitted.parked()) throw new IllegalStateException("Input requires explicit retry");
                 if (!ticket.equals(admitted)) return replay(loaded, admitted, builder);
             } catch (CheckpointStore.Occupied occupied) {
-                if (!(event instanceof Confirmed || event instanceof Invalidated || event instanceof Withdrawn
+                if (!(event instanceof Confirmed || event instanceof ChildReported || event instanceof Invalidated || event instanceof Withdrawn
                         || event instanceof SignalAccepted && occupied.awaitingVerdict)) {
                     throw occupied;
                 }
@@ -475,12 +480,15 @@ public final class DurableWorker {
                 admit = false;
             }
         }
-        boolean resolution = event instanceof Completion || event instanceof Confirmed || event instanceof Invalidated
+        boolean resolution = event instanceof Completion || event instanceof ChildReported || event instanceof Confirmed || event instanceof Invalidated
                 || event instanceof Withdrawn || event instanceof SignalMatched || event instanceof TimerFired;
         if (resolution) hook.accept(Boundary.BEFORE_RESOLUTION);
         ManagedTransition.Decision decision;
         try {
             if (event instanceof Confirmed receipt && (loaded == null || !loaded.state().closed())) IntegerLimits.checkValue(receipt.value(), store.profile(), "reply", "retain");
+            if (event instanceof ChildReported child && child.value() != null && !loaded.state().closed()) {
+                IntegerLimits.checkValue(child.value(), store.profile(), "child", "retain");
+            }
             if (event instanceof Completion reply) IntegerLimits.checkValue(reply.value(), store.profile(), "reply", "retain");
             decision = IntegerLimits.evaluate(store.profile(), evaluation);
         } catch (PaymentBinding.InvalidPolicy failure) {
@@ -490,7 +498,7 @@ public final class DurableWorker {
             }
             throw failure;
         } catch (IntegerLimits.Breach breach) {
-            if (admit || !control && event instanceof Confirmed) retainLimit(loaded, ticket, breach);
+            if (admit || !control && (event instanceof Confirmed || event instanceof ChildReported)) retainLimit(loaded, ticket, breach);
             throw breach;
         } catch (PolyglotException failure) {
             if (admit && failure.isGuestException() && !failure.isInternalError()) {
@@ -507,18 +515,24 @@ public final class DurableWorker {
             case Blocked<ResumableStateProto> blocked -> throw new IllegalStateException(blocked.diagnostic());
         };
         var state = ResumableState.fromProto(after);
-        if (event instanceof Cancel && loaded != null && !loaded.state().closed()) {
-            // Preserve admitted provider evidence without entering guest code.
-            // A provisional withdrawal has no committed proof of non-invocation.
+        if (state.closed() && loaded != null && !loaded.state().closed()) {
+            // Closure can consume the head of a migrated queue while other
+            // reports are retained. Apply their evidence after the decisive
+            // result without reentering the guest or changing its winner.
             var table = state.getAwaitableTable();
-            for (var verdict : store.verdictsAt(revision)) {
-                if (verdict instanceof Withdrawn) continue;
+            if (state.terminalResult() == null) table.detachComposites();
+            for (var delivery : store.verdictEnvelopesAt(revision)) {
+                var verdict = delivery.event();
+                if (verdict.equals(event) || verdict instanceof Withdrawn) continue;
+                table.beginManaged(input.executionId(), delivery.timestamp(), revision.version());
                 var handle = table.get(ManagedInbox.evidenceTarget(verdict));
                 // Redelivery under a fresh producer identity can itself be
                 // interrupted at admission after the original verdict committed.
                 if (!handle.operation().uncertain() && ManagedProtocol.project(before, verdict, before) instanceof Applied<?>) continue;
-                if (verdict instanceof Confirmed receipt) {
-                    table.detachComposites();
+                if (verdict instanceof ChildReported child) {
+                    TransitionEngine.resolve(handle, SpawnSupport.outcome(input.executionId(), table.parentId(),
+                            handle.operation().name(), delivery.timestamp(), child));
+                } else if (verdict instanceof Confirmed receipt) {
                     handle.operation().reconcile(receipt.attemptId(), CONFIRMED, receipt.receipt());
                     TransitionEngine.resolve(handle, ManagedTransition.decode(receipt.value()));
                 } else if (verdict instanceof Invalidated proof) {
@@ -545,7 +559,7 @@ public final class DurableWorker {
         try {
             saved = commit(revision, state, ticket, commands, original);
         } catch (IntegerLimits.Breach breach) {
-            if (admit || !control && event instanceof Confirmed) retainLimit(loaded, ticket, breach);
+            if (admit || !control && (event instanceof Confirmed || event instanceof ChildReported)) retainLimit(loaded, ticket, breach);
             throw breach;
         } catch (CheckpointStore.Unpersistable failure) {
             // Cancellation has already fenced every send. Only then can we omit
@@ -598,7 +612,7 @@ public final class DurableWorker {
                                    CheckpointStore.Unpersistable failure) throws IOException {
         var input = ticket.input();
         var event = input.event();
-        if (!(event instanceof Confirmed || event instanceof Invalidated || event instanceof Withdrawn)) return false;
+        if (!(event instanceof Confirmed || event instanceof ChildReported || event instanceof Invalidated || event instanceof Withdrawn)) return false;
         var before = loaded.state().toProto();
         var deferred = ManagedTransition.prepare(payloads, bindings, before, input, builder, true).get();
         if (!(deferred.result() instanceof Applied<ResumableStateProto> applied)) return false;
@@ -751,6 +765,84 @@ public final class DurableWorker {
         return cancelStart(view.pending());
     }
 
+    /** Admit the committed child without executing its body. A retry opens the original child. */
+    public DurableWorker findOrCreateChild(String operationId) throws IOException {
+        return findOrCreateChild(operationId, IntegerLimits.defaults());
+    }
+
+    /** Capacity describes this worker's placement limit. The captured profile governs admission. */
+    public DurableWorker findOrCreateChild(String operationId, IntegerProfile capacity) throws IOException {
+        var parent = load();
+        hook.accept(Boundary.BEFORE_DISPATCH);
+        var child = store.child(parent.revision(), operationId, true, IntegerLimits.validate(capacity), clock.getAsLong());
+        hook.accept(Boundary.AFTER_DISPATCH);
+        return new DurableWorker(child, payloads, bindings, clock, hook, trace);
+    }
+
+    /** Open an existing child. Lookup never admits or advances an execution. */
+    public DurableWorker child(String operationId) throws IOException {
+        var child = existingChild(load(), operationId);
+        if (child == null) throw new IllegalStateException("Child not admitted");
+        return child;
+    }
+
+    private DurableWorker existingChild(Loaded parent, String id) throws IOException {
+        var child = store.child(parent.revision(), id, false, null, 0);
+        return child == null ? null : new DurableWorker(child, payloads, bindings, clock, hook, trace);
+    }
+
+    public com.google.gson.JsonObject manifest() throws IOException {
+        return store.manifest();
+    }
+
+    /** Migration fences this instance. Use the returned worker for subsequent calls. */
+    public DurableWorker migrateProfile(long generation, IntegerProfile successor) throws IOException {
+        store.migrateProfile(load().revision().executionId(), generation, successor);
+        return new DurableWorker(store.reopen(successor), payloads, bindings, clock, hook, trace);
+    }
+
+    /** Apply one existing cancellation request in the child. Reporting remains a separate event. */
+    public Loaded cancelChild(String operationId) throws IOException {
+        var parent = load();
+        var child = existingChild(parent, operationId);
+        if (child == null) throw new IllegalStateException("Child not admitted");
+        if (!parent.state().getAwaitableTable().get(operationId).cancellationRequested()) {
+            throw new IllegalStateException("No child cancellation requested");
+        }
+        return child.submit(child.load(), new Cancel(true));
+    }
+
+    /** Deliver a committed child outcome, or prove absence under the durable cancellation fence. */
+    public Loaded reportChild(String operationId) throws IOException {
+        var parent = load();
+        var handle = parent.state().getAwaitableTable().get(operationId);
+        if (handle == null || handle.operation().kind() != Operation.Kind.SPAWN) {
+            throw new IllegalArgumentException("Expected a spawn operation");
+        }
+        if (!handle.isPending()) return parent;
+        var pending = store.pending(parent.revision(), build(source, bindings));
+        if (pending != null && pending.input().event() instanceof ChildReported prior
+                && prior.operationId().equals(operationId)) return submit(parent, prior);
+        var time = clock.getAsLong();
+        return submit(parent, envelope(parent, childOutcome(parent, operationId, time), time), contextBuilder());
+    }
+
+    private ChildReported childOutcome(Loaded parent, String id, long time) throws IOException {
+        var worker = existingChild(parent, id);
+        if (worker == null) {
+            if (!parent.state().getAwaitableTable().get(id).cancellationRequested()) {
+                throw new IllegalStateException("Child not admitted");
+            }
+            return new ChildReported(id, null, null, time);
+        }
+        var state = worker.load().state();
+        if (!state.closed()) throw new IllegalStateException("Child still running");
+        var header = state.header();
+        if (header.hasPanic()) return new ChildReported(id, null, header.getPanic().getPanicId(), null);
+        if (header.hasCanceledAt()) return new ChildReported(id, null, null, header.getCanceledAt());
+        return new ChildReported(id, state.toProto().getTerminalResult(), null, null);
+    }
+
     /** Commit the attempt against the caller's exact revision without invoking a provider. */
     Loaded beginPoll(Loaded loaded, String id) throws IOException {
         return beginDispatch(loaded, id, true);
@@ -853,7 +945,10 @@ public final class DurableWorker {
 
     /** Reconcile a receipt even after cancellation. A closed owner stays closed. */
     public Loaded confirm(String id, String attempt, Object value, String receipt) throws IOException {
-        return submit(load(), new Confirmed(id, attempt, StateValueCodec.toProto(value), receipt));
+        var current = load();
+        var result = value instanceof ReLangFailure failure
+                ? failure.withParent(current.state().getAwaitableTable().parentId()) : value;
+        return submit(current, new Confirmed(id, attempt, StateValueCodec.toProto(result), receipt));
     }
 
     /** The provider must fence delayed and stale sends as well as prove absence of a prior effect. */

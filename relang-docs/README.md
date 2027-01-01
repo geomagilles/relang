@@ -77,6 +77,10 @@ For a [timer](examples/time/step-clock.re), `timer(61000)` checks the
 absolute deadline. Number registrations separately from dispatches,
 starting at zero. Use `wait=timer0` for the first wait and `fire=0@62000`
 to deliver a firing observed at 62000. The event clock still comes first.
+For a [child execution](examples/spawn/capture.re), `spawn(double)`
+checks the function name. Use `child=0` to execute the first command
+as a child of the saved parent and report its immediate result.
+Child commands share the dispatch numbering.
 For [signals](examples/signals/approval.relang), `defer` saves a checked
 start. Use `accept=ID=JSON` with one tagged record without spaces and
 check `ack=ID`. Each new registration appears as `receive(Type)` after

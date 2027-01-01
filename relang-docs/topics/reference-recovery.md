@@ -86,6 +86,48 @@ producer delivery ID, the receipt time and an envelope with the original event
 ID and emission time. Reuse those identities on redelivery. Two independent
 deliveries can have identical payloads. Conflicting reuse of an identity fails.
 
+## Managing a child
+
+A [spawn](reference-spawn.md) commits a command in the parent. Use its
+operation ID as the child ID throughout recovery. Stop writers and back up the parent and all descendants together.
+For each child preserve these siblings of the parent checkpoint, replacing
+UUID with the child ID.
+
+- `.relang-child-UUID` holds the checkpoint mirror.
+- `.relang-child-UUID.inbox` holds the journal.
+- `.relang-child-UUID.blobs/` contains the referenced data.
+- `.relang-child-UUID.lock` coordinates writers.
+
+Restore the whole family from one consistent backup before restarting.
+Without both the journal and the checkpoint, a previously admitted child
+looks like one that never started. Creating it again can repeat effects.
+If the backup is incomplete, stop and reconcile before creating a child
+or reporting cancellation.
+
+1. Call `parent.findOrCreateChild(id)` on the JVM worker. It saves a
+   deferred start or opens the existing child, even if a successful
+   parent finished before the first admission. Use `parent.child(id)`
+   for lookup alone.
+2. For a deferred start call `child.resume(id)`. Supply subsequent
+   events explicitly against the child's checkpoint.
+3. After the child closes, call `parent.reportChild(id)`. Retrying a
+   settled report leaves the parent unchanged.
+
+For a pending cancellation, use `parent.cancelChild(id)` on an existing
+child before reporting its outcome. Pending actions in the canceled
+child carry reason code `"parent"`. If creation never happened,
+`reportChild` can confirm absence and prevent later creation. Missing
+or corrupt evidence of an admitted child requires reconciliation.
+Never start a replacement.
+
+The parent records the child's integer profile at the call site.
+Use `findOrCreateChild(id, capacity)` to check placement. A 128-bit
+intent still needs 128-bit capacity after a parent migration or a
+change to a 64-bit default. If a migrated child returns a value too
+large for an open parent, the worker blocks the parent and retains
+the report. Increase the parent's profile and retry the pending
+report. A late outcome cannot reopen a closed parent.
+
 ## Recovering a payment
 
 A JVM worker can set the policy for a [typed payment action](reference-operations.md#typed-payment-actions)

@@ -22,6 +22,8 @@ import com.relang.nodes.ReLangBytes;
 import com.relang.nodes.ReLangDuration;
 import com.relang.nodes.ReLangJson;
 import com.relang.nodes.ReLangNone;
+import com.relang.nodes.ReLangList;
+import com.relang.nodes.StateValueCodec;
 import com.relang.nodes.ValueTypeCheck;
 import com.relang.nodes.ReLangTimestamp;
 import com.relang.nodes.ReLangTypeError;
@@ -33,6 +35,7 @@ import com.relang.parser.ReLangDiagnosticTruffleException;
 
 import java.util.ArrayDeque;
 import java.util.HashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.Objects;
 
@@ -63,25 +66,30 @@ public final class BytecodeProgram {
     }
 
     BytecodeProgram(ModuleFile module, StepProgram.Actions actions) {
+        this(module, actions, null);
+    }
+
+    BytecodeProgram(ModuleFile module, StepProgram.Actions actions, String child) {
         this.actions = actions;
         this.sourceHash = null; // StepState pins the compiled module by digest.
         this.program = module.program();
-        if (module.entry() != null) entry = module.entry().function();
+        if (child != null) entry = child;
+        else if (module.entry() != null) entry = module.entry().function();
         this.handles = actions.handles;
     }
 
     public static RootCallTarget compile(ReLang language, CheckedSource checked, NumericRequirements requirements) {
-        return compile(language, BytecodeLowering.lower(checked), BytecodePlan.ENTRY, List.of(), null,
+        return compile(language, BytecodeLowering.lower(checked), SpawnContract.forSource(checked), BytecodePlan.ENTRY, List.of(), null,
                 checked.source().getCharacters().toString(), requirements);
     }
 
     public static RootCallTarget compile(ReLang language, ModuleLaunch.Prepared launch, String source,
                                          NumericRequirements requirements) {
         return compile(language, BytecodeLowering.lower(launch.checked(), launch.bundle()),
-                launch.function(), launch.arguments(), launch.argumentsJson(), source, requirements);
+                SpawnContract.forSource(launch.checked()), launch.function(), launch.arguments(), launch.argumentsJson(), source, requirements);
     }
 
-    private static RootCallTarget compile(ReLang language, BytecodePlan plan, String entry,
+    private static RootCallTarget compile(ReLang language, BytecodePlan plan, Map<String, SpawnContract> children, String entry,
                                           List<Object> arguments, String argumentsJson, String source,
                                           NumericRequirements requirements) {
         var admitted = IntegerLimits.current();
@@ -119,7 +127,17 @@ public final class BytecodeProgram {
                 run.entry = entry;
                 Object result;
                 try {
-                    result = state == null ? run.start(arguments) : run.resume(state, arguments);
+                    var inputs = arguments;
+                    if (state != null && state.header().hasParentExecutionId()) {
+                        var header = state.header();
+                        run.entry = header.getChildFunction();
+                        var contract = children.get(run.entry);
+                        if (contract == null) throw new IllegalArgumentException("Unknown child entry");
+                        inputs = contract.bind(header.getChildArgumentsList().stream()
+                                .map(value -> StateValueCodec.fromProto(value, null)).toList());
+                        run.handles.parentId(header.getParentExecutionId());
+                    }
+                    result = state == null ? run.start(inputs) : run.resume(state, inputs);
                 } catch (IntegerLimits.Breach breach) {
                     context.breach(breach);
                     throw new ReLangDiagnosticTruffleException(breach.getMessage(), null);
@@ -127,7 +145,7 @@ public final class BytecodeProgram {
                     context.invalidPolicy(policy);
                     throw new ReLangDiagnosticTruffleException(policy.getMessage(), null);
                 } catch (GuestPanic panic) {
-                    context.panic(BytecodePlan.ENTRY.equals(entry) ? panic.forScript() : panic);
+                    context.panic(BytecodePlan.ENTRY.equals(run.entry) ? panic.forScript() : panic);
                     throw panic;
                 }
                 if (run.handles.managed() && !(result instanceof ContinuationResult)) checkWorkerDepth(result, 1);
@@ -146,6 +164,13 @@ public final class BytecodeProgram {
 
     @TruffleBoundary
     Object invoke(String name, SourceSection location, Object[] args) {
+        if (name.startsWith("$spawn:")) {
+            var target = name.substring("$spawn:".length());
+            var inputs = new ReLangList(java.util.Arrays.asList(args).subList(2, args.length));
+            if (actions != null) return actions.spawn(target, inputs);
+            checkWorkerDepth(inputs, 4);
+            return handles.spawn(target, inputs);
+        }
         if (name.equals("boundAction")) {
             var action = (String) args[2];
             var argument = args[3];

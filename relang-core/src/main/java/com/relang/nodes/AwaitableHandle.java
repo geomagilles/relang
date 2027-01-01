@@ -39,7 +39,7 @@ public class AwaitableHandle implements TruffleObject, Serializable {
     public String cancellationReason() { return cancellationReason; }
 
     public void requestCancellation(String reason) {
-        if (!reason.equals("requested") && !reason.equals("owner")) {
+        if (!reason.equals("requested") && !reason.equals("owner") && !reason.equals("parent")) {
             throw new IllegalArgumentException("Invalid cancellation reason");
         }
         if (!cancellationRequested()) cancellationReason = reason;
@@ -60,7 +60,7 @@ public class AwaitableHandle implements TruffleObject, Serializable {
 
     public ReLangFailure canceledFailure(long time) {
         if (!cancellationRequested()) throw new IllegalStateException("Missing cancellation request");
-        return canceledFailure(owner.executionId(), id, time, actionType(), actionName(), cancellationReason);
+        return canceledFailure(owner.executionId(), id, time, actionType(), actionName(), cancellationReason).withParent(owner.parentId());
     }
 
     public static ReLangFailure canceledFailure(String execution, String id, long time, String type, Object name, String reason) {
@@ -150,6 +150,7 @@ public class AwaitableHandle implements TruffleObject, Serializable {
                     throw new IllegalArgumentException("Unconfirmed cancellation verdict");
                 }
             }
+            case SPAWN -> SpawnSupport.checkFailure(owner.executionId(), id, operation.name(), failure);
             case RECEIVE, TIMER -> {
                 TransitionEngine.checkAction(failure, owner.executionId(), id, actionType(), actionName());
                 if (!failure.getMessage().equals("ActionCanceled")) throw new IllegalArgumentException("Invalid local failure");

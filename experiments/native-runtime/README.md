@@ -162,6 +162,11 @@ Duplicate observations for the same
 operation and firing time preserve the original event. Early, conflicting and unknown firings
 fail. Canceling the execution withdraws its outstanding registrations.
 
+The provider outbox in `WorkflowRunner` rejects spawn operations.
+For [child executions](../../relang-docs/topics/reference-step.md#starting-a-child),
+use the compiled step interface with a host that serializes creation
+with cancellation and preserves both checkpoints.
+
 ## Resume across runtime upgrades
 
 [WorkflowRunner](WorkflowRunner.java) runs several native libraries in one Java 25 process. Each library
@@ -304,7 +309,7 @@ separate from [worker snapshots](../../relang-core/README.md#durable-execution).
 - A strict JSON record mismatch exposes `INVALID_RECORD_CAST` with
   `recordError` in the manifest. Reopening preserves the bounded field
   path, expected type and observed kind.
-- `ReLang-step/16` modules record the compiler's language identity. Loading fails
+- `ReLang-step/17` modules record the compiler's language identity. Loading fails
   before the first start if it differs from the runtime identity. Modules bind the entire imported source closure, selected module, function, argument and result contracts and linked declarations to the artifact digest. They include source references and structured loops for the instrumented bytecode. The loader
   rejects earlier module formats before reading the instructions. Recompile source for new runs.
 - [StepState](../../relang-core/src/main/proto/step.proto) binds the execution ID, operation counter

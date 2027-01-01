@@ -1,6 +1,7 @@
 package com.relang.compiler;
 
 import com.relang.conformance.ApprovalScenario;
+import com.relang.conformance.SpawnScenario;
 import com.relang.conformance.EventScenario;
 import com.relang.conformance.HttpScenario;
 import com.relang.conformance.PaymentScenario;
@@ -29,6 +30,11 @@ class CompiledStepTest {
         }
         assertEquals(0, compiler.exitValue(), Files.readString(log));
         TimerScenario.checkStep(List.of(binary.toString()), work);
+    }
+
+    @Test
+    void spawnRestarts(@TempDir Path work) throws Exception {
+        SpawnScenario.check(compileEntry(work, SpawnScenario.ENTRY, SpawnScenario.source(work)), work);
     }
 
     @Test

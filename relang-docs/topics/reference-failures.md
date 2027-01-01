@@ -240,11 +240,12 @@ and `actionName` is `"http.get"`. The error determines which fields exist.
 | `InvalidResponse` | `message: String`, `partialData: Bytes?` | The provider could not decode a reply |
 
 See [failed groups](reference-coordination.md#inspecting-a-failed-group)
-for cause order. The schema also describes child and compensation failures.
-The current language has no operation to start a child or register a correction.
+for cause order. A [child execution](reference-spawn.md#reading-failures-and-canceling-work)
+can produce `FunctionFailed`, `FunctionPanicked` or `FunctionCanceled`.
+The language has no operation to register a correction or set a child timeout.
 Returning a failure through a normal function preserves the original variant.
 
-An [explicit cancellation](reference-cancellation.md) that takes effect
+An [explicit cancellation](reference-cancellation.md) of an action that takes effect
 produces `ActionCanceled` with `reason.code` equal to `"requested"`.
 The worker records `"owner"` for owner closure. Winning a race leaves
 other branches running without a cancellation request.

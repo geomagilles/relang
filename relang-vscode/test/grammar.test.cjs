@@ -264,6 +264,13 @@ test('TextMate assigns scopes for ReLang tokens in context', async () => {
     expect('add(b:2)', ':', 'punctuation.separator.colon');
     expect('let name: String?', '?', 'keyword.operator.optional');
     expect('await receive<Approval>() catch return', 'receive', 'keyword.control');
+    const spawn = fs.readFileSync(path.join(shared, 'test/spawn.re'), 'utf8').trim();
+    expect(spawn, 'spawn', 'keyword.control');
+    expect(spawn, 'child', 'entity.name.function.call');
+    expect('spawned', 'spawned', 'variable.other');
+    expect('"spawn"', 'spawn', 'string.quoted.double');
+    expect('// spawn', '// spawn', 'comment.line.double-slash');
+    expect('"$spawn"', '$spawn', 'invalid.illegal.interpolation');
     const unwrap = fs.readFileSync(path.join(shared, 'test/unwrap.re'), 'utf8').trim();
     assert.equal(tokenizer.tokenizeLine(unwrap, INITIAL).tokens.filter(t =>
         t.scopes.includes('keyword.operator.bang.relang')).length, 4);

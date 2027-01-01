@@ -54,6 +54,10 @@ public final class RunnerSession {
             if (checked.types().keySet().stream().anyMatch(ReLangParser.ExprReceiveContext.class::isInstance)) {
                 throw new Fault(-3, "Managed ABI 3 cannot deliver signals to receive expressions");
             }
+            if (checked.types().keySet().stream().anyMatch(node ->
+                    node instanceof ReLangParser.ExprCallContext call && call.SPAWN() != null)) {
+                throw new Fault(-3, "Managed ABI 3 cannot admit child executions");
+            }
             types = new ValueTypeCheck(new ReLangTypeChecker().collectTypes(checked.tree()), false);
         } catch (Fault unsupported) {
             throw unsupported;
@@ -180,7 +184,8 @@ public final class RunnerSession {
                     var failure = ActionBinding.supports(op.name())
                             ? ActionBinding.failure(input.execution(), input.operation(), time, op.name(), input.failureMessage())
                             : ReLangFailure.host(input.execution(), input.operation(), time, op.name(), input.failureMessage());
-                    event = new Confirmed(input.operation(), input.attempt(), StateValueCodec.toProto(failure), input.evidence());
+                    event = new Confirmed(input.operation(), input.attempt(), StateValueCodec.toProto(
+                            failure.withParent(current.state().getAwaitableTable().parentId())), input.evidence());
                 }
                 if (op.uncertain() && op.attempts().getLast().id().equals(input.attempt())) {
                     if (input.op().equals("success")) RunnerJson.checkJoins(current.state(), (Confirmed) event);
@@ -209,7 +214,8 @@ public final class RunnerSession {
         if (handle.getResult() instanceof ReLangFailure previous) return failedAt(previous);
         // Before checkpoint commit the original observation exists only in the pending or retained inbox.
         if (view.pending() != null) {
-            for (var event : store.verdictsAt(view.loaded().revision())) {
+            for (var delivery : store.verdictEnvelopesAt(view.loaded().revision())) {
+                var event = delivery.event();
                 if (event instanceof Confirmed receipt && receipt.operationId().equals(input.operation())
                         && receipt.attemptId().equals(input.attempt()) && receipt.value().hasFailure()) {
                     return failedAt((ReLangFailure) StateValueCodec.fromProto(receipt.value(), null));

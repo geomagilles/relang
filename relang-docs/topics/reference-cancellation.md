@@ -109,6 +109,15 @@ out a send. The program waits for the receipt and receives 42.
 
 <code-block lang="text" src="../examples/cancellation/late-reply.re"/>
 
+## Canceling a child
+
+A [spawned function](reference-spawn.md) can finish before cancellation
+takes effect. Keep waiting for the host report. Effective cancellation
+resolves the handle to `FunctionCanceled`. If the child itself returned
+a canceled action's failure, the handle resolves to `FunctionFailed`
+with that `ActionCanceled` as its cause. See
+[worker recovery](reference-recovery.md#managing-a-child).
+
 ## When the execution ends
 
 The execution owns its operations. Leaving a block or returning from

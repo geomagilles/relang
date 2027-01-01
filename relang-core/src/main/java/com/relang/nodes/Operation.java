@@ -1,12 +1,14 @@
 package com.relang.nodes;
 
+import com.relang.proto.ResumableStateProtos.IntegerProfile;
+
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
 
 /** Recovery data belongs to the logical handle. Each physical send has a different attempt ID. */
 public final class Operation implements Serializable {
-    public enum Kind { LOCAL, REQUEST, TIMER, RECEIVE, AND, OR }
+    public enum Kind { LOCAL, REQUEST, SPAWN, TIMER, RECEIVE, AND, OR }
     public enum Outcome { UNKNOWN, INVALIDATED, CONFIRMED }
     public record Attempt(String id, long startedAt, Outcome outcome, String evidence) implements Serializable {}
 
@@ -15,6 +17,7 @@ public final class Operation implements Serializable {
     private final Object argument;
     private final long deadline;
     private Long timeoutMillis;
+    private IntegerProfile spawnProfile;
     private final int maxAttempts;
     private final List<String> children;
     private final List<Attempt> attempts = new ArrayList<>();
@@ -40,6 +43,11 @@ public final class Operation implements Serializable {
     public long deadline() { return deadline; }
     public Long timeoutMillis() { return timeoutMillis; }
     void timeoutMillis(Long timeout) { timeoutMillis = timeout; }
+    public IntegerProfile spawnProfile() { return spawnProfile; }
+    void spawnProfile(IntegerProfile profile) {
+        if (kind != Kind.SPAWN || spawnProfile != null) throw new IllegalArgumentException("Unexpected spawn profile");
+        spawnProfile = IntegerLimits.validate(profile);
+    }
     public int maxAttempts() { return maxAttempts; }
     public List<String> children() { return children; }
     public String winner() { return winner; }

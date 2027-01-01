@@ -12,7 +12,7 @@ from ._native import ClosedError, LibraryError, Native, NativeError
 from ._proto import step_pb2 as step
 from .outcomes import IntegerProfile, Panic, PolicyError, ResourceDiagnostic
 
-__all__ = ["Module", "Response", "Command", "Settlement", "Timer", "TimerFired", "SignalMatched",
+__all__ = ["Module", "Response", "Command", "Spawn", "Settlement", "Timer", "TimerFired", "SignalMatched",
            "Control", "IntegerProfile", "Panic",
            "PolicyError", "ResourceDiagnostic", "ClosedError", "LibraryError", "NativeError"]
 
@@ -59,6 +59,8 @@ class Command:
 
     @classmethod
     def _from_dispatch(cls, dispatch, argument):
+        if dispatch.is_spawn or dispatch.HasField("spawn_profile"):
+            raise ValueError("A spawn cannot be dispatched as an action")
         timeout = dispatch.timeout_millis if dispatch.HasField("timeout_millis") else None
         deadline = dispatch.deadline_millis if dispatch.HasField("deadline_millis") else None
         if (timeout is None) != (deadline is None) or (timeout is not None and timeout <= 0):
@@ -76,6 +78,31 @@ class Command:
             raise ValueError("Unknown action binding")
         return cls(values._text(dispatch.operation_id, name=True), values._text(dispatch.action, name=True),
                    argument, dispatch.binding_version or None, attempts, delay, timeout, deadline)
+
+
+@dataclass(frozen=True)
+class Spawn:
+    """A committed child intent. The operation ID is also the child execution ID."""
+
+    operation_id: str
+    function: str
+    arguments: tuple[object, ...]
+    profile: IntegerProfile
+    ordinal: int
+    cancellation_requested: bool
+
+    @classmethod
+    def _from_operation(cls, operation, profile):
+        command = operation.command
+        if (not command.is_spawn or command.spawn_profile != profile._proto()
+                or not command.argument.HasField("list_value") or operation.ordinal < 0
+                or operation.reply_digest or command.binding_version
+                or any(command.HasField(key) for key in ("timeout_millis", "deadline_millis",
+                                                         "max_attempts", "delay_millis"))):
+            raise ValueError("Invalid spawn intent or profile")
+        arguments = values.decode(command.argument.SerializeToString(), magnitude_bits=profile.magnitude_bits)
+        return cls(values._text(command.operation_id, name=True), values._text(command.action, name=True),
+                   tuple(arguments), profile, operation.ordinal, operation.cancellation_requested)
 
 
 @dataclass(frozen=True)
@@ -131,6 +158,7 @@ class Response:
     accepted_signal_id: Optional[str] = None
     next_signal_match: Optional[SignalMatched] = None
     settled_signal: Optional[SignalMatched] = None
+    spawns: tuple[Spawn, ...] = ()
 
     @property
     def done(self) -> bool:
@@ -291,11 +319,23 @@ def _response(wire: bytes, profile: IntegerProfile, execution_id: str, validatin
             raise ValueError("Unexpected timer registration")
         if position == "panic" and (message.commands or state.blockers):
             raise ValueError("Panic cannot dispatch work or remain blocked")
-        commands = tuple(Command._from_dispatch(c, decoded(c.argument)) for c in message.commands)
+        if len({c.operation_id for c in message.commands}) != len(message.commands):
+            raise ValueError("Duplicate command")
+        children = {op.command.operation_id: op for op in state.operations if op.command.is_spawn}
+        spawns, commands = [], []
+        for command in message.commands:
+            if command.is_spawn or command.operation_id in children:
+                child = children.get(command.operation_id)
+                if child is None or child.command != command:
+                    raise ValueError("Spawn disagrees with saved intent")
+                spawns.append(Spawn._from_operation(child, profile))
+            else:
+                commands.append(Command._from_dispatch(command, decoded(command.argument)))
         result = decoded(state.result) if position == "result" else None
         return Response(
             state=state.SerializeToString(deterministic=True),
-            commands=commands,
+            commands=tuple(commands),
+            spawns=tuple(spawns),
             timers=timers,
             withdrawn_timer_ids=withdrawn,
             reconciliation_ready=state.reconciliation_ready,
@@ -322,7 +362,7 @@ def _sequence(items: Sequence) -> Sequence:
     return items
 
 
-def _saved_state(state: bytes, profile: IntegerProfile) -> step.StepState:
+def _saved_state(state: bytes, profile: Optional[IntegerProfile]) -> step.StepState:
     if type(state) is not bytes:
         raise TypeError("Expected serialized StepState bytes")
     if len(state) > (1 << 31) - 1:
@@ -332,7 +372,7 @@ def _saved_state(state: bytes, profile: IntegerProfile) -> step.StepState:
         _check_wire(state, saved)
     except (DecodeError, ValueError) as exc:
         raise NativeError(-2, "Malformed StepState") from exc
-    if saved.integer_profile != profile._proto():
+    if profile is not None and saved.integer_profile != profile._proto():
         raise NativeError(-3, "Missing or mismatched integer profile")
     return saved
 
@@ -351,6 +391,7 @@ def _event(state: bytes, now_millis: int, profile: IntegerProfile, control: Opti
 # Locals and early completions can be saved under a step envelope, checkpoint,
 # frame/handle and map entry. Apply the same budget before deferred starts.
 _STEP_VALUE_DEPTH = 94
+_MISSING = object()
 
 
 class Module:
@@ -414,6 +455,64 @@ class Module:
         )
         for argument in _sequence(arguments):
             request.arguments.add().ParseFromString(values._encode(argument, _STEP_VALUE_DEPTH))
+        return self._send(request)
+
+    def pending_spawns(self, state: bytes) -> tuple[Spawn, ...]:
+        """Inspect pending child intents, including cancellation requests, without advancing the parent."""
+        parent = _saved_state(state, self._profile)
+        self._native.validate(self._handle, state)
+        pending = []
+        for operation in parent.operations:
+            if operation.command.is_spawn and not operation.reply_digest:
+                # Parent migration leaves the original child profile on the intent.
+                saved = operation.command.spawn_profile
+                profile = IntegerProfile(saved.magnitude_bits, saved.numeric_input_bytes, saved.snapshot_bytes)
+                pending.append(Spawn._from_operation(operation, profile))
+        return tuple(pending)
+
+    def start_child(self, parent_state: bytes, operation_id: str, *, now_millis: int = 0,
+                    control: Control = Control(), defer_start: bool = False) -> Response:
+        """Under the host's creation fence, start only an absent, eligible child of the locked parent."""
+        if type(defer_start) is not bool:
+            raise TypeError("Expected a boolean defer_start")
+        operation_id = values._text(operation_id, name=True)
+        # A parent migration must not change the child's selected profile.
+        parent = _saved_state(parent_state, None)
+        self._native.validate(self._handle, parent_state)
+        operation = next((op for op in parent.operations if op.command.operation_id == operation_id), None)
+        if operation is None or operation.cancellation_requested:
+            raise ValueError("No eligible child intent")
+        intent = Spawn._from_operation(operation, self._profile)
+        origin = step.ChildOrigin(parent_id=parent.execution_id, ordinal=intent.ordinal, function=intent.function)
+        return self._send(step.StepRequest(start=operation_id, child=origin, now_millis=values._int64(now_millis),
+                                           control=control._proto(), defer_start=defer_start,
+                                           arguments=operation.command.argument.list_value.elements))
+
+    def cancel_child(self, child_state: bytes, *, now_millis: int = 0,
+                     control: Optional[Control] = None) -> Response:
+        """Cancel an existing child only after committing its parent's cancellation request."""
+        request = _event(child_state, now_millis, self._profile, control)
+        if not request.state.HasField("child"):
+            raise ValueError("Expected a child state")
+        request.cancel.SetInParent()
+        request.canceled_by_parent = True
+        return self._send(request)
+
+    def report_child(self, state: bytes, operation_id: str, value: object = _MISSING, *,
+                     panic_id: Optional[str] = None, canceled_at: Optional[int] = None,
+                     now_millis: int = 0, control: Optional[Control] = None) -> Response:
+        """Report a committed child result, panic or effective cancellation to its parent."""
+        if sum((value is not _MISSING, panic_id is not None, canceled_at is not None)) != 1:
+            raise ValueError("Expected exactly one child outcome")
+        request = _event(state, now_millis, self._profile, control)
+        event = request.child_reported
+        event.operation_id = values._text(operation_id, name=True)
+        if panic_id is not None:
+            event.panic_id = values._text(panic_id, name=True)
+        elif canceled_at is not None:
+            event.canceled_at = values._int64(canceled_at)
+        else:
+            event.value.ParseFromString(values._encode(value, _STEP_VALUE_DEPTH))
         return self._send(request)
 
     def complete(self, state: bytes, operation_id: str, value: object, *, now_millis: int = 0,

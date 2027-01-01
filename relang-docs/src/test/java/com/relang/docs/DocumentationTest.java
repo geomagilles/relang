@@ -1,6 +1,8 @@
 package com.relang.docs;
 
 import com.relang.bytecode.StepProgram;
+import com.relang.bytecode.StepProtocol;
+import com.relang.proto.StepProtos.ChildReported;
 import com.relang.module.ModuleBundle;
 import com.relang.module.ModuleLaunch;
 import com.relang.nodes.CheckpointStore;
@@ -213,6 +215,16 @@ class DocumentationTest {
             if (state == null) {
                 if (event[1].equals("defer")) request.setDeferStart(true);
                 else assertEquals("start", event[1]);
+            } else if (event[1].startsWith("child=")) {
+                var spawn = commands.get(Integer.parseInt(event[1].substring("child=".length())));
+                assertTrue(spawn.getIsSpawn(), line);
+                var id = spawn.getOperationId();
+                var child = StepProgram.load(bytes).step(StepProtocol.childStart(state, id, request.getNowMillis()));
+                assertTrue(child.getState().hasResult(), "Expected an immediate child outcome");
+                assertEquals(id, child.getState().getExecutionId());
+                assertEquals(state.getExecutionId(), child.getState().getChild().getParentId());
+                request.setChildReported(ChildReported.newBuilder().setOperationId(id)
+                        .setValue(child.getState().getResult()));
             } else if (event[1].startsWith("accept=")) {
                 var parts = event[1].split("=", 3);
                 var value = assertInstanceOf(ReLangRecord.class,
@@ -259,7 +271,8 @@ class DocumentationTest {
             var trace = new ArrayList<String>();
             for (var command : response.getCommandsList()) {
                 commands.add(command);
-                trace.add(command.getAction() + "(" + StateValueCodec.fromProto(command.getArgument(), null) + ")");
+                if (command.getIsSpawn()) trace.add("spawn(" + command.getAction() + ")");
+                else trace.add(command.getAction() + "(" + StateValueCodec.fromProto(command.getArgument(), null) + ")");
             }
             for (var timer : response.getTimersList()) {
                 assertFalse(timerIds.contains(timer.getOperationId()), "Repeated timer registration");

@@ -97,6 +97,40 @@ See [saved signal state](reference-state-format.md#step-protocol),
 the [reference runner](reference-runner.md#sending-an-approval) and
 the [Python client](reference-python.md#delivering-a-compiled-signal).
 
+## Starting a child
+
+For a [spawn](reference-spawn.md), commit the parent state and its
+`Dispatch` with `is_spawn` set. The operation ID doubles as the child
+execution ID. The command carries the function name in `action`, a list
+of arguments in parameter order in `argument` and the selected integer
+profile in `spawn_profile`.
+
+1. Lock the parent and child records together. Reload the latest intent.
+   Recover an existing child by ID. If creation is uncertain, reconcile
+   the store before attempting a start.
+2. For an eligible, absent child, pass
+   `StepProtocol.childStart(parentState, operationId, nowMillis)` to
+   the same compiled program. Commit the child's state and commands
+   before releasing the locks. Deliver any subsequent events to that
+   child using its own state. Include the parent ID when
+   [reporting a provider error](reference-step.md#reporting-a-provider-error).
+3. Save the terminal outcome. Send the parent a `ChildReported` event
+   with the operation ID and exactly one of `value`, `panic_id` or
+   `canceled_at`. Supply the child's original value, including any
+   failure. The parent applies the wrapper. A provider `Completion`
+   cannot resolve a spawn.
+
+Each response lists only new commands. After every commit and on restart,
+scan `StepState.operations` for spawn entries with an empty `reply_digest`.
+If `cancellation_requested` is set, prevent creation. For a live child,
+deliver `Cancel(true)` to its checkpoint and persist the outcome. The
+request alone leaves the parent handle pending until `ChildReported`.
+
+The embedding host owns the locks and durable records. Serialize
+cancellation with creation. Report cancellation without a child only
+after proving absence and durably preventing every later start.
+If creation won, recover the original child and use its actual outcome.
+
 ## HTTP commands
 
 A [linked GET](reference-operations.md#http-get) dispatch carries the
@@ -316,6 +350,13 @@ For generic `dispatch`, use `ReLangFailure.dispatch` on the JVM with the executi
 command operation ID, observation time in milliseconds, action name and reason.
 This produces the `dispatch` family with a `DispatchError`. Keep the same
 reply for replay. A message alone cannot establish the origin.
+For a new failure on an action inside a [child](reference-step.md#starting-a-child),
+encode the new value returned by `failure.withParent(parentId)` on the JVM.
+This applies to dispatch, payment and HTTP helpers. Other hosts set
+`meta.execution.parentExecutionId` to the parent ID from the child state.
+An incorrect or missing parent ID causes the step to reject the reply.
+Forward an existing failure with its original metadata.
+
 See [failure validation](reference-state-format.md#failure-identity-and-causes)
 and the [Python equivalent](reference-python.md#reporting-an-action-failure).
 

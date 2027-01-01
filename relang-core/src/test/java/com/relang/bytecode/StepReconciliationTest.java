@@ -62,6 +62,29 @@ class StepReconciliationTest {
     }
 
     @Test
+    void reservedVerdictSurvivesParentCancellationOfChild() throws IOException {
+        var module = StepProgram.compile("""
+                fn child(): Int { await dispatch("first", 1); 1 }
+                await spawn child()
+                """);
+        var parent = step(module, StepRequest.newBuilder().setStart("order"));
+        var start = StepProtocol.childStart(parent.getState(), parent.getCommands(0).getOperationId(), 1);
+        var child = step(module, start.toBuilder().addActionTimeouts(
+                ActionTimeout.newBuilder().setActionName("first").setTimeoutMillis(5))).getState();
+        var id = child.getOperations(0).getCommand().getOperationId();
+        var timeout = step(module, input(child, 10).setTick(Tick.newBuilder().setFiredAt(10)))
+                .getSettledActions(0).getValue();
+        var canceled = step(module, input(child, 11).setCancel(Continue.getDefaultInstance())
+                .setCanceledByParent(true)).getState();
+        var late = input(canceled, 10, id).setNoEffect(NoEffect.newBuilder().setOperationId(id)
+                .setFailure(timeout).setReservedBeforeClosure(true));
+        late.getControlBuilder().addCanceledOperationIds(id);
+        var settled = step(module, late);
+        assertTrue(settled.getState().hasCanceled());
+        assertEquals(timeout, settled.getSettledActions(0).getValue());
+    }
+
+    @Test
     void uncertainDeadlineNeedsAResultOrFencedVerdict() throws IOException {
         var module = StepProgram.compile("await dispatch(\"first\", 1)");
         var first = step(module, StepRequest.newBuilder().setStart("order").setNowMillis(1)

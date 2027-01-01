@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### 2027-01-01 — Spawn an isolated named child
+
+[042](versions/042-spawn/verification.md) adds named child executions. Evaluate arguments and omitted defaults
+in the parent, then commit one creation intent with its integer profile.
+Recover children independently. Deliver a terminal report explicitly and
+retain the original cause of a failure.
+
 ### 2027-01-01 — Durable signals and approval deadlines
 
 [041](versions/041-approval-signals/verification.md) adds durable signal delivery to compiled steps.

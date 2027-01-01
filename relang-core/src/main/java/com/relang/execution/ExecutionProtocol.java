@@ -1,5 +1,6 @@
 package com.relang.execution;
 
+import com.relang.proto.ResumableStateProtos.IntegerProfile;
 import com.relang.proto.ResumableStateProtos.LocalValue;
 
 import java.util.List;
@@ -61,7 +62,19 @@ public final class ExecutionProtocol {
         }
     }
     public record Resume() implements Event {}
-    public record Cancel() implements Event {}
+    public record Cancel(boolean byParent) implements Event {
+        public Cancel() { this(false); }
+    }
+
+    /** The worker attests a committed child result, panic, effective cancellation or fenced absence. */
+    public record ChildReported(String operationId, LocalValue value, String panicId, Long canceledAt) implements Event {
+        public ChildReported {
+            if (operationId.isBlank() || (value == null ? 0 : 1) + (panicId == null ? 0 : 1)
+                    + (canceledAt == null ? 0 : 1) != 1 || panicId != null && panicId.isBlank()) {
+                throw new IllegalArgumentException("Expected one terminal child outcome");
+            }
+        }
+    }
     public record SetBlockers(List<String> blockers) implements Event {
         public SetBlockers { blockers = List.copyOf(blockers); }
     }
@@ -121,6 +134,14 @@ public final class ExecutionProtocol {
             requireNonNull(action);
             requireNonNull(argument);
             requireNonNull(policy);
+        }
+    }
+    public record Spawn(String operationId, String function, LocalValue argument, IntegerProfile profile) implements Command {
+        public Spawn {
+            if (operationId.isBlank() || function.isBlank() || !argument.hasListValue()) {
+                throw new IllegalArgumentException("Invalid child intent");
+            }
+            requireNonNull(profile);
         }
     }
     public record RegisterTimer(String operationId, long deadline) implements Command {

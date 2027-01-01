@@ -162,6 +162,11 @@ Inspect `response.position` before using the returned state.
   checkpoint. Follow the diagnostic disposition or refusal reason. The SDK
   never automatically resubmits the event.
 
+For a [compiled child](../relang-docs/topics/reference-python.md#running-a-compiled-child),
+save `Response.spawns` with the parent state. Serialize `module.start_child`
+with cancellation in your store. Send the terminal outcome with
+`module.report_child`. The managed runner rejects spawn operations.
+
 ## Drive a managed execution
 
 Open `Runner(source, path, bindings)` in an async context. Use an absolute
@@ -184,6 +189,8 @@ for an earlier attempt. Never invoke a handler again for those requests.
   failure. For a generic `dispatch` step reply, use
   `values.Failure.dispatch(execution_id, command.operation_id, failed_at, command.action, reason)`.
   Pass the observation time in milliseconds and retain the same reply for replay.
+  In a child, pass `parent_execution_id=` with the parent's ID to the dispatch,
+  payment or HTTP helper. Preserve existing metadata on forwarded failures.
   Decoded failures expose their variant and metadata through `failure.message` as a
   structured record. A plain string cannot identify the failed operation.
   Managed success rejects failures even inside collections. Raise

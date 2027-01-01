@@ -93,16 +93,29 @@ final class BytecodeLowering {
         return lower(checked, null);
     }
 
+    static Map<String, FunctionSignature> spawnTargets(CheckedSource checked) {
+        var targets = new HashMap<String, FunctionSignature>();
+        checked.callSignatures().forEach((call, target) -> {
+            if (call.SPAWN() != null) targets.put(target.name(), target);
+        });
+        return Map.copyOf(targets);
+    }
+
     static BytecodePlan lower(CheckedSource checked, ModuleBundle bundle) {
         var sites = new Sites(checked, bundle);
         var types = new ReLangTypeChecker().collectTypes(checked.tree());
         var entry = new BytecodeLowering(checked, sites, types);
         var functions = new ArrayList<Function>();
+        var targets = spawnTargets(checked);
         for (var declaration : checked.tree().function()) {
             var function = new BytecodeLowering(checked, sites, types);
             var name = declaration instanceof FunctionBlockContext fn
                     ? fn.ID().getText() : ((FunctionExprContext) declaration).ID().getText();
             functions.add(function.function(name, declaration));
+            var target = targets.get(name);
+            if (target != null && needsBinder(target)) {
+                functions.add(new BytecodeLowering(checked, sites, types).spawnBinder(target, declaration));
+            }
         }
         for (var declaration : checked.tree().typeDecl()) {
             if (declaration instanceof DeclTypeContext record) {
@@ -127,6 +140,29 @@ final class BytecodeLowering {
             body.add(new Return(checkValue(returnType, expression(expr), expr)));
         }
         return finish(name, count, location(fn));
+    }
+
+    private static boolean needsBinder(FunctionSignature target) {
+        return target.params().stream().anyMatch(ReLangTypeChecker.ParamSignature::hasDefault);
+    }
+
+    private static FunctionSignature spawnCall(FunctionSignature target, boolean bind) {
+        return new FunctionSignature((bind ? "$bindSpawn:" : "$spawn:") + target.name(), target.params(),
+                target.requiredCount(), ReLangType.AwaitableType.primitive(target.returnType()),
+                bind ? target.declarationRange() : null);
+    }
+
+    // Reuse ordinary parameter lowering in a distinct parent frame. A wait in a
+    // default can resume here before there is any creation intent. Only the
+    // fully initialized parameter values cross the boundary, never omission flags.
+    private Function spawnBinder(FunctionSignature target, FunctionContext fn) {
+        var params = fn.getRuleContext(TypedParametersContext.class, 0);
+        var count = parameters(target, i -> params.typedParam(i).expr());
+        var spawn = spawnCall(target, false);
+        var result = temporary(spawn.returnType());
+        body.add(new Invoke(result, spawn, List.copyOf(locals), site(fn)));
+        body.add(new Return(result));
+        return finish(spawnCall(target, true).name(), count, location(fn));
     }
 
     // A constructor owns its defaults and resumable sites, even when called recursively.
@@ -1108,7 +1144,8 @@ final class BytecodeLowering {
             if (missing) arguments.set(i, constant(ReLangNone.SINGLETON, new ReLangType.NoneType()));
             arguments.add(constant(missing, BoolType.INSTANCE));
         }
-        body.add(new Invoke(result, function, List.copyOf(arguments), site(call)));
+        var invocation = call.SPAWN() == null ? function : spawnCall(function, needsBinder(function));
+        body.add(new Invoke(result, invocation, List.copyOf(arguments), site(call)));
     }
 
     private Slot test(ExprContext expr, Operator op) {

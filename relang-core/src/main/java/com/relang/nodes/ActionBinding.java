@@ -65,7 +65,7 @@ public final class ActionBinding {
         if (!invalid && caller != null) timeout = Math.min(timeout, caller.toMillis());
         var handle = table.boundAction(action, argument, now, timeout, policy.maxAttempts());
         if (invalid || invalidUrl(action, argument)) {
-            handle.fail(invalid(table.executionId(), handle.getId(), now, action, argument));
+            handle.fail(invalid(table.executionId(), handle.getId(), now, action, argument).withParent(table.parentId()));
         }
         return handle;
     }

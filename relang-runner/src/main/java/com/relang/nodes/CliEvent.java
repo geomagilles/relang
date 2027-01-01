@@ -49,7 +49,8 @@ public final class CliEvent {
                     ? ActionBinding.failure(executionId, operationId, timestamp, action, reason)
                     : ReLangFailure.host(executionId, operationId, timestamp, action, reason);
             return new Envelope(executionId, eventId, timestamp,
-                    new Confirmed(operationId, attemptId, StateValueCodec.toProto(failure), receipt));
+                    new Confirmed(operationId, attemptId, StateValueCodec.toProto(
+                            failure.withParent(saved.state().getAwaitableTable().parentId())), receipt));
         }
     }
 

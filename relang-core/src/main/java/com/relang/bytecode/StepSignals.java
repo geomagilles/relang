@@ -126,9 +126,9 @@ final class StepSignals {
         }
     }
 
-    static ReLangFailure cancellation(String execution, StepReceive receive) {
+    static ReLangFailure cancellation(String execution, String parent, StepReceive receive) {
         return AwaitableHandle.canceledFailure(execution, receive.getOperationId(), receive.getCanceledAt(),
-                "receive", receive.getType(), "requested");
+                "receive", receive.getType(), "requested").withParent(parent);
     }
 
     static Map<String, StepReceive> validate(StepState state, Set<String> actions, Set<String> timers,
@@ -182,7 +182,7 @@ final class StepSignals {
                     || handle.getCancellationRequested() != canceled
                     || !handle.getCancellationReason().equals(canceled ? "requested" : "")
                     || canceled && (handle.getResolvedAt() != receive.getCanceledAt()
-                    || !handle.getResult().equals(StateValueCodec.toProto(cancellation(state.getExecutionId(), receive))))
+                    || !handle.getResult().equals(StateValueCodec.toProto(cancellation(state.getExecutionId(), StepProgram.parentId(state), receive))))
                     || message != null && !handle.getResult().equals(message.getValue())) {
                 throw new IllegalArgumentException("Receive does not match live handle");
             }

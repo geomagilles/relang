@@ -126,6 +126,11 @@ await (price and count)
 // After 2 resumes: (21 & 2)
 ```
 
+Use [spawn](relang-docs/topics/reference-spawn.md) to start a named
+function in its own execution. A [JVM worker](relang-docs/topics/reference-recovery.md#managing-a-child)
+or [step host](relang-docs/topics/reference-step.md#starting-a-child)
+saves the child separately and reports its outcome to the parent.
+
 ## Architecture
 
 ReLang uses GraalVM Truffle. At a blocked wait, the interpreter records

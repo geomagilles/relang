@@ -872,6 +872,13 @@ class RunnerSessionTest {
     }
 
     @Test
+    void rejectsSpawnBeforeOpeningAStoreWithoutChildScheduling() {
+        var code = "fn child() = 42\nawait spawn child()";
+        fault(-3, () -> RunnerSession.open(bytes(options(code))));
+        assertFalse(Files.exists(temp.resolve("state.lock")));
+    }
+
+    @Test
     void rejectsSignalIngressAtOpenEvenInsideAnInterpolation() {
         var declaration = "signal Go { n: Int }\n";
         for (var body : List.of("await receive<Go>();", "await timer(0ms); await receive<Go>();",

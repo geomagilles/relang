@@ -250,6 +250,22 @@ final class TypeDiagnostics {
                         : "Supply a value of the underlying type.");
     }
 
+    static Spec invalidSpawnTarget() {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_DECLARATION, "Expected a named function after `spawn`",
+                "Declare a function with `fn` and spawn a call to that function.");
+    }
+
+    static Spec spawnDefaultExit(String parameter) {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_DECLARATION,
+                "Default for '" + parameter + "' can return before the child is created",
+                "Supply '" + parameter + "' explicitly or move the early return into the child body.");
+    }
+
+    static Spec unknownSpawnResult() {
+        return new Spec(DiagnosticCodes.TYPE_NOT_TRANSFERABLE, "Cannot verify the child result type",
+                "Declare a transferable return type on the spawned function.");
+    }
+
     static Spec unknownFunction(String functionName) {
         return new Spec(
                 DiagnosticCodes.TYPE_UNKNOWN_FUNCTION,

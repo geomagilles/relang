@@ -53,6 +53,7 @@
             <toc-element toc-title="Awaitables and failures">
                 <toc-element topic="reference-awaitables.md"/>
                 <toc-element topic="reference-operations.md"/>
+                <toc-element topic="reference-spawn.md"/>
                 <toc-element topic="reference-list-await.md"/>
                 <toc-element topic="reference-coordination.md"/>
                 <toc-element topic="reference-cancellation.md"/>

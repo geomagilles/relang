@@ -41,8 +41,8 @@ import java.util.TreeMap;
 
 /** Trusted compiler output. Truffle serializes instructions, ReLang serializes constants and resume layouts. */
 record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract entry, Map<String, String> sources,
-                  ReLangType resultType, NumericRequirements requirements) {
-    private static final String VERSION = "ReLang-step/16/truffle-25.6.5.1";
+                  ReLangType resultType, Map<String, SpawnContract> children, NumericRequirements requirements) {
+    private static final String VERSION = "ReLang-step/17/truffle-25.6.5.1";
 
     record BindingType(ReLangType type, Map<String, UserTypeInfo> declarations) {}
 
@@ -92,7 +92,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
         for (var record : records.values()) {
             out.writeUTF(record.name());
             out.writeUTF(record.kind().name());
-            out.writeUTF(""); // Reserved declaration slot in ReLang-step/16.
+            out.writeUTF(""); // Reserved declaration slot in ReLang-step/17.
             // Only the decoder operand constructs records. Saved declarations stay sorted.
             var fields = decoder ? record.fields() : new TreeMap<>(record.fields());
             out.writeInt(fields.size());
@@ -145,7 +145,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
     }
 
     static byte[] encode(Map<String, String> sources, BytecodeCompiler.Program program, EntryContract contract,
-                         ReLangType resultType, NumericRequirements requirements) throws IOException {
+                         ReLangType resultType, Map<String, SpawnContract> children, NumericRequirements requirements) throws IOException {
         var bytes = new ByteArrayOutputStream();
         try (var out = new DataOutputStream(bytes)) {
             out.writeUTF(VERSION);
@@ -183,7 +183,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
                 out.writeInt(entry.getKey());
                 out.writeUTF(point.function());
                 out.writeUTF(point.callee() == null ? "" : point.callee());
-                out.writeBoolean(false); // Reserved manual-stop bit in ReLang-step/16.
+                out.writeBoolean(false); // Reserved manual-stop bit in ReLang-step/17.
                 writeLocation(out, point.site().location());
                 out.writeInt(point.site().saved().size());
                 for (var slot : point.site().saved()) {
@@ -196,6 +196,17 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
             // values, followed by the selected result type and then the numeric requirements.
             writeDeclarations(out, new TreeMap<>(program.declarations()), false);
             writeType(out, resultType);
+            out.writeInt(children.size());
+            for (var child : new TreeMap<>(children).entrySet()) {
+                out.writeUTF(child.getKey());
+                writeType(out, child.getValue().resultType());
+                var parameters = child.getValue().entry().parameters();
+                out.writeInt(parameters.size());
+                for (var parameter : parameters) {
+                    writeType(out, parameter.type());
+                    out.writeBoolean(parameter.hasDefault());
+                }
+            }
             out.writeInt(requirements.literals().size());
             for (var literal : requirements.literals()) {
                 out.writeUTF(literal.file());
@@ -278,6 +289,18 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
                 : TransferRules.transferable(resultType, savedDeclarations))) {
             throw new IOException("Nontransferable result type");
         }
+        var children = new HashMap<String, SpawnContract>();
+        for (int i = readCount(in); i > 0; i--) {
+            var name = in.readUTF();
+            var result = readType(in);
+            if (!roots.containsKey(name) || children.containsKey(name)
+                    || !TransferRules.transferable(result, savedDeclarations)) throw new IOException("Invalid child entry");
+            var parameters = new ArrayList<EntryContract.Parameter>();
+            for (int j = readCount(in); j > 0; j--) {
+                parameters.add(new EntryContract.Parameter(readType(in), in.readBoolean(), savedDeclarations));
+            }
+            children.put(name, new SpawnContract(new EntryContract("", name, name, parameters), result));
+        }
         var literals = new ArrayList<NumericRequirements.Literal>();
         for (int i = readCount(in); i > 0; i--) {
             var file = in.readUTF();
@@ -294,7 +317,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
             var sources = new TreeMap<String, String>();
             files.forEach((name, file) -> sources.put(name, file.getCharacters().toString()));
             return new ModuleFile(id, new BytecodeCompiler.Program(Map.copyOf(roots), Map.copyOf(points), savedDeclarations), contract,
-                    Map.copyOf(sources), resultType, new NumericRequirements(literals));
+                    Map.copyOf(sources), resultType, Map.copyOf(children), new NumericRequirements(literals));
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }

@@ -321,10 +321,16 @@ See the [ABI 3 contract](https://github.com/geomagilles/relang/blob/specs/relang
 
 Supply a unique execution ID and arguments on start. Keep the same source, selected entry,
 profile and build across invocations. Send the previous state with one completion, tick,
-resume, fenced no-effect verdict, [timer firing](reference-step.md#delivering-a-timer)
-or [signal acceptance or match](reference-step.md#delivering-a-signal).
+resume, fenced no-effect verdict, [timer firing](reference-step.md#delivering-a-timer),
+a [signal acceptance or match](reference-step.md#delivering-a-signal)
+or a [child report](reference-step.md#starting-a-child) in `child_reported`.
+The file launcher does not schedule children. Use the
+[JVM worker](reference-recovery.md#managing-a-child) for managed child runs.
 For a timer, use the binary `timer_fired` field. The JSON `--event` option
 belongs to managed execution. The host manages owner cancellation and blockers outside this interface.
+To propagate a committed parent cancellation to a child, send the child's
+state with the `cancel` event and `canceled_by_parent = true`. Save the
+child outcome before reporting it to the parent.
 For a live continuation, the host can supply [proof of unsent work](reference-step.md#withdrawing-a-command)
 in `withdrawable_operation_ids`. Include all uncertain operation IDs in
 the [control projection](reference-state-format.md#reconciliation-state),

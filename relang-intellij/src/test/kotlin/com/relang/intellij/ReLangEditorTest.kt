@@ -70,6 +70,17 @@ class ReLangEditorTest : BasePlatformTestCase() {
         assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
     }
 
+    fun testSpawnScopesAndIncompleteArgument() {
+        val source = Path.of(System.getProperty("relang.grammar"), "test/spawn.re").readText().trim()
+            .replace("😀", "ok")
+        myFixture.configureByText("spawn.re", source.dropLast(1) + "<caret>")
+        assertScope(source.indexOf("spawn"), "spawn", "keyword.control")
+        assertScope(source.lastIndexOf("child"), "child", "entity.name.function.call")
+        assertEquals("Missing closing delimiter ')'", myFixture.doHighlighting(HighlightSeverity.ERROR).single().description)
+        myFixture.type(")")
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+    }
+
     fun testHttpBindingScopes() {
         val grammar = Path.of(System.getProperty("relang.grammar"))
         val source = grammar.resolve("test/http-errors.re").readText().trim()
