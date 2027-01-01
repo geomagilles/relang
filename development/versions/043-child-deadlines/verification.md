@@ -71,3 +71,9 @@ searchable options tasks skipped. TextMate and native default tests have
 no sources. Tokenization runs separately. Native qualification follows
 in 044. Removal of a published cancellation from a managed journal was
 checked by code inspection only. Only development records changed afterward.
+
+## 2027-01-01 UTC — Evidence correction
+
+Corrected the STEP attribution after review. SpawnScenario exercises
+a winning deadline across processes. ChildDeadlineStepTest covers
+the delayed report and both resolution orders. Build inputs unchanged.
