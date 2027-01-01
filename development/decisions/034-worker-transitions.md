@@ -39,6 +39,9 @@ echo- plus the digest of the complete command envelope.
 
 The outbox keeps operation_id with claimed, withdrawn and sent flags.
 Serialize claims and state commits with the execution owner lock. Mark
-resolved or canceled operations withdrawn in the state transaction.
+resolved or never-claimed canceled operations withdrawn in the state transaction.
+Provide RFC 016 withdrawal proof under the owner lock for unclaimed
+operations without a queued reply. Replay previously claimed echo
+commands under their original keys to reconcile uncertain publication.
 Preserve earlier claim evidence even for a lost confirmation. Scan
 pending inbox and eligible outbox rows independently of the brokers.

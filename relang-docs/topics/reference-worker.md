@@ -113,8 +113,27 @@ Use `loop.control(envelope, receivedAt)` for trusted blocker changes,
 resume and cancellation after start. The public delivery path quarantines
 these controls. A blocked completion keeps its original position. A start
 that produces an unsupported command goes to quarantine before checkpoint
-creation. A later unsupported command rolls back the transition. Keep the
-input pending until the deployment supports the operation.
+creation. The loop also rejects a failing or unsupported resume, including
+the first evaluation of a deferred start. The host can still cancel
+the execution. An unsupported command during reply processing rolls
+back the transition and leaves the input pending.
+
+### Handling a stalled execution
+
+An empty result can also mean another worker won the transition.
+Check `store.pending(executionId)` and the current checkpoint before
+retrying. Inspect the `frame` and `reason` columns in `worker_quarantine`
+for malformed or rejected inputs such as unknown operations. The
+worker skips rejected entries. Submit corrected input with a fresh ID.
+
+A size or resource limit can leave a reply pending with no change to
+the checkpoint. Repeating the same oversized input cannot clear that
+limit. A control that exceeds the limit goes to quarantine so it cannot
+block a later cancel. Avoid a tight retry loop. Investigate the profile and payload,
+or submit a trusted cancel for a live execution. Isolate `SQLException`,
+`StepException` (including `PROGRAM_FAILED`) and transport `IOException`
+per execution so other IDs can progress. Retry transient storage errors
+after recovery. Investigate persistent program errors before retrying.
 
 ### Restarting after interruption
 
@@ -125,8 +144,10 @@ returns the execution ID. Revisit `advance` and `relay` for each ID.
 Include other executions between attempts because blocked inputs and
 leased commands can remain in the scan without making progress.
 
-Cancellation and resolution prevent new claims on the affected operation.
-A claim that won before cancellation may already have published.
+Cancellation prevents a first claim on the affected operation. Core
+can withdraw an unclaimed operation with no queued outcome. A claim
+that won before cancellation may already have published. Replay that
+same echo command until confirmation to recover its outcome.
 Successful completion leaves eligible background commands available.
 
 Receipt time and delivery time to Core can differ. The loop records

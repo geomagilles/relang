@@ -9,6 +9,8 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 
 /** Publication status for immutable intents. Only the oldest unconfirmed intent may be claimed. */
@@ -65,15 +67,33 @@ final class WorkerOutbox {
         try (var update = connection.prepareStatement("""
                 UPDATE worker_outbox SET withdrawn = 1
                 WHERE execution_id = ? AND operation_id = ? AND sent = 0 AND withdrawn = 0
+                  AND (claimed = 0 OR ? = 1)
                 """)) {
             update.setString(1, state.getExecutionId());
             for (var operation : state.getOperationsList()) {
                 if (!operation.getCancellationRequested() && operation.getReplyDigest().isEmpty()) continue;
                 update.setString(2, operation.getCommand().getOperationId());
+                // A claimed command may already be in flight. Recover its original
+                // delivery for reconciliation until a definitive outcome arrives.
+                update.setInt(3, operation.getReplyDigest().isEmpty() ? 0 : 1);
                 update.addBatch();
             }
             update.executeBatch();
         }
+    }
+
+    static Set<String> unsent(Connection connection, String execution) throws SQLException {
+        var ids = new TreeSet<String>();
+        try (var sql = connection.prepareStatement("""
+                SELECT operation_id FROM worker_outbox
+                WHERE execution_id = ? AND claimed = 0 AND sent = 0 AND withdrawn = 0
+                """)) {
+            sql.setString(1, execution);
+            try (var rows = sql.executeQuery()) {
+                while (rows.next()) ids.add(rows.getString(1));
+            }
+        }
+        return ids;
     }
 
     /** Return true only if this publisher confirmed and recorded the send under its own claim. */

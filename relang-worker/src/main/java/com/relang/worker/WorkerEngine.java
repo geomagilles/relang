@@ -2,6 +2,7 @@ package com.relang.worker;
 
 import com.relang.bytecode.StepProgram;
 import com.relang.nodes.IntegerLimits;
+import com.relang.proto.StepProtos.Completion;
 import com.relang.proto.StepProtos.StartRecord;
 import com.relang.proto.StepProtos.StepRequest;
 import com.relang.proto.StepProtos.StepResponse;
@@ -39,6 +40,13 @@ public final class WorkerEngine {
     /** Check the stored position against this deployment without evaluating guest code. */
     public void validate(StepState state) {
         program.validate(state);
+    }
+
+    void validateReply(Completion reply, StepState state) {
+        var target = state.getOperationsList().stream()
+                .filter(op -> op.getCommand().getOperationId().equals(reply.getOperationId()))
+                .findFirst().orElseThrow(() -> new IllegalArgumentException("Unknown operation"));
+        program.validateReply(reply, state, target.getCommand());
     }
 
     /** Apply one explicit input. No command may be delivered until its state commits. */

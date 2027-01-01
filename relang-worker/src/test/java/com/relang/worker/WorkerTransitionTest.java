@@ -20,6 +20,82 @@ import java.util.concurrent.Executors;
 import static org.junit.jupiter.api.Assertions.*;
 
 class WorkerTransitionTest {
+    private static final String CANCEL = """
+            let gate = dispatch("echo", 1);
+            let order = dispatch("echo", 42);
+            await gate;
+            order.cancel();
+            await order
+            """;
+
+    @Test
+    void guestCanAwaitWithdrawalOfUnclaimedWork() throws Exception {
+        var first = start(CANCEL);
+        try (var queue = new MemoryTransport(1)) {
+            assertTrue(loop.relay("job", queue, 151));
+            admit("gate", reply(first));
+            var result = loop.advance("job", 152).orElseThrow().getState();
+            assertTrue(result.getResult().hasFailure());
+            assertTrue(result.getOperations(1).getFailed());
+            assertFalse(loop.relay("job", queue, 153));
+        }
+    }
+
+    @Test
+    void queuedOutcomePreventsWithdrawalEvenBeforeClaim() throws Exception {
+        var first = start(CANCEL);
+        admit("gate", reply(first));
+        admit("order", reply(first.toBuilder().removeCommands(0).build()));
+        assertTrue(loop.advance("job", 153).orElseThrow().getState().hasCheckpoint());
+        assertEquals(42, loop.advance("job", 154).orElseThrow().getState().getResult().getLongValue());
+    }
+
+    @Test
+    void canceledClaimWithLostConfirmationReplaysOriginalEcho() throws Exception {
+        var first = start(CANCEL);
+        try (var queue = new MemoryTransport(1)) {
+            assertTrue(loop.relay("job", queue, 151));
+            queue.close();
+            assertThrows(java.io.IOException.class, () -> loop.relay("job", queue, 152));
+        }
+        admit("gate", reply(first));
+        assertTrue(loop.advance("job", 153).orElseThrow().getState().hasCheckpoint());
+        try (var queue = new MemoryTransport(1)) {
+            assertTrue(loop.relay("job", queue, 154));
+            var frame = queue.poll(Duration.ZERO).orElseThrow().frame();
+            var echo = WorkerLoop.echo(Envelope.decode(frame));
+            admit(echo.messageId(), StepRequest.parseFrom(echo.payload()));
+            assertEquals(42, loop.advance("job", 155).orElseThrow().getState().getResult().getLongValue());
+        }
+    }
+
+    @Test
+    void oversizedResumeCannotBlockCancel() throws Exception {
+        loop = new WorkerLoop(db, StepProgram.compile("\"" + "a".repeat(9000) + "\""));
+        admit("start", START.toBuilder().setDeferStart(true).setIntegerProfile(
+                IntegerLimits.defaults().toBuilder().setSnapshotBytes(6000)).build());
+        assertTrue(loop.advance("job", 200).orElseThrow().getState().hasStart());
+        var next = com.relang.proto.StepProtos.Continue.getDefaultInstance();
+        loop.control(WorkerLoop.event("job", "resume", StepRequest.newBuilder().setResume(next).build()), 201);
+        assertTrue(loop.advance("job", 202).isEmpty());
+        loop.control(WorkerLoop.event("job", "cancel", StepRequest.newBuilder().setCancel(next).build()), 203);
+        assertTrue(loop.advance("job", 204).orElseThrow().getState().hasCanceled());
+        assertEquals(1, quarantineCount());
+    }
+
+    @Test
+    void unsupportedDeferredStartDoesNotBlockCancel() throws Exception {
+        loop = new WorkerLoop(db, StepProgram.compile("await dispatch(\"payment\", 1)"));
+        admit("start", START.toBuilder().setDeferStart(true).build());
+        assertTrue(loop.advance("job", 200).orElseThrow().getState().hasStart());
+        var next = com.relang.proto.StepProtos.Continue.getDefaultInstance();
+        loop.control(WorkerLoop.event("job", "resume", StepRequest.newBuilder().setResume(next).build()), 201);
+        assertTrue(loop.advance("job", 202).isEmpty());
+        loop.control(WorkerLoop.event("job", "cancel", StepRequest.newBuilder().setCancel(next).build()), 203);
+        assertTrue(loop.advance("job", 204).orElseThrow().getState().hasCanceled());
+        assertEquals(1, quarantineCount());
+    }
+
     private WorkerDatabase db;
     private WorkerStore store;
     private WorkerLoop loop;

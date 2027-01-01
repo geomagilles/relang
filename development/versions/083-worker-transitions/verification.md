@@ -37,3 +37,19 @@ verification pending.
 candidate to compare Core interpreter and compiled step recovery,
 the managed runner, shared library and Python hosts. The worker module
 targets the JVM.
+
+## 2027-01-01 UTC — PR #130 review
+
+Reproduced three failures covering unsent cancellation, a claimed echo
+with lost confirmation, and deferred unsupported work. Added locked
+withdrawal proof, queued reply validation, recovery of claimed echo
+delivery and control quarantine. An independent recheck reproduced
+a blocked cancel after oversized resume. Quarantine oversized controls
+and retain oversized replies. Updated troubleshooting instructions.
+
+An initial run encountered Kafka and PGMQ startup failures with Docker
+storage exhausted. Added explicit PostgreSQL volume teardown and
+verified no volume growth. Reran :relang-worker:test verifyExecutionGraph,
+focused WorkerTransitionTest after the last fix, and verifyFast.
+112 worker tests and 275 JVM conformance cases passed. Independent
+rechecks cleared.

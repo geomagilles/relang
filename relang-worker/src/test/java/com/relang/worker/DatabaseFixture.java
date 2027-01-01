@@ -21,6 +21,7 @@ final class DatabaseFixture implements AutoCloseable {
     private final String password = UUID.randomUUID().toString();
     private String url;
     private boolean started;
+    private boolean volumeCreated;
 
     private DatabaseFixture(Path directory) {
         this.directory = directory;
@@ -42,8 +43,11 @@ final class DatabaseFixture implements AutoCloseable {
     private static DatabaseFixture postgres(Path directory, String image) throws Exception {
         var fixture = new DatabaseFixture(directory);
         try {
+            fixture.docker("volume", "create", fixture.container);
+            fixture.volumeCreated = true;
             fixture.started = true;
             fixture.docker("run", "--detach", "--rm", "--name", fixture.container,
+                    "--volume", fixture.container + ":/var/lib/postgresql/data",
                     "--publish", "127.0.0.1::5432", "--env", "POSTGRES_PASSWORD", image);
             var endpoint = fixture.docker("port", fixture.container, "5432/tcp");
             fixture.url = "jdbc:postgresql://" + endpoint + "/postgres";
@@ -113,6 +117,10 @@ final class DatabaseFixture implements AutoCloseable {
 
     @Override
     public void close() throws Exception {
-        if (started) docker("rm", "--force", "--volumes", container);
+        try {
+            if (started) docker("rm", "--force", "--volumes", container);
+        } finally {
+            if (volumeCreated) docker("volume", "rm", container);
+        }
     }
 }

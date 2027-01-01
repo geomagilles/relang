@@ -4,6 +4,7 @@ import com.google.protobuf.ByteString;
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.relang.bytecode.StepException;
 import com.relang.proto.StepProtos.Completion;
+import com.relang.proto.StepProtos.Control;
 import com.relang.proto.StepProtos.Dispatch;
 import com.relang.proto.StepProtos.StepRequest;
 import com.relang.proto.StepProtos.StepResponse;
@@ -36,6 +37,10 @@ public final class WorkerLoop {
 
     /** The worker supplies the authoritative checkpoint and first emission time. */
     public static Envelope event(String execution, String id, StepRequest request) {
+        if (!request.hasStart() && (request.getArgumentsCount() != 0 || request.getBlockersCount() != 0
+                || request.getDeferStart() || request.hasIntegerProfile())) {
+            throw new IllegalArgumentException("Unexpected start fields");
+        }
         if (request.hasState() || request.getNowMillis() != 0 || request.hasControl()
                 || request.getValidateOnly() || request.hasChild() || request.getCanceledByParent()
                 || request.getActionTimeoutsCount() != 0 || request.getChildTimeoutsCount() != 0
@@ -80,8 +85,17 @@ public final class WorkerLoop {
     private boolean admit(Envelope input, long receivedAt, boolean control) throws SQLException {
         return db.transaction(connection -> {
             WorkerJournal.check(connection);
-            return WorkerInbox.admit(connection, input.executionId(),
+            boolean fresh = WorkerInbox.admit(connection, input.executionId(),
                     new Entry(input.messageId(), input.encode()), receivedAt, control);
+            if (fresh && !control) {
+                var request = decode(input);
+                if (request.hasCompletion()) {
+                    var snapshot = store.load(connection, input.executionId())
+                            .orElseThrow(() -> new IllegalArgumentException("Unknown execution"));
+                    engine.validateReply(request.getCompletion(), snapshot.state());
+                }
+            }
+            return fresh;
         });
     }
 
@@ -92,6 +106,8 @@ public final class WorkerLoop {
                 try {
                     if (isControl(decode(input))) throw new IllegalArgumentException("Untrusted control");
                     admit(input, receivedAt, false);
+                } catch (StepException permanent) {
+                    quarantine(input.encode(), permanent.kind().name());
                 } catch (IllegalArgumentException | WorkerStore.InputConflict permanent) {
                     quarantine(input.encode(), permanent.getMessage());
                 } catch (SQLException failure) {
@@ -159,17 +175,28 @@ public final class WorkerLoop {
             }
             var builder = request.toBuilder().setNowMillis(WorkerJournal.emission(connection, execution, input.id()));
             snapshot.ifPresent(saved -> builder.setState(saved.state()));
+            if (builder.getState().hasCheckpoint() && !request.hasCancel() && !request.hasSetBlockers()) {
+                supplyWithdrawalProof(connection, snapshot.orElseThrow(), builder);
+            }
             StepResponse result;
             try {
                 result = engine.step(builder.build());
             } catch (StepException invalid) {
                 return switch (invalid.kind()) {
                     case INVALID_REQUEST, REJECTED_COMPLETION -> reject(connection, execution, input, invalid.kind().name());
-                    case TOO_LARGE, TRANSPORT_LIMIT -> Optional.empty();
+                    case TOO_LARGE, TRANSPORT_LIMIT -> isControl(request)
+                            ? reject(connection, execution, input, invalid.kind().name()) : Optional.empty();
+                    case PROGRAM_FAILED -> {
+                        if (request.hasStart() || request.hasResume()) {
+                            yield reject(connection, execution, input, invalid.kind().name());
+                        }
+                        throw invalid;
+                    }
                     default -> throw invalid;
                 };
             }
             if (result.hasResourceLimit() && !"reject".equals(result.getResourceLimit().getDisposition())) {
+                if (isControl(request)) return reject(connection, execution, input, "Control exceeds resource limit");
                 return Optional.empty();
             }
             if (!result.hasState() && !result.hasTerminalPanic()) {
@@ -178,7 +205,7 @@ public final class WorkerLoop {
             var state = position(builder.build(), result);
             if (result.getTimersCount() != 0 || state.getReceivesCount() != 0
                     || result.getCommandsList().stream().anyMatch(command -> !supported(command))) {
-                if (!request.hasStart()) throw new SQLException("Unsupported worker command family");
+                if (!request.hasStart() && !request.hasResume()) throw new SQLException("Unsupported worker command family");
                 return reject(connection, execution, input, "Unsupported worker command family");
             }
             var intents = new ArrayList<Entry>();
@@ -195,6 +222,28 @@ public final class WorkerLoop {
             WorkerOutbox.withdraw(connection, state);
             return Optional.of(result);
         });
+    }
+
+    /** Called under the same owner lock as outbox claims and inbox admission. */
+    private static void supplyWithdrawalProof(Connection connection, WorkerStore.Snapshot snapshot,
+                                              StepRequest.Builder request) throws SQLException {
+        var state = snapshot.state();
+        var execution = state.getExecutionId();
+        var ids = WorkerOutbox.unsent(connection, execution);
+        if (ids.isEmpty()) return;
+        for (var operation : state.getOperationsList()) {
+            if (operation.getCancellationRequested() || !operation.getReplyDigest().isEmpty()) {
+                ids.remove(operation.getCommand().getOperationId());
+            }
+        }
+        for (var pending : WorkerInbox.pending(connection, execution, false)) {
+            var input = decode(Envelope.decode(pending.input().payload()));
+            if (input.hasCompletion()) ids.remove(input.getCompletion().getOperationId());
+        }
+        if (!ids.isEmpty()) {
+            request.setControl(Control.newBuilder().setGeneration(1).setRevision(snapshot.revision())
+                    .setLifecycle("Running").addAllWithdrawableOperationIds(ids));
+        }
     }
 
     static String commandId(String execution, String eventId, int index) {
