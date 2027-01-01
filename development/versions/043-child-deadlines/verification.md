@@ -58,3 +58,16 @@ timeout evidence and its cancellation fields in the closed ledger.
 Reload and duplicate tick passed alongside ChildDeadlineStepTest.
 Expanded RFC 026 with managed and compiled wire changes and refusal
 behavior. Repeated verifyFast passed including 275 conformance cases.
+
+## 2027-01-01 UTC — Final standard verification
+
+On e8acdc0643dbf971abdec9a033e43c7087b3c02b, Claude cleared both threads.
+verifyFast and verifyAll passed on identical indexed build inputs
+using the environment above. 2,455 core, 917 runner, 19 compiler, 63 LSP,
+360 documentation and 42 IntelliJ tests passed, with 275 conformance
+cases, 181 Writerside inspections and packaged editor checks. Gradle
+reused unchanged tasks including IntelliJ tests. Optional Kotlin and
+searchable options tasks skipped. TextMate and native default tests have
+no sources. Tokenization runs separately. Native qualification follows
+in 044. Removal of a published cancellation from a managed journal was
+checked by code inspection only. Only development records changed afterward.

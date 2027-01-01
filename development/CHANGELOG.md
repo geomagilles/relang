@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### 2027-01-01 — Competing child deadlines and cancellation
+
+[043](versions/043-child-deadlines/verification.md) adds deployment deadlines for child functions proven unable to leave
+external effects. A winning deadline records FunctionTimedOut and requests
+cancellation together. The child retains its own terminal outcome.
+
 ### 2027-01-01 — Spawn an isolated named child
 
 [042](versions/042-spawn/verification.md) adds named child executions. Evaluate arguments and omitted defaults
