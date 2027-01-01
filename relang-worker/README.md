@@ -99,7 +99,7 @@ queue. Capacity sets the prefetch limit. Publish after the database
 commit and keep the intent pending until routing and confirmation
 succeed. Close and recreate the transport after an I/O failure.
 
-The fourth explicit retry routes the frame to `.dead`. Monitor that
+The twelfth explicit retry routes the frame to `.dead`. Monitor that
 queue separately from the durable quarantine for malformed envelopes.
 See [RabbitMQ setup and recovery](../relang-docs/topics/reference-worker.md#delivering-through-rabbitmq)
 and [RFC 033](../development/decisions/033-rabbit-delivery.md).

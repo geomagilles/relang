@@ -65,6 +65,37 @@ class RabbitTransportTest extends TransportContract {
     }
 
     @Test
+    void oversizedFrameCannotReachTheBroker() throws Exception {
+        try (var transport = open()) {
+            var large = ByteString.copyFrom(new byte[Envelope.MAX_FRAME_BYTES + 1]);
+            assertThrows(IllegalArgumentException.class, () -> transport.publish("job", large));
+            transport.publish("job", FRAME);
+            assertEquals(FRAME, receive(transport).frame());
+        }
+    }
+
+    @Test
+    void recoversFromFiveConsecutiveStoreFailures() throws Exception {
+        try (var transport = open()) {
+            transport.publish("job", FRAME);
+            var sink = new Handoff.Sink() {
+                int calls;
+                public void accept(Envelope input) throws IOException {
+                    if (++calls <= 5) throw new IOException("Database offline");
+                    assertEquals(FRAME, input.encode());
+                }
+                public void quarantine(ByteString bytes, String reason) { fail(reason); }
+            };
+            for (int i = 0; i < 5; i++) {
+                var delivery = transport.poll(Duration.ofSeconds(2)).orElseThrow();
+                assertThrows(IOException.class, () -> Handoff.receive(delivery, Envelope.Kind.EVENT, sink));
+            }
+            Handoff.receive(receive(transport), Envelope.Kind.EVENT, sink);
+            assertEquals(6, sink.calls);
+        }
+    }
+
+    @Test
     void refusesIncompatibleTopology() throws Exception {
         try (var connection = broker.connect(); var channel = connection.createChannel()) {
             channel.queueDeclare(queue, true, false, false, Map.of("x-queue-type", "classic"));
@@ -88,16 +119,17 @@ class RabbitTransportTest extends TransportContract {
 
     @Test
     void repeatedRetriesDelayThenRetainThePersistentFrameInTheDeadQueue() throws Exception {
-        try (var transport = open(); var connection = broker.connect(); var channel = connection.createChannel()) {
+        var pauses = new java.util.ArrayList<Long>();
+        try (var transport = new RabbitTransport(broker.uri(), queue, 1, pauses::add); var connection = broker.connect(); var channel = connection.createChannel()) {
             transport.publish("job", FRAME);
-            long start = System.nanoTime();
-            for (int attempt = 1; attempt <= 4; attempt++) {
+            for (int attempt = 1; attempt <= 12; attempt++) {
                 var delivery = receive(transport);
                 assertEquals(FRAME, delivery.frame());
                 delivery.retry();
                 assertThrows(IOException.class, delivery::ack);
             }
-            assertTrue(System.nanoTime() - start >= Duration.ofMillis(700).toNanos());
+            assertEquals(java.util.List.of(250L, 500L, 1000L, 2000L, 4000L, 8000L,
+                    16000L, 16000L, 16000L, 16000L, 16000L, 16000L), pauses);
             assertTrue(transport.poll(Duration.ofMillis(300)).isEmpty());
             var dead = channel.basicGet(queue + ".dead", false);
             assertNotNull(dead);
@@ -109,9 +141,9 @@ class RabbitTransportTest extends TransportContract {
 
     @Test
     void losingDeadLetterRouteCannotAcknowledgeTheOriginal() throws Exception {
-        try (var transport = open(); var connection = broker.connect(); var channel = connection.createChannel()) {
+        try (var transport = new RabbitTransport(broker.uri(), queue, 1, ignored -> {}); var connection = broker.connect(); var channel = connection.createChannel()) {
             transport.publish("job", FRAME);
-            for (int i = 0; i < 3; i++) receive(transport).retry();
+            for (int i = 0; i < 11; i++) receive(transport).retry();
             var last = receive(transport);
             channel.queueDelete(queue + ".dead");
             assertThrows(IOException.class, last::retry);

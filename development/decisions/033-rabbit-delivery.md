@@ -15,11 +15,15 @@ commit are separate. Resend uncertain publications with identical IDs.
 
 Subscribe only on the first poll. Use bounded prefetch and individual acknowledgments. Never recover
 delivery tags across connections. Close and recreate failed transports.
-On explicit retry wait 250 ms, then republish with a transport-only
-integer header relang-retries incremented from zero. On the fourth
+Reject outbound frames above 64 MiB. Configure max_message_size to
+67108864. Start explicit retries at 250 ms. Double each delay up to
+16 seconds, for 111.75 seconds total. Republish with a transport-only
+integer header relang-retries incremented from zero. On the twelfth
 rejection publish to Q.dead. Confirm routing before acknowledging
 the original. Crashes can duplicate a copy or repeat a retry. Retain
 and inspect dead letters separately from durable Handoff quarantine.
+Replay unchanged bytes via publish to reset the retry count. Acknowledge
+the dead copy after confirmation.
 
 Adapt Lemline RabbitTopologyBootstrap and RabbitConnectorShutdown
 to direct destinations and explicit client lifecycle. Keep namespace

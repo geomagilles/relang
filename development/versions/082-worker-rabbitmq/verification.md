@@ -33,3 +33,13 @@ verification pending.
 candidate to compare Core interpreter and compiled step recovery,
 the managed runner, shared library and Python hosts. The worker module
 targets the JVM.
+
+## 2027-01-01 UTC — PR #129 review
+
+Both regressions failed before the fix. A sink now recovers after
+five consecutive failures using real delays. An injected delay records
+all twelve waits through confirmed dead lettering (111.75 s total).
+Oversized frames fail before publication. Updated timeout, broker size
+and replay guidance. Independent rechecks cleared. Reran
+:relang-worker:test verifyExecutionGraph and verifyFast successfully
+with 91 worker tests and 275 JVM conformance cases.

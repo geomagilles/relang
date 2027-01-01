@@ -22,6 +22,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** RFC 033. One connection lifetime fences all delivery tags. Reopen after failure. */
 public final class RabbitTransport implements Transport {
     private static final String RETRIES = "relang-retries";
+    private static final int LAST_RETRY = 12;
+    private final Delay delay;
     private final String queue;
     private final Connection connection;
     private final Channel sender;
@@ -33,6 +35,16 @@ public final class RabbitTransport implements Transport {
     private boolean consuming;
 
     public RabbitTransport(String uri, String queue, int capacity) throws IOException {
+        this(uri, queue, capacity, Thread::sleep);
+    }
+
+    @FunctionalInterface
+    interface Delay {
+        void pause(long millis) throws InterruptedException;
+    }
+
+    RabbitTransport(String uri, String queue, int capacity, Delay delay) throws IOException {
+        this.delay = delay;
         if (!queue.matches("[A-Za-z0-9_-]{1,200}") || capacity < 1 || capacity > 65535) {
             throw new IllegalArgumentException("Invalid RabbitMQ destination or prefetch");
         }
@@ -119,6 +131,9 @@ public final class RabbitTransport implements Transport {
     @Override
     public void publish(String executionId, ByteString frame) throws IOException {
         WorkerStore.checkId(executionId);
+        if (frame.size() > Envelope.MAX_FRAME_BYTES) {
+            throw new IllegalArgumentException("RabbitMQ frame exceeds 64 MiB");
+        }
         send(queue, frame, 0);
     }
 
@@ -192,8 +207,9 @@ public final class RabbitTransport implements Transport {
             checkOpen();
             try {
                 if (retry) {
-                    Thread.sleep(250);
-                    send(retries >= 3 ? queue + ".dead" : queue, frame, Math.min(3, retries) + 1);
+                    delay.pause(250L << Math.min(6, retries));
+                    int next = Math.min(LAST_RETRY - 1, retries) + 1;
+                    send(next == LAST_RETRY ? queue + ".dead" : queue, frame, next);
                 }
                 synchronized (receiver) {
                     checkOpen();

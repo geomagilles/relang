@@ -457,9 +457,17 @@ cause repeated broker redelivery without consuming the adapter's
 explicit retry budget. Monitor redelivery rates as well as queue depth.
 If a queue already exists, its declaration must match the adapter's.
 
-Check the broker's `max_message_size` against your largest encoded
-[envelope](reference-worker.md#publishing-a-frame). To use the full
-64 MiB envelope limit, allow at least 67108864 bytes on the broker.
+Set `max_message_size` to 67108864 bytes (64 MiB) so every producer
+respects the [envelope limit](reference-worker.md#publishing-a-frame).
+An oversized body from another producer can disconnect consumers before
+they can quarantine it. The adapter rejects oversized sends locally.
+
+RabbitMQ 4.2.3 defaults to a 30-minute acknowledgment timeout
+(`consumer_timeout`). This includes frames already prefetched into
+the adapter that the host has yet to poll. If a delivery times out,
+the broker closes the channel and requeues outstanding deliveries.
+Choose a prefetch limit you can settle well within the timeout,
+including time spent waiting for storage and retrying earlier frames.
 
 ### Confirming a publication
 
@@ -490,14 +498,19 @@ the inbox recognizes the original ID and bytes. Acknowledge the new
 delivery after checking that receipt.
 
 If the sink cannot retain a message, `Handoff.receive` requests a retry.
-The adapter pauses for 250 ms, republishes the frame and waits for
-confirmation before acknowledging the old delivery. A crash between
-these steps can leave two copies. The adapter increments the
-`relang-retries` header on the new copy and leaves the envelope
-unchanged. The first three retries target the main queue. The fourth sends the message to the
-`.dead` queue. Monitor that queue, correct the underlying failure and
-preserve the original identity when replaying a message. A retry of
-transport delivery never authorizes another provider attempt.
+The caller waits 250 ms before the first retry. Each successive wait
+doubles up to 16 seconds. The adapter republishes the unchanged frame
+with an incremented `relang-retries` header and waits for confirmation
+before acknowledging the old delivery. A crash can leave two copies.
+The first eleven retries target the main queue. The twelfth sends the
+message to `.dead` after 111.75 seconds of cumulative delays.
+
+Monitor dead letters and correct the underlying failure. To replay,
+pass the original execution ID and unchanged frame bytes to `publish`.
+This resets the retry counter to zero. If using another tool, remove
+`relang-retries` or the next failure may go straight back to `.dead`.
+Acknowledge the dead copy only after confirmed publication. Redelivery
+never authorizes another provider attempt.
 
 A malformed envelope that the sink successfully quarantines requires
 no retry. The dead queue handles repeated failures to retain a delivery,
