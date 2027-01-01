@@ -99,3 +99,14 @@ paths. CheckEvents expects the same action. Independent host review and
 verifyFast passed in the isolated setup with 275 JVM conformance cases.
 This supersedes the earlier candidate. Repeat full verification after
 review. Native execution stays UNVERIFIED through 044.
+
+## 2027-01-01 UTC — Final standard verification
+
+After correcting the fixture and its README, Claude reported CLEAN on
+`ad840d64645cc0a6317e801cc4631c24911a552f`.
+`./gradlew --no-daemon --continue verifyAll` passed again in 5m13s
+on that revision. Same isolated environment, input digest
+`a74208d7cbd33d6ebd79822e20410973056e611afa75f67b3916c5a2ac0c0483`.
+2,421 core tests including compilation of every reference example passed.
+All other counts, packaging outcomes, skips and the native deferral
+above remain unchanged. Only development records changed afterward.
