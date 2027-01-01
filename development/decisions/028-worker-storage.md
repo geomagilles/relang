@@ -55,3 +55,23 @@ Contracts 08 and 10 remain unchanged. No new Core runtime tag.
 Execution and record IDs are nonblank Unicode without NUL or unpaired
 surrogates. Read the immutable record prefix through the saved revision
 when restoring a checkpoint across concurrent commits.
+
+## Admission before evaluation
+
+077 includes unconsumed inputs. In schema 1 worker_inbox_owner has one
+execution_id primary key per execution, even before start. Serialize
+admission and commit there. worker_inbox references that key and stores
+record_id, payload, received_at and a positive position. IDs and positions
+are unique within the pending queue of one execution. Remove the matching
+head in the same commit that inserts its INPUT receipt. A failed
+transaction leaves the head pending. Retain consumed identities for
+deduplication. Use this API for durable handoff in 083.
+
+Limit execution and record IDs to 1024 UTF-8 bytes each to fit combined
+keys on standard PostgreSQL 8 KiB pages. Apply the same bound on SQLite.
+SQLite takes the initial writer lock immediately, uses deferred mode
+for driver follow-up transactions, then restores the configured mode.
+
+received_at records receipt only. Under RFC 008 the host must separately
+persist the first emission time before evaluation and preserve it across
+retries. Integrate that responsibility in 083.

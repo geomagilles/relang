@@ -37,3 +37,13 @@ verification pending.
 candidate to compare Core interpreter and compiled step recovery,
 the managed runner, shared library and Python hosts. The worker module
 targets the JVM.
+
+## 2027-01-01 UTC — PR #123 review
+
+077 includes a durable inbox before start. Added admission, conflicting
+redelivery refusal and ordered consumption in the checkpoint transaction.
+RFC 028 assigns integration of the distinct first emission time to 083.
+Set deferred follow-up transactions for SQLite before commit or rollback,
+restoring the configured mode afterward. Bound both IDs to 1024 UTF-8 bytes.
+Focused tests and verifyFast passed with 18 worker tests and 275 JVM cases.
+Independent rechecks cleared after correcting the receipt time guidance.

@@ -43,33 +43,40 @@ public final class WorkerDatabase {
                 case "PostgreSQL" -> false;
                 default -> throw new SQLException("Expected a PostgreSQL or SQLite worker database");
             };
-            if (sqlite) beginSQLite(connection);
-            else connection.setAutoCommit(false);
-            try {
-                try (var sql = connection.createStatement()) {
-                    if (migrate) initialize(sql, sqlite);
-                    checkVersion(sql, sqlite);
-                    if (migrate) {
-                        // Refuse a partial restore even when its schema marker survived.
-                        sql.executeQuery("SELECT execution_id, revision, module, checkpoint FROM worker_execution LIMIT 0").close();
-                        sql.executeQuery("SELECT execution_id, kind, record_id, revision, ordinal, payload FROM worker_record LIMIT 0").close();
-                    }
-                }
-                var result = work.run(connection);
-                connection.commit();
-                return result;
-            } catch (SQLException | RuntimeException | Error failure) {
-                try {
-                    connection.rollback();
-                } catch (SQLException rollback) {
-                    failure.addSuppressed(rollback);
-                }
-                throw failure;
-            }
+            if (sqlite) return runSQLite(connection, migrate, work);
+            connection.setAutoCommit(false);
+            return execute(connection, migrate, false, work);
         }
     }
 
-    private static void beginSQLite(Connection connection) throws SQLException {
+    private static <T> T execute(Connection connection, boolean migrate, boolean sqlite, Work<T> work)
+            throws SQLException {
+        try {
+            try (var sql = connection.createStatement()) {
+                if (migrate) initialize(sql, sqlite);
+                checkVersion(sql, sqlite);
+                if (migrate) {
+                    // Refuse a partial restore even when its schema marker survived.
+                    sql.executeQuery("SELECT execution_id FROM worker_inbox_owner LIMIT 0").close();
+                    sql.executeQuery("SELECT execution_id, record_id, payload, received_at, position FROM worker_inbox LIMIT 0").close();
+                    sql.executeQuery("SELECT execution_id, revision, module, checkpoint FROM worker_execution LIMIT 0").close();
+                    sql.executeQuery("SELECT execution_id, kind, record_id, revision, ordinal, payload FROM worker_record LIMIT 0").close();
+                }
+            }
+            var result = work.run(connection);
+            connection.commit();
+            return result;
+        } catch (SQLException | RuntimeException | Error failure) {
+            try {
+                connection.rollback();
+            } catch (SQLException rollback) {
+                failure.addSuppressed(rollback);
+            }
+            throw failure;
+        }
+    }
+
+    private static <T> T runSQLite(Connection connection, boolean migrate, Work<T> work) throws SQLException {
         try (var sql = connection.createStatement()) {
             sql.execute("PRAGMA busy_timeout = 10000");
             sql.execute("PRAGMA foreign_keys = ON");
@@ -81,8 +88,11 @@ public final class WorkerDatabase {
         config.setTransactionMode(SQLiteConfig.TransactionMode.IMMEDIATE);
         try {
             connection.setAutoCommit(false);
+            // The driver starts another transaction after commit or rollback. Avoid
+            // competing for a second writer lock after the durable commit.
+            config.setTransactionMode(SQLiteConfig.TransactionMode.DEFERRED);
+            return execute(connection, migrate, true, work);
         } finally {
-            // The driver starts another transaction after commit or rollback.
             config.setTransactionMode(original);
         }
     }
@@ -132,6 +142,22 @@ public final class WorkerDatabase {
                     payload %s NOT NULL,
                     PRIMARY KEY (execution_id, kind, record_id),
                     UNIQUE (execution_id, kind, revision, ordinal)
+                )
+                """.formatted(bytes));
+        sql.executeUpdate("""
+                CREATE TABLE worker_inbox_owner (
+                    execution_id TEXT NOT NULL PRIMARY KEY
+                )
+                """);
+        sql.executeUpdate("""
+                CREATE TABLE worker_inbox (
+                    execution_id TEXT NOT NULL REFERENCES worker_inbox_owner(execution_id),
+                    record_id TEXT NOT NULL,
+                    payload %s NOT NULL,
+                    received_at BIGINT NOT NULL,
+                    position BIGINT NOT NULL CHECK (position > 0),
+                    PRIMARY KEY (execution_id, record_id),
+                    UNIQUE (execution_id, position)
                 )
                 """.formatted(bytes));
         sql.executeUpdate("INSERT INTO worker_schema (singleton, version) VALUES (1, " + VERSION + ")");

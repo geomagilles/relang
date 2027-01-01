@@ -24,9 +24,25 @@ public final class WorkerStore {
     }
 
     private static void checkId(String id) {
+        if (id.length() > 1024 || id.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 1024) {
+            throw new IllegalArgumentException("Worker ID exceeds 1024 UTF-8 bytes");
+        }
         if (id.isBlank() || id.indexOf(0) >= 0 || !java.nio.charset.StandardCharsets.UTF_8.newEncoder().canEncode(id)) {
             throw new IllegalArgumentException("Expected a nonblank Unicode identifier without NUL");
         }
+    }
+
+    public record Pending(Entry input, long receivedAt) {}
+
+    /** Retain the first observation time and position on transport redelivery. */
+    public boolean admit(String execution, Entry input, long receivedAt) throws SQLException {
+        checkId(execution);
+        return database.transaction(connection -> WorkerInbox.admit(connection, execution, input, receivedAt));
+    }
+
+    public List<Pending> pending(String execution) throws SQLException {
+        checkId(execution);
+        return database.transaction(connection -> WorkerInbox.pending(connection, execution, false));
     }
 
     public record Snapshot(long revision, ByteString module, StepState state) {}
@@ -127,7 +143,9 @@ public final class WorkerStore {
         validate(change.module(), change.state());
         var execution = change.state().getExecutionId();
         long revision = expected + 1;
+        WorkerInbox.lock(connection, execution);
         if (replayed(connection, execution, change)) return false;
+        WorkerInbox.consume(connection, execution, change.input());
         var sql = expected == 0 ? """
                 INSERT INTO worker_execution (checkpoint, execution_id, module, revision)
                 VALUES (?, ?, ?, 1) ON CONFLICT (execution_id) DO NOTHING
@@ -141,7 +159,6 @@ public final class WorkerStore {
             write.setBytes(3, change.module().toByteArray());
             if (expected != 0) write.setLong(4, expected);
             if (write.executeUpdate() == 0) {
-                if (replayed(connection, execution, change)) return false;
                 throw new SQLException("Stale revision or changed module");
             }
         }

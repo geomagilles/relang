@@ -9,13 +9,18 @@ import com.relang.worker.WorkerStore.Commit;
 import com.relang.worker.WorkerStore.Entry;
 import com.relang.worker.WorkerStore.Kind;
 import com.relang.worker.WorkerStore.Snapshot;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.sqlite.SQLiteConfig.TransactionMode;
+import org.sqlite.SQLiteConnection;
+import org.sqlite.SQLiteDataSource;
 
 import java.nio.file.Path;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Random;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
@@ -259,12 +264,89 @@ class WorkerStoreTest {
                 assertThrows(IllegalArgumentException.class, () -> entry(invalid, "data"));
                 assertThrows(IllegalArgumentException.class, () -> store.load(invalid));
             }
+            var ascii = new Random(77).ints(1024, 33, 127)
+                    .collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append).toString();
+            for (var exact : List.of(ascii, ascii.substring(0, 1020) + "🌱")) {
+                var first = start(exact);
+                var input = new Entry(exact, first.input().payload());
+                assertTrue(store.commit(new Commit(0, first.module(), first.state(), input, List.of(), first.intents())));
+                assertEquals(first.state(), store.load(exact).orElseThrow().state());
+                assertEquals(List.of(input), store.records(exact, Kind.INPUT));
+                assertThrows(IllegalArgumentException.class, () -> entry(exact + "x", "data"));
+                assertThrows(IllegalArgumentException.class, () -> store.load(exact + "x"));
+            }
             var id = "job-\ud83c\udf31";
             assertTrue(store.commit(start(id)));
             var prior = store.load(id).orElseThrow();
             var last = complete(prior, id);
             assertTrue(store.commit(last));
             assertEquals(last.input(), store.records(id, Kind.INPUT).getLast());
+        }
+    }
+
+    @Test
+    void sqliteFollowUpTransactionDoesNotReacquireWriterAfterCommitOrRollback() throws Exception {
+        try (var fixture = DatabaseFixture.open(Backend.SQLITE, work)) {
+            var source = (SQLiteDataSource) fixture.source();
+            source.getConfig().setTransactionMode(TransactionMode.IMMEDIATE);
+            var db = new WorkerDatabase(source);
+            db.migrate();
+            var config = db.transaction(connection -> {
+                var settings = connection.unwrap(SQLiteConnection.class).getConnectionConfig();
+                assertEquals(TransactionMode.DEFERRED, settings.getTransactionMode());
+                return settings;
+            });
+            assertEquals(TransactionMode.IMMEDIATE, config.getTransactionMode());
+            var failure = new SQLException("abort");
+            var rolledBack = new java.util.concurrent.atomic.AtomicReference<org.sqlite.SQLiteConnectionConfig>();
+            assertSame(failure, assertThrows(SQLException.class, () -> db.transaction(connection -> {
+                var settings = connection.unwrap(SQLiteConnection.class).getConnectionConfig();
+                rolledBack.set(settings);
+                assertEquals(TransactionMode.DEFERRED, settings.getTransactionMode());
+                throw failure;
+            })));
+            assertEquals(TransactionMode.IMMEDIATE, rolledBack.get().getTransactionMode());
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Backend.class)
+    void pendingInputsKeepAcceptanceOrderUntilAtomicConsumption(Backend backend) throws Exception {
+        try (var fixture = DatabaseFixture.open(backend, work)) {
+            var db = new WorkerDatabase(fixture.source());
+            db.migrate();
+            var store = new WorkerStore(db);
+            var first = start("job");
+            var second = complete(new Snapshot(1, first.module(), first.state()), "reply");
+            assertTrue(store.admit("job", first.input(), 100));
+            assertTrue(store.admit("job", second.input(), 99));
+            assertFalse(store.admit("job", first.input(), 110));
+            var conflict = entry(first.input().id(), "conflicting bytes");
+            assertThrows(SQLException.class, () -> store.admit("job", conflict, 120));
+            var head = new WorkerStore.Pending(first.input(), 100);
+            var tail = new WorkerStore.Pending(second.input(), 99);
+            assertEquals(List.of(head, tail), store.pending("job"));
+            assertTrue(store.load("job").isEmpty());
+            for (var wrong : List.of(second.input(), conflict)) {
+                var bypass = new Commit(0, first.module(), first.state(), wrong, List.of(), first.intents());
+                assertThrows(SQLException.class, () -> store.commit(bypass));
+            }
+            var rollback = new SQLException("abort");
+            assertSame(rollback, assertThrows(SQLException.class, () -> db.transaction(connection -> {
+                assertTrue(store.commit(connection, first));
+                throw rollback;
+            })));
+            var restored = new WorkerStore(new WorkerDatabase(fixture.source()));
+            assertTrue(restored.load("job").isEmpty());
+            assertEquals(List.of(), restored.records("job", Kind.INPUT));
+            assertEquals(List.of(head, tail), restored.pending("job"));
+            assertTrue(restored.commit(first));
+            assertFalse(restored.admit("job", first.input(), 130));
+            assertThrows(SQLException.class, () -> restored.admit("job", conflict, 140));
+            assertEquals(List.of(tail), restored.pending("job"));
+            assertTrue(restored.commit(second));
+            assertEquals(List.of(), restored.pending("job"));
+            assertEquals(List.of(first.input(), second.input()), restored.records("job", Kind.INPUT));
         }
     }
 }

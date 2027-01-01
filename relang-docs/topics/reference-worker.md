@@ -74,6 +74,24 @@ to Xerial’s `org.sqlite.SQLiteConnection`. Create a `WorkerDatabase` with that
 `migrate()` before serving traffic. This initializes the schema and rejects
 unknown versions. Pass the database to the `WorkerStore` constructor.
 
+### Keeping inputs before execution
+
+Call `store.admit(executionId, input, receivedAt)` before evaluating an
+event. Pass the receipt time in UTC milliseconds. A new input returns
+`true`. Wait for durable admission before acknowledging transport delivery.
+A duplicate with the same ID and bytes returns `false`. It keeps its
+original time and position if pending. Changed bytes for that ID fail.
+
+After restart, read `store.pending(executionId)` in order, even when
+the start has no checkpoint yet. Before first delivery to Core,
+the host must separately persist the emission time with the event ID
+and bytes. The inbox records receipt only. If an event arrives at 100 ms
+and first reaches Core at 500 ms, set `nowMillis` to 500, including on
+a retry after a crash. Commit its exact entry with the resulting state. The transaction
+removes that pending entry and stores its receipt together. A rollback
+leaves it pending. Direct commits without prior admission are available
+when the inbox is empty and the caller already retains the event.
+
 ### Recording a transition
 
 Build a `WorkerStore.Commit` from the following fields in order.
@@ -89,7 +107,7 @@ Build a `WorkerStore.Commit` from the following fields in order.
 
 Each `WorkerStore.Entry` pairs a stable string ID with a `ByteString`
 payload. Use nonblank Unicode execution and record IDs without NUL or unpaired
-surrogates. Record IDs are local to the execution and category. The application
+surrogates. Each ID must fit in 1024 UTF-8 bytes on either database. Record IDs are local to the execution and category. The application
 encodes the entries and supplies the complete lists. The store cannot
 infer a missing command from the state.
 
