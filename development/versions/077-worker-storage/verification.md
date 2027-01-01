@@ -57,3 +57,19 @@ ResourceLimit requires a profile migration so the control test uses
 InvalidPolicy. Independent review caught pre-start control overtaking,
 reproduced on both engines and fixed under the owner lock. Focused
 tests, independent rechecks and verifyFast passed with 20 worker tests.
+
+## 2027-01-01 UTC — Standard verification
+
+Claude cleared `d4be9573a3e49c77cb573cb194c0790a2ec2c990`. Ran
+`./gradlew --no-daemon --continue verifyAll` on that revision in the
+environment above. All required checks passed including 275 JVM cases,
+packaged editors and Writerside. Optional Kotlin configuration and searchable
+options tasks skipped. TextMate and native default tests have no sources.
+Dedicated tokenization checks passed. Native execution remains deferred
+to 088. Only development records changed afterward.
+
+Review batches passed fast verification on inputs committed in
+4179d394 and d4be9573 respectively. Final results include 20 worker tests,
+43 IntelliJ tests and 181 Writerside inspections. RFC 028 adds database
+storage independently of the managed file journal under RFC 008 and 009.
+The host owns durable first emission until 083. No broker support claimed.
