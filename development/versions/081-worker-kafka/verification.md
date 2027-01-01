@@ -41,3 +41,15 @@ retention of unconfirmed intents and handling of revoked attempts on
 partitions assigned back. The single-node fixture does not test replica
 failover. Independent documentation review and :relang-docs:checkExamples
 passed. No runtime changes.
+
+## 2027-01-01 UTC — Standard verification
+
+Claude cleared `15d0f025670ee95f61929139a444679a0b897609`. Ran
+`./gradlew --no-daemon --continue verifyAll` on that revision in the
+environment above. All required checks passed including 275 JVM cases,
+packaged editors and Writerside. Optional Kotlin configuration and searchable
+options tasks skipped. TextMate and native default tests have no sources.
+Dedicated tokenization checks passed. Native execution remains deferred
+to 088. Only development records changed afterward.
+
+77 worker tests, 43 IntelliJ tests and 181 Writerside pages passed.
