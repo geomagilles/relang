@@ -41,9 +41,15 @@ public final class PgmqTransport implements Transport {
                  var row = sql.executeQuery("SELECT extversion FROM pg_catalog.pg_extension WHERE extname = 'pgmq'")) {
                 checkVersion(row.next() ? row.getString(1) : null);
             }
-            try (var sql = connection.prepareStatement("SELECT pgmq.create(?)")) {
-                sql.setString(1, queue);
-                sql.execute();
+            // Even IF NOT EXISTS index creation requires ownership and locks out writers.
+            try (var lookup = connection.prepareStatement("SELECT 1 WHERE to_regclass(?) IS NULL")) {
+                lookup.setString(1, "pgmq.q_" + queue);
+                if (lookup.executeQuery().next()) {
+                    try (var create = connection.prepareStatement("SELECT pgmq.create(?)")) {
+                        create.setString(1, queue);
+                        create.execute();
+                    }
+                }
             }
             try (var sql = connection.prepareStatement("""
                     SELECT 1 FROM pg_catalog.pg_class WHERE oid = to_regclass(?)

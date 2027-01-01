@@ -306,10 +306,15 @@ database. Have the database administrator install the PGMQ 1.8.1
 extension files on the server and run `CREATE EXTENSION pgmq VERSION '1.8.1'`
 in the worker database. The test image is `ghcr.io/pgmq/pg17-pgmq:v1.8.1`.
 
-Give the worker role access to the pgmq schema, queue creation,
-PGMQ functions and the queue tables and sequences used by those functions.
-The worker also reads and locks rows directly in `pgmq.q_<queue>`.
-It needs `SELECT` and `UPDATE` privileges there for `SELECT FOR UPDATE`.
+An administrator can provision a queue with `pgmq.create`. To create
+a missing queue at startup, the worker needs creation rights in the
+`pgmq` schema and access to update PGMQ metadata.
+
+For an existing queue, the worker can run without table ownership or
+schema creation rights. In addition to worker database permissions,
+grant schema `USAGE`, execution of the PGMQ functions, sequence `USAGE`
+and `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `pgmq.q_<queue>`.
+The worker reads and locks rows directly with `SELECT FOR UPDATE`.
 PostgreSQL 17 is the tested server version. Startup checks the extension version.
 Set finite connection and socket timeouts on the data source. Polls use
 a short database lock timeout and can return empty under contention.

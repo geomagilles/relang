@@ -99,6 +99,31 @@ class PgmqTransportTest extends TransportContract {
     }
 
     @Test
+    void nonOwnerCanOpenAndUseAPrecreatedQueueDuringAnotherSend() throws Exception {
+        var source = (org.postgresql.ds.PGSimpleDataSource) fixture.source();
+        source.setOptions("-c role=queue_client -c lock_timeout=1500ms");
+        try (var owner = open(); var connection = fixture.source().getConnection();
+             var sql = connection.createStatement()) {
+            sql.execute("CREATE ROLE queue_client");
+            sql.execute("GRANT SELECT, UPDATE ON worker_schema TO queue_client");
+            sql.execute("GRANT USAGE ON SCHEMA pgmq TO queue_client");
+            sql.execute("GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA pgmq TO queue_client");
+            sql.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON pgmq.q_" + queue + " TO queue_client");
+            sql.execute("GRANT USAGE ON ALL SEQUENCES IN SCHEMA pgmq TO queue_client");
+            connection.setAutoCommit(false);
+            owner.enqueue(connection, "job", event("job", "uncommitted"));
+            try (var client = new PgmqTransport(new WorkerDatabase(source), queue, LEASE, 1)) {
+                client.publish("job", FRAME);
+                var delivery = receive(client);
+                assertEquals(FRAME, delivery.frame());
+                delivery.ack();
+            } finally {
+                connection.rollback();
+            }
+        }
+    }
+
+    @Test
     void exclusiveLockDoesNotBlockPollOrShutdown() throws Exception {
         try (var pool = Executors.newCachedThreadPool(); var transport = open();
              var connection = fixture.source().getConnection(); var sql = connection.createStatement()) {

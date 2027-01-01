@@ -33,3 +33,13 @@ verification pending.
 candidate to compare Core interpreter and compiled step recovery,
 the managed runner, shared library and Python hosts. The worker module
 targets the JVM.
+
+## 2027-01-01 UTC — PR #126 review
+
+Reproduced a schema permission failure on opening an existing queue
+as a non-owner during another writer's uncommitted send. Check existence
+before creation and keep durability validation on both paths. Documented
+role grants. The non-owner can now publish, poll and acknowledge without
+waiting for that send. Reran :relang-worker:test verifyExecutionGraph
+and verifyFast with 64 worker tests and 275 JVM cases passing.
+Independent rechecks cleared.
