@@ -11,6 +11,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -110,7 +111,14 @@ final class SequentialRequests {
             if (parts.isEmpty() || other.parts.isEmpty()) return FRESH;
             var merged = new HashMap<>(parts);
             other.parts.forEach((name, value) -> merged.merge(name, value, Origin::join));
+            // An unknown put may affect any key without a subsequent exact overwrite.
+            merged.replaceAll((name, value) -> name.startsWith(":")
+                    ? lookup(name).join(other.lookup(name)) : value);
             return new Origin(true, merged, length);
+        }
+
+        Origin lookup(String key) {
+            return parts.getOrDefault(key, member("*"));
         }
 
         Origin member(String name) {
@@ -165,25 +173,83 @@ final class SequentialRequests {
     private static final int MAX_TRACKED_LENGTH = 8;
     private static final int MAX_ORIGIN_DEPTH = 8;
 
-    private record Invocation(String name, Map<Integer, Origin> supplied) {}
-    private record Result(Origin value, boolean waited) {}
-    private final Map<Invocation, Result> results = new HashMap<>();
-    private final Set<Invocation> visited = new HashSet<>();
-    private boolean changed;
+    // Preserve distinct argument origins through forwarding helpers. A recursive
+    // edge joins the inputs of its active site instead of growing the call stack.
+    private record Context(ExprCallContext site, Map<Integer, Origin> arguments) {}
 
-    // Recursive calls reuse the previous pass until no new request origins or waits are discovered.
+    private final class Invocation {
+        final Invocation parent;
+        final ExprCallContext site;
+        final FunctionContext function;
+        final Map<Integer, Origin> arguments = new HashMap<>();
+        final Set<Invocation> callers = new HashSet<>();
+        Origin result = Origin.OLD;
+        boolean waited;
+
+        Invocation(Invocation parent, ExprCallContext site, FunctionContext function) {
+            this.parent = parent;
+            this.site = site;
+            this.function = function;
+        }
+
+        Invocation target(ExprCallContext call, FunctionContext fn, Map<Integer, Origin> supplied) {
+            for (var ancestor = this; ancestor != null; ancestor = ancestor.parent) {
+                if (ancestor.site == call) return ancestor;
+            }
+            return calls.computeIfAbsent(new Context(call, Map.copyOf(supplied)), ignored -> {
+                var invocation = new Invocation(this, call, fn);
+                pending.add(invocation);
+                return invocation;
+            });
+        }
+
+        void evaluate(TrailingLambdaContext lambda) {
+            var flow = new Flow(this);
+            if (function == null) {
+                flow.scan(lambda);
+            } else {
+                var params = function.getRuleContext(TypedParametersContext.class, 0);
+                if (params != null) {
+                    var items = params.typedParam();
+                    for (int i = 0; i < items.size(); i++) {
+                        var param = items.get(i);
+                        var value = arguments.containsKey(i) ? arguments.get(i) : flow.scan(param.expr());
+                        flow.locals.put(param.ID().getText(), value);
+                    }
+                }
+                var value = flow.scan(function instanceof FunctionBlockContext block
+                        ? block.block() : ((FunctionExprContext) function).expr());
+                var next = result.join(value).join(flow.returned).bounded(MAX_ORIGIN_DEPTH);
+                if (!next.equals(result) || flow.waited && !waited) pending.addAll(callers);
+                result = next;
+            }
+            waited |= flow.waited;
+        }
+    }
+
+    private final Map<Context, Invocation> calls = new HashMap<>();
+    private final Set<Invocation> pending = new LinkedHashSet<>();
+
     private boolean waitsForRequest(TrailingLambdaContext lambda) {
-        do {
-            visited.clear();
-            changed = false;
-            var body = new Flow();
-            body.scan(lambda);
-            if (body.waited) return true;
-        } while (changed);
-        return false;
+        calls.clear();
+        pending.clear();
+        var body = new Invocation(null, null, null);
+        pending.add(body);
+        while (!pending.isEmpty() && !body.waited) {
+            var current = pending.iterator().next();
+            pending.remove(current);
+            current.evaluate(lambda);
+        }
+        return body.waited;
     }
 
     private final class Flow {
+        private final Invocation caller;
+
+        Flow(Invocation caller) {
+            this.caller = caller;
+        }
+
         private Map<String, Origin> locals = new HashMap<>();
         private final ArrayDeque<Map<String, Origin>> scopes = new ArrayDeque<>(List.of(new HashMap<>()));
         private int loopDepth;
@@ -370,11 +436,35 @@ final class SequentialRequests {
                 }
                 case ExprProductContext pair -> Origin.group(List.of(scan(pair.left), scan(pair.right)));
                 case ExprAppendContext append -> scan(append.receiver).append(scan(append.value));
+                case ExprObjectContext object -> {
+                    var fields = new HashMap<String, Origin>();
+                    for (var entry : object.entry()) {
+                        var value = scan(entry.expr());
+                        if (value.fresh()) fields.put(":" + Literals.canonicalKey(entry.key), value);
+                    }
+                    yield fields.isEmpty() ? Origin.OLD : new Origin(true, fields);
+                }
+                case ExprPutContext put -> {
+                    var receiver = scan(put.receiver);
+                    scan(put.key);
+                    var value = scan(put.value);
+                    var key = mapKey(put.key);
+                    var entries = new HashMap<>(receiver.parts());
+                    if (key.equals("*")) {
+                        entries.replaceAll((name, previous) -> previous.join(value));
+                        entries.putIfAbsent("*", value);
+                    } else entries.put(key, value);
+                    yield entries.values().stream().anyMatch(Origin::fresh) ? new Origin(true, entries) : Origin.OLD;
+                }
                 case ExprListContext list -> Origin.list(list.expr().stream().map(this::scan).toList());
                 case ExprIndexContext index -> {
                     var input = scan(index.receiver);
                     scan(index.lower);
                     scan(index.upper);
+                    if (types.get(index.receiver).unwrapOptional() instanceof ReLangType.MapType) {
+                        var key = mapKey(index.lower);
+                        yield key.equals("*") ? input.element() : input.lookup(key);
+                    }
                     yield input.select(index);
                 }
                 case StatementLetContext let -> {
@@ -453,6 +543,21 @@ final class SequentialRequests {
             };
         }
 
+        private String mapKey(ExprContext key) {
+            while (key instanceof ExprParenContext group) key = group.expr();
+            if (key instanceof ExprStringContext string) {
+                var parts = templates.getOrDefault(string, List.of());
+                if (parts.isEmpty()) return ":";
+                if (parts.size() == 1 && parts.getFirst() instanceof Literals.Text text) return ":" + text.value();
+            }
+            if (key instanceof ExprIntContext literal) return ":" + Literals.integer(literal);
+            if (key instanceof ExprNegateContext minus && minus.expr() instanceof ExprIntContext literal) {
+                var magnitude = Literals.integer(literal).toString();
+                return magnitude.equals("0") ? ":0" : ":-" + magnitude;
+            }
+            return "*";
+        }
+
         private Origin children(ParserRuleContext node) {
             var value = Origin.OLD;
             for (int i = 0; !exited && i < node.getChildCount(); i++) {
@@ -486,29 +591,18 @@ final class SequentialRequests {
                 return Origin.OLD;
             }
             supplied.replaceAll((index, value) -> value.bounded(MAX_ORIGIN_DEPTH));
-            var key = new Invocation(name, supplied);
-            var result = results.getOrDefault(key, new Result(Origin.OLD, false));
-            if (visited.add(key)) {
-                var helper = new Flow();
-                var params = fn.getRuleContext(TypedParametersContext.class, 0);
-                if (params != null) {
-                    var items = params.typedParam();
-                    for (int i = 0; i < items.size(); i++) {
-                        var param = items.get(i);
-                        var value = supplied.containsKey(i) ? supplied.get(i) : helper.scan(param.expr());
-                        helper.locals.put(param.ID().getText(), value);
-                    }
+            var helper = caller.target(call, fn, supplied);
+            helper.callers.add(caller);
+            supplied.forEach((index, value) -> {
+                var previous = helper.arguments.get(index);
+                var next = (previous == null ? value : previous.join(value)).bounded(MAX_ORIGIN_DEPTH);
+                if (!next.equals(previous)) {
+                    helper.arguments.put(index, next);
+                    pending.add(helper);
                 }
-                var value = helper.scan(fn instanceof FunctionBlockContext block
-                        ? block.block() : ((FunctionExprContext) fn).expr());
-                var next = new Result(result.value().join(value).join(helper.returned).bounded(MAX_ORIGIN_DEPTH),
-                        result.waited() || helper.waited);
-                changed |= !next.equals(result);
-                results.put(key, next);
-                result = next;
-            }
-            waited |= result.waited();
-            return result.value();
+            });
+            waited |= helper.waited;
+            return helper.result;
         }
     }
 }

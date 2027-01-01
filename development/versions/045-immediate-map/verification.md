@@ -112,3 +112,23 @@ positions. Six mixed-record probes and all 19 focused tests passed. Stopped
 an earlier fast run after the change and restarted from the updated source.
 `./gradlew --continue verifyFast` on these changes over `79824291` passed
 in 14m 40s, 23 tasks executed and 28 up-to-date, 278 JVM cases passed.
+
+## 2027-01-01 — Worker integration and helper analysis
+
+On `6a1c6367d38ceef0d2baf54c0e3f9121acfea934` the 082 merge changed
+worker code and tests, its suite registry, worker docs and development
+records. Ran `./gradlew --continue :relang-worker:test verifyExecutionGraph :relang-docs:test :relang-docs:checkExamples`.
+All passed in 1m 28s. Other fast inputs matched `d9b32950`.
+
+[Follow-up review](https://github.com/geomagilles/relang/pull/128#pullrequestreview-6585995069)
+identified a recursive call with three growing accumulators and lost field
+origins after typed map access. Both reproduced, including a StackOverflowError.
+Use a work queue for helper summaries, join inputs on recursive edges and
+preserve distinct argument origins through forwarding functions. Track keys
+separately from value fields, including updates, empty strings and negative
+zero. Rechecked the 21 focused warning tests without failures or skips.
+
+Independent recheck cleared the recursion and map findings, including
+forwarding, dynamic overwrite, negative zero and empty keys. On these
+changes over `6a1c6367`, `./gradlew --continue verifyFast` passed in
+15m 36s with 23 tasks executed, 28 up-to-date and 278 JVM cases passing.

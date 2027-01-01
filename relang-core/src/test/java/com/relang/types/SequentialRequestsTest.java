@@ -155,6 +155,17 @@ class SequentialRequestsTest {
     @org.junit.jupiter.api.Timeout(value = 5, threadMode = org.junit.jupiter.api.Timeout.ThreadMode.SEPARATE_THREAD)
     void reachesAFixedPointForGrowingAndResetLists() {
         warnings(0, """
+                fn parse(n: Int, rows: [[[Int]]], row: [[Int]], cell: [Int]): [[[Int]]] =
+                    if n == 0 { rows } else {
+                        match n % 3 {
+                            0 -> parse(n - 1, rows, row, cell.append(n))
+                            1 -> parse(n - 1, rows, row.append(cell), [])
+                            _ -> parse(n - 1, rows.append(row), [], [])
+                        }
+                    }
+                [1, 2].map { parse(it, [], [], []) }
+                """);
+        warnings(0, """
                 fn collect(n: Int, xs: [Int]): [Int] = if n == 0 { xs } else { collect(n - 1, xs.append(n)) }
                 [1, 2].map { collect(it, [])[0] }
                 """);
@@ -199,6 +210,30 @@ class SequentialRequestsTest {
         warnings(0, mixed + "await jobs[0..1][0].task }");
         warnings(0, mixed + "await jobs.find { true }!.task }");
         warnings(1, mixed + "await jobs[-1..=-1][0].task }");
+    }
+
+    @Test
+    void keepsMapKeysAndValueFieldsSeparate() {
+        warnings(0, "[1,2].map { let jobs: Map<String, Job> = { \"\": Job(prior, prior), \"x\": Job(start(it), prior) }; await jobs[\"\"]!.task }");
+        warnings(0, "[1,2].map { let jobs: Map<Int, Job> = {}; await jobs.put(it, Job(prior,start(it))).put(1,Job(prior,prior))[1]!.other }");
+        warnings(1, "[1,2].map { let jobs: Map<Int, Job> = { 0: Job(start(it), prior) }; await jobs[-0]!.task }");
+        for (var key : List.of("1", "\"a\"")) {
+            var type = key.equals("1") ? "Int" : "String";
+            var prefix = "[1,2].map { let jobs: Map<" + type + ", Job> = { " + key + ": Job(start(it), prior) }; ";
+            warnings(1, prefix + "await jobs[" + key + "]!.task }");
+            warnings(0, prefix + "await jobs[" + key + "]!.other }");
+            warnings(1, prefix + "await jobs.put(" + key + ", Job(prior, start(it)))[" + key + "]!.other }");
+            warnings(0, prefix + "await jobs.put(" + key + ", Job(prior, start(it)))[" + key + "]!.task }");
+        }
+    }
+
+    @Test
+    void keepsIndependentCallsThroughAForwarderSeparate() {
+        warnings(0, """
+                fn identity(h: *Int): *Int = h
+                fn forward(h: *Int): *Int = identity(h)
+                [1,2].map { let next = forward(start(it)); await forward(prior) }
+                """);
     }
 
     @Test
