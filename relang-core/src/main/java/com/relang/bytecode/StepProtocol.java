@@ -18,6 +18,7 @@ public final class StepProtocol {
     public static boolean supports(Event event) {
         return event instanceof Start || event instanceof Resume || event instanceof SetBlockers
                 || event instanceof Cancel || event instanceof Completion
+                || event instanceof SignalAccepted || event instanceof SignalMatched
                 || event instanceof TimerFired || event instanceof Tick || event instanceof NoEffect;
     }
 
@@ -30,6 +31,10 @@ public final class StepProtocol {
             case RESUME -> new Resume();
             case CANCEL -> new Cancel();
             case SET_BLOCKERS -> new SetBlockers(request.getSetBlockers().getBlockersList());
+            case SIGNAL_ACCEPTED -> new SignalAccepted(request.getSignalAccepted().getSignalId(),
+                    request.getSignalAccepted().getType(), request.getSignalAccepted().getValue());
+            case SIGNAL_MATCHED -> new SignalMatched(request.getSignalMatched().getOperationId(),
+                    request.getSignalMatched().getSignalId());
             case TIMER_FIRED -> new TimerFired(request.getTimerFired().getOperationId(), request.getTimerFired().getFiredAt());
             case TICK -> new Tick(request.getTick().getFiredAt(), request.getTick().getExcludedOperationIdsList());
             case NO_EFFECT -> new NoEffect(request.getNoEffect().getOperationId(), request.getNoEffect().getFailure());
@@ -61,6 +66,11 @@ public final class StepProtocol {
             case Cancel ignored -> request.setCancel(Continue.getDefaultInstance());
             case SetBlockers update -> request.setSetBlockers(
                     StepProtos.SetBlockers.newBuilder().addAllBlockers(update.blockers()));
+            case SignalAccepted signal -> request.setSignalAccepted(StepProtos.SignalAccepted.newBuilder()
+                    .setExecutionId(previous.getExecutionId()).setSignalId(signal.id())
+                    .setType(signal.type()).setValue(signal.value()));
+            case SignalMatched match -> request.setSignalMatched(StepProtos.SignalMatched.newBuilder()
+                    .setOperationId(match.operationId()).setSignalId(match.signalId()));
             case TimerFired firing -> request.setTimerFired(StepProtos.TimerFired.newBuilder()
                     .setOperationId(firing.operationId()).setFiredAt(firing.firedAt()));
             case Tick tick -> request.setTick(StepProtos.Tick.newBuilder().setFiredAt(tick.firedAt())
@@ -127,7 +137,7 @@ public final class StepProtocol {
                             dispatch.getArgument(), policy));
                 }
             }
-            if (next.getTimersCount() != 0) {
+            if (next.getTimersCount() != 0 || next.getReceivesCount() != 0) {
                 var ordinals = new java.util.HashMap<String, Long>();
                 next.getOperationsList().forEach(op -> ordinals.put(op.getCommand().getOperationId(), op.getOrdinal()));
                 int priorTimers = previous == null ? 0 : previous.getTimersCount();
@@ -138,6 +148,17 @@ public final class StepProtocol {
                     if (i >= priorTimers) {
                         if (!timer.getWithdrawn()) commands.add(new RegisterTimer(id, timer.getCommand().getDeadlineMillis()));
                     } else if (timer.getWithdrawn() && !previous.getTimers(i).getWithdrawn()) {
+                        commands.add(new Release(id));
+                    }
+                }
+                int priorReceives = previous == null ? 0 : previous.getReceivesCount();
+                for (int i = 0; i < next.getReceivesCount(); i++) {
+                    var receive = next.getReceives(i);
+                    var id = receive.getOperationId();
+                    ordinals.put(id, receive.getOrdinal());
+                    if (i >= priorReceives) {
+                        if (!receive.getWithdrawn()) commands.add(new RegisterReceive(id, receive.getType()));
+                    } else if (receive.getWithdrawn() && !previous.getReceives(i).getWithdrawn()) {
                         commands.add(new Release(id));
                     }
                 }

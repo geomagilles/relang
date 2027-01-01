@@ -336,6 +336,103 @@ class ValuesTest(unittest.TestCase):
 
 
 class ModuleTest(unittest.TestCase):
+    def test_signal_admission_and_delivery_are_separate_events(self):
+        state = step.StepState(module_id="build", execution_id="job", created_at=1,
+                               integer_profile=core.IntegerProfile()._proto())
+        state.checkpoint.awaited_handle_id = "race"
+        state.receives.add(operation_id="withdrawn", type="orders.Approval", withdrawn=True)
+        state.receives.add(operation_id="first", type="orders.Approval")
+        state.receives.add(operation_id="second", type="orders.Approval")
+        state.signals.add(id="other", type="orders.Note")
+        payload = values.Record("orders.Approval", {"approved": True, "reviewer": "Sam"})
+        with patch.object(core, "Native") as native, core.Module(b"code") as module:
+            send = native.return_value.step
+            response = step.StepResponse(state=state, accepted_signal_id="A")
+            value = LocalValue.FromString(values.encode(payload))
+            response.state.signals.add(id="A", type=payload.type_name, value=value)
+            send.return_value = core._frame(response)
+            accepted = module.accept_signal(state.SerializeToString(), "job", "A", payload, now_millis=2)
+            send.assert_called_once()
+            request = step.StepRequest.FromString(send.call_args.args[1][8:])
+            self.assertEqual(request.WhichOneof("event"), "signal_accepted")
+            self.assertEqual(request.signal_accepted, step.SignalAccepted(
+                execution_id="job", signal_id="A", type="orders.Approval", value=value))
+            self.assertEqual(accepted.accepted_signal_id, "A")
+            self.assertEqual(accepted.next_signal_match, core.SignalMatched("A", "first"))
+
+            response.ClearField("accepted_signal_id")
+            response.state.signals[1].consumed_by = "first"
+            response.state.receives[1].resolution_order = 1
+            send.return_value = core._frame(response)
+            matched = module.match_signal(accepted.state, "A", "first", now_millis=3)
+            self.assertEqual(send.call_count, 2)
+            request = step.StepRequest.FromString(send.call_args.args[1][8:])
+            self.assertEqual(request.WhichOneof("event"), "signal_matched")
+            self.assertEqual(request.signal_matched, step.SignalMatched(signal_id="A", operation_id="first"))
+            self.assertIsNone(matched.next_signal_match)
+            self.assertIsNone(matched.accepted_signal_id)
+
+    def test_signal_match_rechecks_eligibility(self):
+        state = step.StepState()
+        state.checkpoint.awaited_handle_id = "race"
+        state.receives.add(operation_id="old", type="Approval", canceled_at=0)
+        state.receives.add(operation_id="new", type="Approval")
+        state.signals.add(id="A", type="Approval")
+        state.signals.add(id="B", type="Approval")
+        self.assertEqual(core._next_signal_match(state), core.SignalMatched("A", "new"))
+        state.reconciliation_ready = True
+        self.assertIsNone(core._next_signal_match(state))
+        state.reconciliation_ready = False
+        state.blockers.append("ResourceLimit")
+        self.assertIsNone(core._next_signal_match(state))
+        state.ClearField("blockers")
+        state.result.long_value = 1
+        self.assertIsNone(core._next_signal_match(state))
+
+    def test_signal_receipt_requires_correlated_durable_state(self):
+        state = step.StepState(module_id="build", execution_id="job", created_at=1,
+                               integer_profile=core.IntegerProfile()._proto())
+        state.start.SetInParent()
+        saved = state.SerializeToString()
+        with patch.object(core, "Native") as native, core.Module(b"code") as module:
+            send = native.return_value.step
+            with self.assertRaises(TypeError):
+                module.accept_signal(saved, "job", "A", 42)
+            with self.assertRaises(ValueError):
+                module.match_signal(saved, "A", " ")
+            send.assert_not_called()
+            for ack in ("", "A", "B"):
+                send.return_value = core._frame(step.StepResponse(state=state, accepted_signal_id=ack))
+                with self.subTest(ack=ack), self.assertRaises(core.LibraryError):
+                    module.accept_signal(saved, "job", "A", values.Record("Approval", {}))
+            value = values.Record("Approval", {"approved": True, "reviewer": "Sam"})
+            state.signals.add(id="A", type="Approval", value=LocalValue.FromString(values.encode(value)))
+            saved = state.SerializeToString()
+            send.return_value = core._frame(step.StepResponse(state=state, accepted_signal_id="A"))
+            reordered = values.Record("Approval", {"reviewer": "Sam", "approved": True})
+            self.assertEqual(module.accept_signal(saved, "job", "A", reordered).state, saved)
+            for different in (False, 1):
+                with self.assertRaises(core.LibraryError):
+                    module.accept_signal(saved, "job", "A",
+                                         values.Record("Approval", {"approved": different, "reviewer": "Sam"}))
+            send.return_value = core._frame(step.StepResponse(event_refused="REJECTED_COMPLETION"))
+            refused = module.accept_signal(saved, "job", "A", values.Record("Approval", {}))
+            self.assertIsNone(refused.accepted_signal_id)
+            self.assertIsNone(refused.state)
+
+    def test_panic_replay_preserves_the_matched_signal_and_time(self):
+        panic = PanicRecord(panic_id="p1.am9i", module="main.re", code="INTEGER_ZERO_DIVISOR",
+                            start_utf16=0, end_utf16=1)
+        message = step.StepResponse(terminal_panic=panic,
+                                    settled_signal=step.SignalMatched(signal_id="A", operation_id="recv"))
+        with self.assertRaises(core.LibraryError):
+            core._response(core._frame(message), core.IntegerProfile(), "job")
+        message.settled_signal.matched_at = 0
+        result = core._response(core._frame(message), core.IntegerProfile(), "job")
+        self.assertEqual(result.settled_signal, core.SignalMatched("A", "recv", 0))
+        self.assertTrue(result.done)
+        self.assertIsNone(result.state)
+
     def test_timer_commands_are_disjoint(self):
         profile = core.IntegerProfile()
         response = step.StepResponse()
@@ -715,6 +812,59 @@ class NativeModuleTest(unittest.TestCase):
     def setUp(self):
         self.directory = Path(os.environ["RELANG_FIXTURES"])
         self.artifact = (self.directory / "queued.rbc").read_bytes()
+
+    def test_early_signal_survives_reopen_and_retains_receipt_after_closure(self):
+        artifact = (self.directory / "approval.rbc").read_bytes()
+        for approved, expected in ((True, "approved"), (False, "declined")):
+            payload = values.Record("Approval", {"approved": approved, "reviewer": "Sam"})
+            with core.Module(artifact) as module:
+                start = module.start("job", defer_start=True)
+                accepted = module.accept_signal(start.state, "job", "A", payload, now_millis=1)
+                self.assertEqual(accepted.position, "start")
+                self.assertEqual(accepted.accepted_signal_id, "A")
+                self.assertIsNone(accepted.next_signal_match)
+            with core.Module(artifact) as module:
+                module.validate(accepted.state)
+                waiting = module.resume(accepted.state, now_millis=2)
+                pair = waiting.next_signal_match
+                self.assertEqual(pair.signal_id, "A")
+                timer, = waiting.timers
+                self.assertEqual(timer.deadline_millis, 86_400_002)
+            with core.Module(artifact) as module:
+                done = module.match_signal(waiting.state, pair.signal_id, pair.operation_id, now_millis=3)
+                self.assertEqual(done.result, expected)
+                self.assertIsNone(done.next_signal_match)
+                self.assertEqual(done.withdrawn_timer_ids, (timer.operation_id,))
+            with core.Module(artifact) as module:
+                replay = module.accept_signal(done.state, "job", "A", payload, now_millis=4)
+                self.assertEqual(replay.state, done.state)
+                self.assertEqual(replay.accepted_signal_id, "A")
+                conflict = values.Record("Approval", {"approved": not approved, "reviewer": "Sam"})
+                for signal_id, value in (("A", conflict), ("B", payload)):
+                    rejected = module.accept_signal(done.state, "job", signal_id, value, now_millis=5)
+                    self.assertEqual(rejected.event_refused, "REJECTED_COMPLETION")
+                    self.assertIsNone(rejected.accepted_signal_id)
+                    self.assertIsNone(rejected.state)
+
+    def test_receiver_budget_rejects_before_reserving_the_signal_id(self):
+        artifact = (self.directory / "signal-budget.rbc").read_bytes()
+        profile = core.IntegerProfile(magnitude_bits=64)
+
+        def reply(n):
+            return values.Record("Reply", {"payload": values.Record("Payload", {"n": n})})
+
+        with core.Module(artifact, profile=profile) as module:
+            waiting = module.start("job")
+            rejected = module.accept_signal(waiting.state, "job", "A", reply(1 << 100))
+            self.assertEqual(rejected.resource_limit, core.ResourceDiagnostic("bits", 64, "signal.payload.n", "reject"))
+            self.assertIsNone(rejected.accepted_signal_id)
+            self.assertIsNone(rejected.state)
+        with core.Module(artifact, profile=profile) as module:
+            accepted = module.accept_signal(waiting.state, "job", "A", reply(42))
+            self.assertEqual(accepted.accepted_signal_id, "A")
+            self.assertEqual(accepted.next_signal_match, core.SignalMatched("A", waiting.awaited_handle_id))
+            done = module.match_signal(accepted.state, "A", waiting.awaited_handle_id)
+            self.assertEqual(done.result, 42)
 
     def test_timer_after_reopen(self):
         artifact = (self.directory / "timer.rbc").read_bytes()

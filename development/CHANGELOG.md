@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### 2027-01-01 — Durable signals and approval deadlines
+
+[041](versions/041-approval-signals/verification.md) adds durable signal delivery to compiled steps.
+Commit a typed message before acknowledging it. A separate event matches
+one eligible receive. Retried IDs keep their original receipts after closure.
+The receiver's saved integer budget applies before admission.
+
 ### 2026-12-31 — HTTP request and business response
 
 [039](versions/039-http-action/verification.md) adds a deterministic GET adapter. A successful response includes status,

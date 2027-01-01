@@ -32,6 +32,42 @@ class ModuleLauncherTest {
     @TempDir Path root;
 
     @Test
+    void cliAcceptsAndMatchesInSeparateProcesses() throws Exception {
+        var file = Path.of("../examples/signals/approval.relang").toAbsolutePath().normalize();
+        var state = root.resolve("state");
+        var store = new CheckpointStore(state, "json");
+        launch(75, file, "--entry", "approval.decide", "--input", CliEvents.START, "--state-out", state.toString());
+        var waiting = store.read();
+        var receive = waiting.state().getAwaitableTable().getAll().values().stream()
+                .filter(h -> h.operation().name().equals("Approval")).findFirst().orElseThrow().getId();
+        var accepted = CliEvents.envelope(CliEvents.EXECUTION, "accept", 1100, "SignalAccepted");
+        accepted.addProperty("signalId", "ticket");
+        accepted.addProperty("signalType", "Approval");
+        accepted.add("value", JsonParser.parseString("""
+                {"$type":"Approval","approved":true,"reviewer":"Sam"}
+                """));
+        var trace = launch(75, file, "--entry", "approval.decide", "--state-in", state.toString(),
+                "--state-out", state.toString(), "--event", accepted.toString(), "--trace");
+        assertTrue(trace.contains("SignalAccepted"), trace);
+        var saved = store.read();
+        assertEquals("", saved.state().toProto().getSignals(0).getConsumedBy());
+        assertEquals(waiting.state().getAwaitedHandleId(), saved.state().getAwaitedHandleId());
+        launch(75, file, "--entry", "approval.decide", "--state-in", state.toString(),
+                "--state-out", state.toString(), "--event", CliEvents.RESUME);
+        assertEquals(saved.revision(), store.read().revision());
+
+        var match = CliEvents.envelope(CliEvents.EXECUTION, "match", 2100, "SignalMatched");
+        match.addProperty("operationId", receive);
+        match.addProperty("signalId", "ticket");
+        var event = Files.writeString(root.resolve("match.json"), match.toString());
+        var result = launch(0, file, "--entry", "approval.decide", "--state-in", state.toString(),
+                "--state-out", state.toString(), "--event", event.toString(), "--trace");
+        assertTrue(result.contains("SignalMatched"), result);
+        assertEquals("approved", store.read().state().terminalResult());
+        assertEquals(receive, store.read().state().toProto().getSignals(0).getConsumedBy());
+    }
+
+    @Test
     void unrelatedHttpModuleRetainsLocalRecordTags() throws Exception {
         var file = Files.writeString(root.resolve("http.relang"), """
                 // boundAction("http.get", url) in a comment does not install an adapter.

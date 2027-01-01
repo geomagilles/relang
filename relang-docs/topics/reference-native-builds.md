@@ -92,6 +92,8 @@ library and compiled module together.
 | Completion | Supply the latest state and one result or failure with its operation ID |
 | Resume | Run a ready start or continuation. |
 | TimerFired | Deliver one [timer firing](reference-step.md#delivering-a-timer) with its registered ID, observed firing time and event clock. |
+| SignalAccepted | Store a typed message and commit the returned state before acknowledging it. |
+| SignalMatched | Deliver [one eligible pair](reference-step.md#delivering-a-signal) by signal ID and receive operation ID. |
 | Tick | Settle eligible action deadlines. Timer registrations stay pending. |
 
 Set `defer_start` to persist a checked start before executing it. The host commits
@@ -110,7 +112,7 @@ execution. Send completions individually, even when two effects finish together.
 
 The [step compiler](reference-step.md) supports `dispatch(action, argument)` and `bodySize(body)`. You can [join](reference-step.md#joining-commands)
 or [race dispatches](reference-step.md#racing-commands) directly.
-Both step and managed hosts accept `timer`. For `request`, use a managed worker. For signals use the JVM worker. See the
+Both step and managed hosts accept `timer`. For `request`, use a managed worker. For signals use the step API or the JVM worker. See the
 [C ABI](https://github.com/geomagilles/relang/blob/specs/relang-native/README.md#shared-library)
 and [runner prototype](https://github.com/geomagilles/relang/blob/specs/experiments/native-runtime/README.md).
 

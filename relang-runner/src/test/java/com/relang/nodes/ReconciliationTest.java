@@ -2,6 +2,7 @@ package com.relang.nodes;
 
 import com.relang.execution.ExecutionProtocol.Envelope;
 import com.relang.execution.ExecutionProtocol.TimerFired;
+import com.relang.execution.ExecutionProtocol.SignalMatched;
 import org.graalvm.polyglot.Source;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -50,6 +51,50 @@ class ReconciliationTest {
         }));
         assertEquals(1, requests.size());
         return requests.getFirst();
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void commitsFreshSignalOnAnotherChannelBehindReadyTimerWinner(String format) throws Exception {
+        var code = """
+                signal Approval { approved: Bool }
+                signal Reminder { n: Int }
+                request("charge", 7, 1, 10s)
+                let approval = receive<Approval>()
+                let other = receive<Reminder>()
+                let winner = await (approval or timer(1s))
+                other.cancel()
+                await receive<Reminder>()
+                """;
+        var first = worker(code, format);
+        var started = first.run(null);
+        var execution = started.revision().executionId();
+        var ids = List.copyOf(started.state().getAwaitableTable().getAll().keySet());
+        var attempt = lose(first, ids.getFirst());
+        now.set(1100);
+        var race = started.state().getAwaitedHandleId();
+        var winner = worker(code, format).fireTimer(ids.get(3));
+        assertEquals(ids.get(3), winner.state().getAwaitableTable().get(race).operation().winner());
+
+        var sender = worker(code, format);
+        var reminder = new ReLangRecord("Reminder", Map.of("n", 7L));
+        var accepted = sender.signal(execution, "fresh", "Reminder", reminder);
+        var paused = worker(code, format);
+        var saved = paused.load();
+        assertEquals(accepted.revision(), saved.revision());
+        assertEquals("", saved.state().toProto().getSignals(0).getConsumedBy());
+        assertEquals(List.of("OutcomeUnknown"), paused.describe(execution).blockers());
+        assertThrows(IllegalStateException.class, () -> paused.submit(saved, new SignalMatched(ids.get(2), "fresh")));
+        assertEquals(saved.revision(), paused.resume(execution).revision());
+        var cleared = paused.confirm(attempt.operationId(), attempt.attemptId(), 42L, "receipt");
+        var table = cleared.state().getAwaitableTable();
+        assertEquals(ids.get(3), table.get(race).operation().winner());
+        assertEquals("requested", table.get(ids.get(2)).cancellationReason());
+        assertEquals("", table.signals().getFirst().consumedBy());
+
+        var resumed = worker(code, format);
+        var done = resumed.run(resumed.load());
+        assertEquals(reminder, done.state().terminalResult());
+        assertEquals(cleared.state().getAwaitedHandleId(), done.state().toProto().getSignals(0).getConsumedBy());
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})

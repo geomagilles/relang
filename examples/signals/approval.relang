@@ -1,0 +1,14 @@
+// Step module: approval.decide []
+signal Approval { approved: Bool, reviewer: String }
+
+fn decide(): String {
+    match await (receive<Approval>() or timer(24h)) {
+        answer: Approval -> if answer.approved { "approved" } else { "declined" },
+        deadline: Timestamp -> "escalated",
+        failure: Failure -> "both failed"
+    }
+}
+// Event: 100 defer deferred
+// Event: 101 accept=A={"$type":"Approval","approved":true,"reviewer":"Sam"} ack=A deferred
+// Event: 102 resume timer(86400102) receive(Approval) wait=race(receive0,timer0)
+// Event: 103 match=A@0 result=approved

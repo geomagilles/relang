@@ -92,6 +92,44 @@ After successful completion, `next` can still deliver a surviving command. A lat
 updates operation evidence while the result stays fixed. A failed result blocks new sends. Only use trusted libraries and local stores. This host provides no external
 I/O, automatic retries or exactly-once delivery guarantee for real effects.
 
+### Accept and match a signal
+
+Use the helper above with the [approval entry](../../examples/signals/approval.relang).
+After `describe`, paste the `operationId` of the waiting receive.
+
+```bash
+store=$(mktemp -d)
+reference_runner create ../../examples/signals/approval.relang "$library" ../../examples/signals approval.decide '[]'
+reference_runner signal approval-1 Approval '{"$type":"Approval","approved":true,"reviewer":"Sam"}'
+reference_runner resume
+reference_runner describe
+read -r receive_id
+reference_runner match approval-1 "$receive_id"
+```
+
+`signal SIGNAL_ID TYPE PAYLOAD_JSON` returns `accepted_signal_id` only after
+the store has committed the typed message. Use the channel's qualified name
+for linked declarations. The receiver's saved integer limits apply. An
+invalid message leaves its ID available. A retry with the same ID, channel
+and payload recovers the acknowledgement even after closure. Reusing an ID
+with another payload or sending a new message to a closed owner fails.
+
+`resume` starts this deferred execution. The early message stays buffered
+until the explicit `match SIGNAL_ID OPERATION_ID`. That event selects the
+oldest eligible message and the oldest pending receive on its channel.
+The host saves the pair and event time before evaluation. Retry that pair
+or call `next` after an interrupted match. Consumption and the resulting
+workflow step commit together. Check `describe` again before the next match
+because the caller can withdraw another receive. An unrelated uncertain
+send can delay the winning continuation and prevent further matches while
+new signals are still accepted.
+
+This run ends with `approved`. A fresh run with `false` ends with
+`declined`. Delivering the 24-hour timer first yields `escalated` and
+withdraws the losing receive. The Java methods are
+`WorkflowRunner.signal(id, signalId, type, value, nowMillis)` and
+`WorkflowRunner.match(id, signalId, operationId, nowMillis)`.
+
 ### Deliver a timer
 
 For `await timer(1m)`, the committed response lists an operation ID and an absolute UTC deadline

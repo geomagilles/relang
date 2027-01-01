@@ -125,6 +125,12 @@ the first successful operand in source order wins that tie. A later
 success cannot replace the decision. When every branch fails, `OrFailed`
 keeps one cause per direct operand, including repeated handles.
 
+For [approval.decide](../examples/signals/approval.relang), use a
+[SignalAccepted event](../relang-docs/topics/reference-cli.md#managed-events)
+to store the message and a separate SignalMatched event to deliver it.
+Preserve the signal ID on retry. Use the receive operation ID for matching,
+even when the program awaits a race. A plain Resume cannot deliver a signal.
+
 Keep a reference to any receive you intend to withdraw. Call `cancel()`
 when the race resumes the workflow to prevent another match. If the
 workflow is waiting elsewhere, the receive can still consume a signal before

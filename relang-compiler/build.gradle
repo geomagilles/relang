@@ -59,6 +59,7 @@ tasks.register('compiledProgramTest', Test) {
     classpath = sourceSets.test.runtimeClasspath
     include '**/CompiledProgramTest.class', '**/CompiledStepTest.class'
     inputs.dir(rootProject.file('examples/bindings'))
+    inputs.dir(rootProject.file('examples/signals'))
     inputs.dir(rootProject.file('conformance/events'))
     def nested = rootProject.file('conformance/durability/nested')
     inputs.dir(nested)

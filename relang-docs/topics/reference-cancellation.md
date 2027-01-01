@@ -66,15 +66,28 @@ handles you no longer need to avoid withdrawing shared work.
 
 ## Keeping the next signal
 
-Use the JVM DurableWorker for [signals](reference-operations.md#signals).
-It withdraws a pending receive even if it has already saved
-the subscription. A withdrawn receive cannot take a later signal.
+Both the JVM worker and a [step host](reference-step.md#delivering-a-signal)
+can withdraw a pending receive after saving the subscription. A withdrawn receive cannot take a later signal.
 
 <code-block lang="text" src="../examples/cancellation/approval.re"/>
 
 The first restart fires the timer. The program cancels both the saved
 receive and one it has just created. After the second restart the host
 delivers `Approval(42)`. Only the new receive can take it.
+
+### Withdrawing a receive with two messages queued
+
+The host has accepted A and B before delivering either. Each channel
+matches its oldest message to its oldest eligible receive. Even with
+two messages available, the host must deliver one and recheck the waits.
+
+<code-block lang="text" src="../examples/signals/withdraw.re"/>
+
+Matching A wakes the program. It withdraws the second receive and
+creates a third. The host commits these changes with the delivery of A.
+After a restart B still belongs to the queue. Its match goes to
+receive 2, counting from zero. Canceling the first receive at this
+point could not put A back in the queue.
 
 ## Checking an external action
 

@@ -12,7 +12,8 @@ from ._native import ClosedError, LibraryError, Native, NativeError
 from ._proto import step_pb2 as step
 from .outcomes import IntegerProfile, Panic, PolicyError, ResourceDiagnostic
 
-__all__ = ["Module", "Response", "Command", "Settlement", "Timer", "TimerFired", "Control", "IntegerProfile", "Panic",
+__all__ = ["Module", "Response", "Command", "Settlement", "Timer", "TimerFired", "SignalMatched",
+           "Control", "IntegerProfile", "Panic",
            "PolicyError", "ResourceDiagnostic", "ClosedError", "LibraryError", "NativeError"]
 
 
@@ -90,6 +91,13 @@ class TimerFired:
 
 
 @dataclass(frozen=True)
+class SignalMatched:
+    signal_id: str
+    operation_id: str
+    matched_at: Optional[int] = None  # retained only for terminal panic replay
+
+
+@dataclass(frozen=True)
 class Settlement:
     operation_id: str
     value: object
@@ -120,6 +128,9 @@ class Response:
     withdrawn_timer_ids: tuple[str, ...] = ()
     settled_timer: Optional[TimerFired] = None
     reconciliation_ready: bool = False
+    accepted_signal_id: Optional[str] = None
+    next_signal_match: Optional[SignalMatched] = None
+    settled_signal: Optional[SignalMatched] = None
 
     @property
     def done(self) -> bool:
@@ -167,7 +178,39 @@ def _panic(record, execution_id) -> Panic:
                  record.record_error if record.HasField("record_error") else None)._check(execution_id)
 
 
-def _response(wire: bytes, profile: IntegerProfile, execution_id: str, validating=False) -> Response:
+def _next_signal_match(state: step.StepState) -> Optional[SignalMatched]:
+    """Project one candidate from the committed queues. The runtime rechecks eligibility."""
+    if not state.HasField("checkpoint") or state.blockers or state.reconciliation_ready:
+        return None
+    oldest = {}
+    for receive in state.receives:
+        if not receive.withdrawn and not receive.resolution_order and not receive.HasField("canceled_at"):
+            oldest.setdefault(values._text(receive.type, name=True), values._text(receive.operation_id, name=True))
+    for signal in state.signals:
+        if not signal.consumed_by and signal.type in oldest:
+            return SignalMatched(values._text(signal.id, name=True), oldest[signal.type])
+    return None
+
+
+def _signal_key(value):
+    """Match Java record and map equality while keeping primitive protobuf tags distinct."""
+    kind = value.WhichOneof("value")
+    if kind in ("record_value", "failure"):
+        record = getattr(value, kind)
+        return kind, record.type_name, tuple(sorted((f.name, _signal_key(f.value)) for f in record.fields))
+    if kind == "map_value":
+        entries = value.map_value.entries
+        return kind, value.map_value.key_kind, tuple(sorted((e.key.SerializeToString(), _signal_key(e.value))
+                                                            for e in entries))
+    if kind == "product_value":
+        return kind, tuple(map(_signal_key, value.product_value.components))
+    if kind == "list_value":
+        return kind, tuple(map(_signal_key, value.list_value.elements))
+    return kind, value.SerializeToString()
+
+
+def _response(wire: bytes, profile: IntegerProfile, execution_id: str, validating=False,
+              *, admission: Optional[step.SignalAccepted] = None) -> Response:
     try:
         if wire[:4] != b"RLS3" or int.from_bytes(wire[4:8], "big") != len(wire) - 8:
             raise ValueError("Invalid ABI 3 frame")
@@ -205,6 +248,24 @@ def _response(wire: bytes, profile: IntegerProfile, execution_id: str, validatin
         if len({s.operation_id for s in settlements}) != len(settlements):
             raise ValueError("Duplicate settlement")
         fields.discard("settled_actions")
+        if admission is not None:
+            receipts = [s for s in message.state.signals if s.id == admission.signal_id]
+            if (fields != {"state", "accepted_signal_id"} or settlements
+                    or message.accepted_signal_id != admission.signal_id
+                    or message.state.execution_id != admission.execution_id
+                    or len(receipts) != 1 or receipts[0].type != admission.type
+                    or receipts[0].value.record_value.type_name != admission.type
+                    or _signal_key(receipts[0].value) != _signal_key(admission.value)):
+                raise ValueError("Missing or mismatched signal acknowledgement")
+            fields.remove("accepted_signal_id")
+        if fields == {"terminal_panic", "settled_signal"} and not settlements:
+            event = message.settled_signal
+            if not event.HasField("matched_at"):
+                raise ValueError("Missing signal matching time")
+            match = SignalMatched(values._text(event.signal_id, name=True),
+                                  values._text(event.operation_id, name=True), event.matched_at)
+            return Response(wire, execution_id, "panic", panic=_panic(message.terminal_panic, execution_id),
+                            settled_signal=match)
         if fields == {"terminal_panic", "settled_timer"} and not settlements:
             event = message.settled_timer
             if not event.HasField("fired_at"):
@@ -238,6 +299,8 @@ def _response(wire: bytes, profile: IntegerProfile, execution_id: str, validatin
             timers=timers,
             withdrawn_timer_ids=withdrawn,
             reconciliation_ready=state.reconciliation_ready,
+            accepted_signal_id=message.accepted_signal_id or None,
+            next_signal_match=_next_signal_match(state),
             execution_id=state.execution_id,
             module_id=state.module_id,
             created_at=state.created_at,
@@ -334,7 +397,8 @@ class Module:
     def _send(self, request: step.StepRequest) -> Response:
         request.integer_profile.CopyFrom(self._profile._proto())
         wire = self._native.step(self._handle, _frame(request))
-        return _response(wire, self._profile, request.start or request.state.execution_id, request.validate_only)
+        return _response(wire, self._profile, request.start or request.state.execution_id, request.validate_only,
+                         admission=request.signal_accepted if request.HasField("signal_accepted") else None)
 
     def start(self, execution_id: str, arguments: Sequence[object] = (), *, now_millis: int = 0,
               control: Control = Control(), defer_start: bool = False, validate_only: bool = False) -> Response:
@@ -358,6 +422,27 @@ class Module:
         request = _event(state, now_millis, self._profile, control)
         request.completion.operation_id = values._text(operation_id, name=True)
         request.completion.value.ParseFromString(values._encode(value, _STEP_VALUE_DEPTH))
+        return self._send(request)
+
+    def accept_signal(self, state: bytes, execution_id: str, signal_id: str, value: values.Record, *,
+                      now_millis: int = 0, control: Optional[Control] = None) -> Response:
+        """Queue a typed signal. Commit the returned state before acknowledging accepted_signal_id."""
+        if not isinstance(value, values.Record):
+            raise TypeError("Expected a signal record")
+        request = _event(state, now_millis, self._profile, control)
+        event = request.signal_accepted
+        event.execution_id = values._text(execution_id, name=True)
+        event.signal_id = values._text(signal_id, name=True)
+        event.type = values._text(value.type_name, name=True)
+        event.value.ParseFromString(values._encode(value, _STEP_VALUE_DEPTH))
+        return self._send(request)
+
+    def match_signal(self, state: bytes, signal_id: str, operation_id: str, *,
+                     now_millis: int = 0, control: Optional[Control] = None) -> Response:
+        """Consume one eligible pair and commit its resulting continuation together."""
+        request = _event(state, now_millis, self._profile, control)
+        request.signal_matched.signal_id = values._text(signal_id, name=True)
+        request.signal_matched.operation_id = values._text(operation_id, name=True)
         return self._send(request)
 
     def fire_timer(self, state: bytes, operation_id: str, fired_at: int, *, now_millis: int,

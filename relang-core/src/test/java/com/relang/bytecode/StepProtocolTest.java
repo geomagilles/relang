@@ -240,11 +240,25 @@ class StepProtocolTest {
     }
 
     @Test
+    void signalPairRoundTripsAsSeparateProtocolEvents() throws IOException {
+        var program = StepProgram.load(StepProgram.compile("signal Go {} await (receive<Go>() or timer(1s))"));
+        var first = apply(program, null, START, 0);
+        var receive = assertInstanceOf(RegisterReceive.class, first.commands().getFirst());
+        var timer = assertInstanceOf(RegisterTimer.class, first.commands().getLast());
+        var value = com.relang.nodes.StateValueCodec.toProto(new com.relang.nodes.ReLangRecord("Go", java.util.Map.of()));
+        var accepted = apply(program, first.state(), new SignalAccepted("A", "Go", value), 2);
+        assertTrue(accepted.commands().isEmpty());
+        assertTrue(accepted.state().hasCheckpoint());
+        var done = apply(program, accepted.state(), new SignalMatched(receive.operationId(), "A"), 3);
+        assertEquals(value, done.state().getResult());
+        assertEquals(List.of(new Release(timer.operationId())), done.commands());
+    }
+
+    @Test
     void compiledEventsNeverSilentlyDiscardUnsupportedData() throws IOException {
         var program = StepProgram.load(StepProgram.compile("await dispatch(\"load\", 1);"));
         var saved = apply(program, null, START, 0).state();
-        for (var unsupported : List.<Event>of(new SignalAccepted("id", "Ok", number(1)),
-                new SignalMatched("op", "id"), new Confirmed("op", "a", number(1), "receipt"),
+        for (var unsupported : List.<Event>of(new Confirmed("op", "a", number(1), "receipt"),
                 new Invalidated("op", "a", "proof", true, true), new Withdrawn("op", "a"))) {
             assertFalse(supports(unsupported));
             assertInstanceOf(Rejected.class, step(program, saved, unsupported, 1));

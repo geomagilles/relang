@@ -14,6 +14,8 @@ import com.relang.nodes.ReLangRecord;
 import com.relang.proto.StepProtos.Continue;
 import com.relang.proto.StepProtos.Control;
 import com.relang.proto.StepProtos.Dispatch;
+import com.relang.proto.StepProtos.SignalAccepted;
+import com.relang.proto.StepProtos.SignalMatched;
 import com.relang.proto.StepProtos.StepState;
 import com.relang.proto.StepProtos.TimerFired;
 import com.relang.proto.ResumableStateProtos.LocalValue;
@@ -199,6 +201,7 @@ class DocumentationTest {
         }
         var commands = new ArrayList<Dispatch>();
         var timerIds = new ArrayList<String>();
+        var receiveIds = new ArrayList<String>();
         StepState state = null;
         var lines = source.lines().dropWhile(line -> !line.startsWith("// Event: ")).toList();
         assertFalse(lines.isEmpty(), "Missing event trace");
@@ -208,7 +211,19 @@ class DocumentationTest {
             var request = state == null ? start : StepRequest.newBuilder().setState(state);
             request.setNowMillis(Long.parseLong(event[0]));
             if (state == null) {
-                assertEquals("start", event[1]);
+                if (event[1].equals("defer")) request.setDeferStart(true);
+                else assertEquals("start", event[1]);
+            } else if (event[1].startsWith("accept=")) {
+                var parts = event[1].split("=", 3);
+                var value = assertInstanceOf(ReLangRecord.class,
+                        ModuleLaunch.arguments("[" + parts[2] + "]").getFirst());
+                request.setSignalAccepted(SignalAccepted.newBuilder().setExecutionId(state.getExecutionId())
+                        .setSignalId(parts[1]).setType(value.getTypeName()).setValue(StateValueCodec.toProto(value)));
+            } else if (event[1].startsWith("match=")) {
+                var parts = event[1].substring("match=".length()).split("@", 2);
+                request.setSignalMatched(SignalMatched.newBuilder().setSignalId(parts[0])
+                        .setOperationId(receiveIds.get(Integer.parseInt(parts[1]))));
+                assertEquals(StepProgram.nextSignal(state), request.getSignalMatched(), line);
             } else if (event[1].startsWith("fire=")) {
                 var firing = event[1].substring("fire=".length()).split("@", 2);
                 request.setTimerFired(TimerFired.newBuilder()
@@ -251,7 +266,28 @@ class DocumentationTest {
                 timerIds.add(timer.getOperationId());
                 trace.add("timer(" + timer.getDeadlineMillis() + ")");
             }
-            if (state.hasResult()) trace.add("result=" + StateValueCodec.fromProto(state.getResult(), null));
+            if (request.hasSignalAccepted()) {
+                var accepted = request.getSignalAccepted();
+                assertEquals(accepted.getSignalId(), response.getAcceptedSignalId(), line);
+                assertEquals(request.getState().getCheckpoint(), state.getCheckpoint(), line);
+                var queued = state.getSignalsList().getLast();
+                assertEquals(accepted.getSignalId(), queued.getId(), line);
+                assertEquals(accepted.getValue(), queued.getValue(), line);
+                assertTrue(queued.getConsumedBy().isEmpty(), line);
+                trace.add("ack=" + response.getAcceptedSignalId());
+            }
+            if (request.hasSignalMatched()) {
+                var match = request.getSignalMatched();
+                assertTrue(state.getSignalsList().stream().anyMatch(s -> s.getId().equals(match.getSignalId())
+                        && s.getConsumedBy().equals(match.getOperationId())), line);
+            }
+            for (int i = receiveIds.size(); i < state.getReceivesCount(); i++) {
+                var receive = state.getReceives(i);
+                receiveIds.add(receive.getOperationId());
+                trace.add("receive(" + receive.getType() + ")");
+            }
+            if (state.hasStart()) trace.add("deferred");
+            else if (state.hasResult()) trace.add("result=" + StateValueCodec.fromProto(state.getResult(), null));
             else if (state.hasCanceled()) trace.add("canceled");
             else {
                 assertTrue(state.hasCheckpoint());
@@ -262,14 +298,14 @@ class DocumentationTest {
                 if (state.getReconciliationReady()) {
                     var decision = join.orElseThrow();
                     assertTrue(decision.getResolutionOrder() > 0);
-                    trace.add("ready=" + commandIndex(commands, timerIds, decision.getWinner()));
+                    trace.add("ready=" + commandIndex(commands, timerIds, receiveIds, decision.getWinner()));
                 } else if (join.isPresent()) {
                     assertEquals(0, join.get().getResolutionOrder());
                     var kind = join.get().getRace() ? "race" : "join";
                     trace.add("wait=" + kind + "(" + String.join(",", join.get().getChildrenList().stream()
-                            .map(id -> commandIndex(commands, timerIds, id)).toList()) + ")");
+                            .map(id -> commandIndex(commands, timerIds, receiveIds, id)).toList()) + ")");
                 } else {
-                    trace.add("wait=" + commandIndex(commands, timerIds, awaited));
+                    trace.add("wait=" + commandIndex(commands, timerIds, receiveIds, awaited));
                 }
             }
             assertEquals(event[2], String.join(" ", trace), line);
@@ -277,7 +313,10 @@ class DocumentationTest {
         assertTrue(state.hasResult() || state.hasCanceled(), "Incomplete trace");
     }
 
-    private static String commandIndex(List<Dispatch> commands, List<String> timerIds, String id) {
+    private static String commandIndex(List<Dispatch> commands, List<String> timerIds,
+                                       List<String> receiveIds, String id) {
+        int receive = receiveIds.indexOf(id);
+        if (receive >= 0) return "receive" + receive;
         int timer = timerIds.indexOf(id);
         if (timer >= 0) return "timer" + timer;
         for (int i = 0; i < commands.size(); i++) {

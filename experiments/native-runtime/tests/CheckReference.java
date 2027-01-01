@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.Strictness;
 import com.google.protobuf.TextFormat;
 import com.relang.bytecode.StepProgram;
+import com.relang.bytecode.StepWire;
 import com.relang.bytecode.StepException;
 import com.relang.module.ModuleBundle;
 import com.relang.nodes.HttpBinding;
@@ -1139,6 +1140,260 @@ public record CheckReference(Path store, String library) {
         return (ReLangRecord) failure.member("actionError");
     }
 
+    private static LocalValue signal(String type, String field, Object value) {
+        return StateValueCodec.toProto(new ReLangRecord(type, Map.of(field, value)));
+    }
+
+    private void earlyApproval() throws Throwable {
+        var root = Path.of("../../examples/signals");
+        var file = root.resolve("approval.relang").toString();
+        var id = "early-approval";
+        var approval = """
+                {"$type":"Approval","approved":true,"reviewer":"Sam"}
+                """;
+        var input = StateValueCodec.toProto(new ReLangRecord("Approval", Map.of("approved", true, "reviewer", "Sam")));
+        var before = cli(id, "create", file, library, root.toString(), "approval.decide", "[]");
+        var manifest = CheckManifest.readManifest(store, id);
+        try (var host = new WorkflowRunner(store)) {
+            try {
+                host.signal("absent", "a", "Approval", input, 1);
+                throw new AssertionError("Accepted signal for an unknown execution");
+            } catch (WorkflowStore.UnknownExecution expected) {
+                check(expected.getMessage().contains("absent"), expected);
+            }
+            // Stop before publication, then immediately after publication without observing an acknowledgement.
+            for (var phase : List.of("before", "after")) {
+                var crash = new IllegalStateException(phase);
+                WorkflowStore.commitProbe = point -> {
+                    if (point.equals(phase + "-manifest-commit")) throw crash;
+                };
+                try {
+                    host.signal(id, "a", "Approval", input, 1);
+                    throw new AssertionError("Premature acknowledgement");
+                } catch (IllegalStateException expected) {
+                    if (expected != crash) throw expected;
+                } finally {
+                    WorkflowStore.commitProbe = ignored -> {};
+                }
+                if (phase.equals("before")) {
+                    check(host.read(id).response().equals(before) && CheckManifest.readManifest(store, id).equals(manifest), id);
+                }
+            }
+        }
+        var accepted = cli(id, "status");
+        check(accepted.getState().hasStart() && accepted.getState().getSignalsCount() == 1
+                && accepted.getState().getReceivesCount() == 0 && accepted.getAcceptedSignalId().isEmpty(), accepted);
+        var buffered = CheckManifest.readManifest(store, id).getAsJsonArray("inputs").get(0).getAsJsonObject();
+        check(buffered.get("state").getAsString().equals("buffered")
+                && buffered.get("deliveryId").getAsString().equals("a"), buffered);
+        var retry = cli(id, "signal", "a", "Approval", approval);
+        check(retry.getAcceptedSignalId().equals("a") && retry.getState().equals(accepted.getState()), retry);
+        var waiting = cli(id, "resume");
+        var receive = waiting.getState().getReceives(0).getOperationId();
+        check(waiting.getTimers(0).getDeadlineMillis() == 86_400_000 && waiting.getState().getSignals(0).getConsumedBy().isEmpty()
+                && cli(id, "next").equals(waiting), waiting);
+        check(!output(id, "describe").contains("Sam"), "Signal payload in description");
+        var done = cli(id, "match", "a", receive);
+        check(done.getState().getResult().getStringValue().equals("approved")
+                && done.getState().getSignals(0).getConsumedBy().equals(receive)
+                && done.getState().getTimers(0).getWithdrawn(), done);
+        var closed = CheckManifest.readManifest(store, id);
+        var inputs = closed.getAsJsonArray("inputs");
+        check(inputs.size() == 2 && inputs.get(1).getAsJsonObject().get("kind").getAsString().equals("match"), inputs);
+        for (var item : inputs) {
+            var event = item.getAsJsonObject();
+            check(event.get("state").getAsString().equals("consumed") && event.get("deliveryId").getAsString().equals("a"), event);
+        }
+        check(cli(id, "signal", "a", "Approval", approval).getAcceptedSignalId().equals("a")
+                && cli(id, "match", "a", receive).equals(done), id);
+        for (var key : List.of("a", "new")) {
+            try {
+                ReferenceRunner.run(5, store.toString(), id, "signal", key, "Approval", approval.replace("true", "false"));
+                throw new AssertionError("Accepted a new or conflicting signal after closure");
+            } catch (IllegalArgumentException expected) {
+                check(CheckManifest.readManifest(store, id).equals(closed), id);
+            }
+        }
+
+        for (var decision : List.of("declined", "escalated", "canceled")) {
+            var run = "approval-" + decision;
+            var step = cli(run, "start", file, library, root.toString(), "approval.decide", "[]");
+            var key = step.getState().getReceives(0).getOperationId();
+            if (decision.equals("declined")) {
+                var receipt = cli(run, "signal", "b", "Approval", approval.replace("true", "false"));
+                check(StepWire.response(StepWire.frame(receipt)).equals(receipt)
+                        && receipt.getAcceptedSignalId().equals("b"), receipt);
+                var stored = cli(run, "status");
+                check(stored.getState().equals(receipt.getState()) && stored.getAcceptedSignalId().isEmpty()
+                        && stored.getTimersList().equals(step.getTimersList()), stored);
+                check(cli(run, "match", "b", key).getState().getResult().getStringValue().equals(decision), run);
+            } else if (decision.equals("escalated")) {
+                cli(run, "fire", step.getTimers(0).getOperationId(), "86400000", "86400000");
+                var end = cli(run, "next").getState();
+                check(end.getResult().getStringValue().equals(decision) && end.getReceives(0).getWithdrawn(), end);
+            } else {
+                check(cli(run, "cancel").getState().getReceives(0).getWithdrawn(), run);
+            }
+        }
+    }
+
+    private void signalBudget() throws Throwable {
+        var id = "signal-budget";
+        var types = """
+                type Data { n: Int }
+                signal Reply { data: Data }
+                """;
+        var code = """
+                import Reply from messages
+                fn queryValue(): Int | Failure {
+                    let result = await receive<Reply>() catch return
+                    result.data.n
+                }
+                """;
+        var bundle = new ModuleBundle("query", Map.of("query", code, "messages", types));
+        var file = Files.write(store.resolve("signal-budget.rbc"), StepProgram.compileModule(bundle, "query.queryValue"));
+        try (var host = new WorkflowRunner(store)) {
+            host.setDefaultRuntime(Path.of(library));
+            host.setDefaultProfile(com.relang.nodes.IntegerLimits.defaults().toBuilder().setMagnitudeBits(64).build());
+            host.start(id, file, 1);
+        }
+        var before = CheckManifest.readManifest(store, id);
+        try (var host = new WorkflowRunner(store)) {
+            var wide = new com.relang.nodes.WideInt(java.math.BigInteger.ONE.shiftLeft(100));
+            try {
+                host.signal(id, "n", "messages.Reply", signal("messages.Reply", "data", new ReLangRecord("messages.Data", Map.of("n", wide))), 2);
+                throw new AssertionError("Oversized signal accepted");
+            } catch (com.relang.nodes.IntegerLimits.Breach expected) {
+                var d = expected.diagnostic();
+                check(d.getDisposition().equals("reject") && d.getLocation().equals("signal.data.n") && d.getBound() == 64, d);
+            }
+            for (var invalid : List.of(
+                    signal("messages.Reply", "data", new ReLangRecord("messages.Data", Map.of("n", 42.0))),
+                    signal("Reply", "data", new ReLangRecord("messages.Data", Map.of("n", 42L))))) {
+                try {
+                    host.signal(id, "n", "messages.Reply", invalid, 3);
+                    throw new AssertionError("Wrong typed signal accepted");
+                } catch (IllegalArgumentException expected) {
+                    check(CheckManifest.readManifest(store, id).equals(before), id);
+                }
+            }
+        }
+        try (var host = new WorkflowRunner(store)) {
+            var payload = signal("messages.Reply", "data", new ReLangRecord("messages.Data", Map.of("n", 42L)));
+            var receipt = host.signal(id, "n", "messages.Reply", payload, 4).response();
+            check(receipt.getAcceptedSignalId().equals("n") && receipt.getState().getSignalsCount() == 1, receipt);
+            var pair = StepProgram.nextSignal(receipt.getState());
+            var result = host.match(id, "n", pair.getOperationId(), 5).response();
+            check(result.getState().getResult().getLongValue() == 42, result);
+        }
+    }
+
+    private void signalWithdrawal() throws Throwable {
+        var id = "signal-withdraw";
+        var pending = start(id, """
+                signal Notice { n: Int }
+                let first = receive<Notice>()
+                let second = receive<Notice>()
+                await first
+                second.cancel()
+                await receive<Notice>()
+                """);
+        var first = pending.getState().getReceives(0).getOperationId();
+        var second = pending.getState().getReceives(1).getOperationId();
+        try (var host = new WorkflowRunner(store)) {
+            host.signal(id, "a", "Notice", signal("Notice", "n", 1L), 11);
+            host.signal(id, "b", "Notice", signal("Notice", "n", 2L), 12);
+            for (var invalid : List.of(List.of("a", second), List.of("b", first))) {
+                try {
+                    host.match(id, invalid.getFirst(), invalid.getLast(), 13);
+                    throw new AssertionError("Out-of-order match");
+                } catch (IllegalArgumentException expected) {
+                    check(!host.hasQueuedReply(id), id);
+                }
+            }
+            var crash = new IllegalStateException("before match commit");
+            var commits = new java.util.concurrent.atomic.AtomicInteger();
+            WorkflowStore.commitProbe = point -> {
+                if (point.equals("before-manifest-commit") && commits.incrementAndGet() == 2) throw crash;
+            };
+            try {
+                host.match(id, "a", first, 14);
+                throw new AssertionError("Missing match crash");
+            } catch (IllegalStateException expected) {
+                if (expected != crash) throw expected;
+            } finally {
+                WorkflowStore.commitProbe = ignored -> {};
+            }
+        }
+        var prior = cli(id, "status").getState();
+        check(prior.getSignals(0).getConsumedBy().isEmpty() && prior.getReceivesCount() == 2, prior);
+        var replay = cli(id, "match", "a", first).getState();
+        check(replay.getSignals(0).getConsumedBy().equals(first) && replay.getReceives(1).getCanceledAt() == 14
+                && replay.getSignals(1).getConsumedBy().isEmpty(), replay);
+        var third = replay.getReceives(2).getOperationId();
+        var done = cli(id, "match", "b", third).getState();
+        check(done.getSignals(1).getConsumedBy().equals(third) && done.getResult().equals(signal("Notice", "n", 2L)), done);
+    }
+
+    private void signalPanic() throws Throwable {
+        var id = "signal-panic";
+        var pending = start(id, """
+                signal Divisor { n: Int }
+                let divisor = await receive<Divisor>() catch return
+                100 / divisor.n
+                """);
+        var key = pending.getState().getReceives(0).getOperationId();
+        var value = signal("Divisor", "n", 0L);
+        try (var host = new WorkflowRunner(store)) {
+            host.signal(id, "zero", "Divisor", value, 11);
+            var done = host.match(id, "zero", key, 12).response();
+            check(done.getState().hasPanic() && done.getState().getSignals(0).getConsumedBy().equals(key), done);
+        }
+        try (var host = new WorkflowRunner(store)) {
+            var again = host.signal(id, "zero", "Divisor", value, 13).response();
+            check(again.getAcceptedSignalId().equals("zero") && again.getState().hasPanic(), again);
+            check(host.match(id, "zero", key, 14).response().getState().equals(again.getState()), id);
+        }
+    }
+
+    private void signalReconciliation() throws Throwable {
+        var id = "signal-reconcile";
+        var pending = start(id, """
+                signal Approval { approved: Bool }
+                signal Reminder { n: Int }
+                dispatch("charge", 7)
+                let approval = receive<Approval>()
+                let other = receive<Reminder>()
+                await (approval or timer(1ms))
+                other.cancel()
+                await receive<Reminder>()
+                """);
+        var charge = pending.getCommands(0);
+        var timer = pending.getTimers(0).getOperationId();
+        var old = pending.getState().getReceives(1).getOperationId();
+        try (var host = new WorkflowRunner(store)) {
+            loseReply(host, id, charge.getOperationId());
+            host.enqueueTimer(id, timer, 20, 21);
+            check(host.processNext(id).response().getState().getReconciliationReady(), id);
+            check(host.signal(id, "m", "Reminder", signal("Reminder", "n", 8L), 22)
+                    .response().getAcceptedSignalId().equals("m"), id);
+            try {
+                host.match(id, "m", old, 23);
+                throw new AssertionError("Matched before running the timer winner");
+            } catch (IllegalArgumentException expected) {
+                check(!host.hasQueuedReply(id), id);
+            }
+        }
+        try (var host = new WorkflowRunner(store)) {
+            var ready = reconcile(host, id, echo(charge), 24).getState();
+            check(ready.getJoins(0).getWinner().equals(timer) && ready.getReceives(1).getWithdrawn()
+                    && ready.getSignals(0).getConsumedBy().isEmpty(), ready);
+            var fresh = ready.getReceives(2).getOperationId();
+            var done = host.match(id, "m", fresh, 25).response().getState();
+            check(done.getSignals(0).getConsumedBy().equals(fresh) && done.getReceives(0).getWithdrawn(), done);
+        }
+    }
+
     private void httpGet() throws Throwable {
         var root = Path.of("../../examples/bindings");
         var source = root.resolve("fetch.relang");
@@ -1293,6 +1548,11 @@ public record CheckReference(Path store, String library) {
         host.namedEntry();
         host.linkedActions();
         host.httpGet();
+        host.earlyApproval();
+        host.signalBudget();
+        host.signalWithdrawal();
+        host.signalPanic();
+        host.signalReconciliation();
         host.reconciliation();
         host.fencedVerdicts();
         host.retryAfterFence();

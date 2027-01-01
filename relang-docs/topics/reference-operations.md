@@ -190,12 +190,10 @@ a second effect. See [reconciling an uncertain request](explanation-runtime-vers
 
 ## Signals
 
-Declare the payload with `signal Approval { id: Int }`. In a JVM
-`DurableWorker`, `receive<Approval>()` creates a wait for a matching
-record. The worker matches signals in arrival order. [Reconciliation can delay matching](reference-recovery.md#signals-during-reconciliation). A receive does
-not send a request. The [native managed API](reference-native-builds.md#managed-runner)
-rejects scripts with a receive when opening a session.
-[Cancel a receive](reference-cancellation.md#keeping-the-next-signal) to leave the next signal for another wait.
+Use a signal when another system can send a message before or after
+the program starts waiting. Declare its record with `signal`. Calling
+`receive<Approval>()` creates a handle for one incoming approval.
+The call returns immediately. Reading it with `await` can suspend.
 
 The worker in this example delivers `Approval(42)` after the program
 suspends. The function propagates a [failure](reference-failures.md)
@@ -209,6 +207,47 @@ same fields cannot be used there. Change `type` to `signal` when
 the record represents an incoming message.
 
 <code-block lang="text" src="../examples/operations/invalid-signal.re"/>
+
+### Waiting up to a day for approval
+
+Start `approval.decide` with no arguments. The trace shows an early
+approval. The host saves the start, accepts message A and runs the
+entry. The first wait still suspends. Only a separate match delivers A.
+
+<code-block lang="text" src="../examples/signals/approval.relang"/>
+
+The two [constructor calls](reference-records.md) `Approval(true, "Sam")`
+and `Approval(reviewer: "Sam", approved: true)` create the same value.
+Neither sends a message. The host provides that value and a stable
+message ID. In a linked program the declaring module identifies the
+channel. An import alias does not create another queue.
+
+The receive is created first, then the timer. The 24 hours start when
+the timer is created, at 102 ms in the trace. The first successful
+delivery wins the [race](reference-coordination.md).
+
+| What happens first | Result |
+| --- | --- |
+| The host matches an approval with `approved` equal to `true` | `approved` |
+| The host matches an approval with `approved` equal to `false` | `declined` |
+| The host delivers the timer firing at or after 86400102 ms | `escalated` |
+
+A decline is a successful delivery. A buffered message alone cannot
+win, and passing the deadline alone cannot fire the timer. Finishing
+the execution releases the other wait. If the program continues, a
+losing receive can still consume a message. [Cancel it](reference-cancellation.md#keeping-the-next-signal)
+before the next suspension if the message belongs to another wait.
+
+If one branch fails, the other can still succeed. When both fail the
+race yields `OrFailed`. The next example forces that outcome by
+withdrawing both waits after a short timer fires.
+
+<code-block lang="text" src="../examples/signals/withdraw-both.re"/>
+
+Use the [file launcher](reference-cli.md#managed-events), the JVM worker
+or a [step host](reference-step.md#delivering-a-signal). The
+[native managed API](reference-native-builds.md#managed-runner)
+rejects scripts with a receive when opening a session.
 
 ## Sending data across a boundary
 

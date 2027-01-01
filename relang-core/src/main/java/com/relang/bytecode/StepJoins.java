@@ -81,6 +81,10 @@ final class StepJoins {
             children.put(timer.getCommand().getOperationId(),
                     new Child(timer.getOrdinal(), timer.getResolutionOrder(), timer.hasCanceledAt()));
         }
+        for (var receive : state.getReceivesList()) {
+            children.put(receive.getOperationId(),
+                    new Child(receive.getOrdinal(), receive.getResolutionOrder(), receive.hasCanceledAt()));
+        }
         var live = state.getCheckpoint().getAwaitablesMap();
         long previous = -1;
         for (var join : state.getJoinsList()) {

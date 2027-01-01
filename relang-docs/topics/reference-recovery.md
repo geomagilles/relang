@@ -209,10 +209,14 @@ delivery history without changing the owner outcome.
 ## Signals during reconciliation
 
 Signal acceptance and matching are separate events. If a continuation is ready
-but an uncertain attempt prevents it from running, the JVM worker can still
-accept incoming signals. It defers matching until the continuation runs or
-closes. The signal has arrived even if a waiting receiver has not advanced.
-Keep its original identity and preserve arrival order.
+but an uncertain attempt prevents it from running, the JVM worker and the
+[step host](reference-step.md#delivering-a-signal) can still accept messages.
+They defer matching on every channel, even after restart. For example,
+suppose a 24-hour timer wins while a payment attempt remains uncertain.
+The host can acknowledge a new approval after storing it. When the last
+uncertainty clears, run the ready caller first. It can withdraw the
+receive before the host considers the approval. Closing the execution
+ends delivery. Keep the receipt so a retry can recover the acknowledgement.
 
 ## Resource limits and panic
 

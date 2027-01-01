@@ -402,7 +402,14 @@ final class WorkflowStore {
         commitProbe.accept("after-manifest-commit");
     }
 
+    static String deliveryId(QueuedReply event) {
+        if (event.hasSignalAccepted()) return event.getSignalAccepted().getSignalId();
+        if (event.hasSignalMatched()) return event.getSignalMatched().getSignalId();
+        return event.getEventId();
+    }
+
     static String operationId(QueuedReply event) {
+        if (event.hasSignalMatched()) return event.getSignalMatched().getOperationId();
         return event.hasTimerFired() ? event.getTimerFired().getOperationId() : event.getCompletion().getOperationId();
     }
 
@@ -496,8 +503,8 @@ final class WorkflowStore {
             var result = new JsonObject();
             result.addProperty("id", "ResourceLimit/" + index);
             result.addProperty("reason", "ResourceLimit");
-            result.addProperty("operationId", reply != null && (reply.hasCompletion() || reply.hasTimerFired()) ? operationId(reply) : null);
-            result.addProperty("deliveryId", reply == null ? null : reply.getEventId());
+            result.addProperty("operationId", reply != null && (reply.hasCompletion() || reply.hasTimerFired() || reply.hasSignalMatched()) ? operationId(reply) : null);
+            result.addProperty("deliveryId", reply == null ? null : deliveryId(reply));
             result.add("diagnostic", detail);
             result.add("policy", null);
             return result;
@@ -592,11 +599,13 @@ final class WorkflowStore {
             check(through >= 0 && through <= ledger.size());
             var input = new JsonObject();
             input.addProperty("ordinal", Integer.toString(index));
-            input.addProperty("kind", event.getNoEffect() ? "no_effect" : event.hasCompletion() ? "reply" : event.hasTick() ? "tick" : event.hasTimerFired() ? "timer" : "resume");
+            input.addProperty("kind", event.hasSignalAccepted() ? "signal" : event.hasSignalMatched() ? "match"
+                    : event.getNoEffect() ? "no_effect" : event.hasCompletion() ? "reply"
+                    : event.hasTick() ? "tick" : event.hasTimerFired() ? "timer" : "resume");
             input.addProperty("acceptedAt", Long.toString(event.getAcceptedAt()));
             input.addProperty("ledgerThrough", Integer.toString(through));
-            input.addProperty("operationId", event.hasCompletion() || event.hasTimerFired() ? operationId(event) : null);
-            input.addProperty("deliveryId", event.getEventId());
+            input.addProperty("operationId", event.hasCompletion() || event.hasTimerFired() || event.hasSignalMatched() ? operationId(event) : null);
+            input.addProperty("deliveryId", deliveryId(event));
             input.addProperty("eventId", event.getEventId());
             input.addProperty("emittedAt", Long.toString(event.getNowMillis()));
             if (original != null) {
@@ -612,9 +621,12 @@ final class WorkflowStore {
             var body = blob(event.getNoEffect() ? com.relang.proto.StepProtos.NoEffect.newBuilder()
                     .setOperationId(operationId(event)).setFailure(event.getCompletion().getValue()).build().toByteArray()
                     : event.hasCompletion() ? event.getCompletion().toByteArray()
+                    : event.hasSignalAccepted() ? event.getSignalAccepted().toByteArray()
+                    : event.hasSignalMatched() ? Long.toString(signalOrdinals.get(deliveryId(event))).getBytes(UTF_8)
                     : event.hasTimerFired() ? event.getTimerFired().toByteArray() : new byte[0]);
             input.add("body", body);
-            input.addProperty("state", rejected ? "rejected" : consumed ? "consumed" : "pending");
+            var buffered = event.hasSignalAccepted() && bufferedSignals.contains(deliveryId(event));
+            input.addProperty("state", rejected ? "rejected" : buffered ? "buffered" : consumed ? "consumed" : "pending");
             input.addProperty("rejection", rejected ? event.getRejection() : null);
             input.addProperty("correctable", correctable ? event.getCorrectable() : null);
             var priorBody = original == null ? null : original.get("original");
@@ -625,7 +637,14 @@ final class WorkflowStore {
             }
             if (priorBody != null && !priorBody.isJsonNull()) fetch(Ref.parse(priorBody.getAsJsonObject()));
             input.add("original", priorBody);
-            if (original != null && !original.get("state").getAsString().equals("pending")) check(original.equals(input));
+            if (original != null && !original.get("state").getAsString().equals("pending")) {
+                if (original.get("state").getAsString().equals("buffered") && !buffered) {
+                    check(event.hasSignalAccepted() && consumed && !rejected);
+                    original = original.deepCopy();
+                    original.addProperty("state", "consumed");
+                }
+                check(original.equals(input));
+            }
             inputs.add(input);
         }
 
@@ -746,6 +765,51 @@ final class WorkflowStore {
             outbox.add(item);
             actions.add(action(command, operation.getCreatedAt(), body));
             if (operation.getCancellationRequested()) ledgerEntry(id, "cancel", operation.getCancellationReason().getBytes(UTF_8));
+        }
+
+        private final java.util.Map<String, Long> signalOrdinals = new java.util.HashMap<>();
+        private final Set<String> bufferedSignals = new java.util.HashSet<>();
+
+        // A receipt witnesses one durable admission. A separate match accounts for each consumption.
+        private void signals(java.util.List<QueuedReply> events, Set<Long> consumed, StepResponse response) throws IOException {
+            check(response.getAcceptedSignalId().isEmpty() && !response.hasSettledSignal());
+            var state = response.getState();
+            var buffered = new java.util.HashMap<String, String>();
+            var accepted = 0;
+            boolean pendingMatch = false;
+            for (var event : events) {
+                if (!event.hasSignalAccepted() && !event.hasSignalMatched()) continue;
+                check(event.hasSignalAccepted() != event.hasSignalMatched()
+                        && !event.hasCompletion() && !event.hasTick() && !event.hasTimerFired()
+                        && !event.getLocal() && !event.hasRetained() && event.getSettlementsCount() == 0
+                        && event.getAcceptedAt() == event.getNowMillis());
+                var committed = consumed.contains(event.getOrdinal());
+                if (event.hasSignalAccepted()) {
+                    var signal = event.getSignalAccepted();
+                    check(committed && event.getRejection().isEmpty() && event.getEventId().equals("signal/" + event.getOrdinal())
+                            && signal.getUnknownFields().asMap().isEmpty()
+                            && signal.getExecutionId().equals(state.getExecutionId()) && accepted < state.getSignalsCount());
+                    var recorded = state.getSignals(accepted++);
+                    check(recorded.getId().equals(signal.getSignalId()) && recorded.getType().equals(signal.getType())
+                            && recorded.getValue().equals(signal.getValue())
+                            && signalOrdinals.put(recorded.getId(), event.getOrdinal()) == null);
+                    buffered.put(recorded.getId(), recorded.getConsumedBy());
+                } else {
+                    var match = event.getSignalMatched();
+                    check(event.getEventId().equals("match/" + event.getOrdinal())
+                            && match.getUnknownFields().asMap().isEmpty() && !match.hasMatchedAt()
+                            && !match.getOperationId().isBlank() && buffered.containsKey(match.getSignalId()));
+                    if (!committed) {
+                        // A policy or resource pause can temporarily hide the selected pair.
+                        check(!pendingMatch && match.equals(StepProgram.nextSignal(state.toBuilder().clearBlockers().build())));
+                        pendingMatch = true;
+                    } else if (event.getRejection().isEmpty()) {
+                        check(match.getOperationId().equals(buffered.remove(match.getSignalId())));
+                    } else check(state.hasCanceled() && event.getRejection().equals("CANCELED"));
+                }
+            }
+            check(accepted == state.getSignalsCount() && buffered.values().stream().allMatch(String::isEmpty));
+            bufferedSignals.addAll(buffered.keySet());
         }
 
         private void timers(Journal journal, StepResponse response) throws IOException {
@@ -889,6 +953,7 @@ final class WorkflowStore {
             }
             var all = java.util.stream.Stream.concat(journal.getConsumedList().stream(), journal.getInboxList().stream())
                     .sorted(java.util.Comparator.comparingLong(QueuedReply::getOrdinal)).toList();
+            signals(all, consumed, response);
             int priorCount = prior("inputs").size();
             check(priorCount <= all.size());
             for (int i = 0; i < priorCount; i++) input(all.get(i), consumed.contains((long) i));
