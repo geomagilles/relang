@@ -198,8 +198,9 @@ public final class StepProgram {
             }
             return IntegerLimits.evaluate(profile, () -> transition(request, profile));
         } catch (InvalidPolicy invalid) {
+            var family = invalid.action.equals("payments") || invalid.action.equals("http") ? invalid.action : family(invalid.action);
             return StepResponse.newBuilder().setInvalidPolicy(PolicyError.newBuilder()
-                    .setFamily(invalid.action.equals("payments") || invalid.action.equals("http") ? invalid.action : family(invalid.action))
+                    .setFamily(invalid.child ? "spawn" : family)
                     .setOperation(invalid.action).setSetting(invalid.setting)).build();
         } catch (IntegerLimits.Breach breach) {
             return StepResponse.newBuilder().setResourceLimit(breach.diagnostic()).build();
@@ -263,6 +264,14 @@ public final class StepProgram {
             }
         }
         if (restored != null) restored.actions().timeouts = timeouts;
+        for (var policy : request.getChildTimeoutsList()) {
+            if (!policy.getUnknownFields().asMap().isEmpty()) throw new StepException(INVALID_REQUEST, "Invalid child policy");
+            if (restored == null) continue;
+            var target = policy.getFunction();
+            if (target.isBlank() || restored.actions().deadlines.putIfAbsent(target, policy.getTimeoutMillis()) != null) {
+                throw new InvalidPolicy(target, "deadline", true);
+            }
+        }
         var canceled = checkedIds(previous, request.getControl().getCanceledOperationIdsList());
         var control = request.getControl();
         if ((previous.getReconciliationReady() || control.getUncertainOperationIdsCount() != 0)
@@ -406,7 +415,9 @@ public final class StepProgram {
         if (previous.hasChild()) handles.parentId(previous.getChild().getParentId());
         handles.restoreStepCounters(previous.getNextOperation(), previous.getResolutionCount());
         for (var reply : settlements) {
-            TransitionEngine.resolve(handles.get(reply.getOperationId()), StateValueCodec.fromProto(reply.getValue(), null));
+            var handle = handles.get(reply.getOperationId());
+            if (childTimedOut(reply)) handle.requestCancellation("requested");
+            TransitionEngine.resolve(handle, StateValueCodec.fromProto(reply.getValue(), null));
         }
         // Propagation can decide joins between two timeouts in the same tick.
         if (!settlements.isEmpty() && previous.getJoinsCount() != 0) {
@@ -660,6 +671,9 @@ public final class StepProgram {
                     || !source.getReplyDigest().equals(replyDigest(StateValueCodec.toProto(failure)))) {
                 throw new IllegalArgumentException("Unconfirmed local failure origin");
             }
+            if (failure.getMessage().equals("FunctionTimedOut") && !source.hasChildTimeoutAt()) {
+                throw new IllegalArgumentException("Unconfirmed child deadline");
+            }
             checkDispatch(failure, execution, source.getCommand());
             checkCancellation(failure, source, true);
         }
@@ -698,9 +712,11 @@ public final class StepProgram {
             }
             previous = ordinal;
             if (command.getIsSpawn()) {
-                child(command.getAction());
+                var contract = child(command.getAction());
                 validateProfile(command.getSpawnProfile());
-                if (command.hasTimeoutMillis()) throw new IllegalArgumentException("Unexpected child timeout");
+                if (command.hasTimeoutMillis() && !contract.deadlineSafe()) {
+                    throw new IllegalArgumentException("Unsafe child deadline");
+                }
             }
             if (command.getIsSpawn() != command.hasSpawnProfile() || !validBinding(command)
                     || command.hasDeadlineMillis() != command.hasTimeoutMillis()
@@ -708,6 +724,15 @@ public final class StepProgram {
                     || operation.getCreatedAt() > Long.MAX_VALUE - command.getTimeoutMillis()
                     || command.getDeadlineMillis() != operation.getCreatedAt() + command.getTimeoutMillis())) {
                 throw new IllegalArgumentException("Invalid dispatch deadline or binding");
+            }
+            if (operation.hasChildTimeoutAt()) {
+                var fired = operation.getChildTimeoutAt();
+                if (!command.getIsSpawn() || !command.hasTimeoutMillis() || fired < command.getDeadlineMillis()
+                        || !operation.getFailed() || !operation.getCancellationRequested()
+                        || !operation.getReplyDigest().equals(replyDigest(StateValueCodec.toProto(SpawnSupport.timeoutFailure(
+                                state.getExecutionId(), parentId(state), id, command.getAction(), fired, command.getTimeoutMillis()))))) {
+                    throw new IllegalArgumentException("Invalid child timeout");
+                }
             }
             var order = operation.getResolutionOrder();
             if (operation.getReplyDigest().isEmpty()) {
@@ -1082,7 +1107,8 @@ public final class StepProgram {
         var action = command.getAction();
         if (command.getIsSpawn()) {
             if (value instanceof ReLangFailure failure) {
-                SpawnSupport.checkFailure(execution, command.getOperationId(), action, failure);
+                SpawnSupport.checkFailure(execution, command.getOperationId(), action, failure,
+                        command.hasTimeoutMillis() ? command.getTimeoutMillis() : null);
             }
             return;
         }
@@ -1158,15 +1184,23 @@ public final class StepProgram {
             var tick = request.getTick();
             var excluded = checkedIds(request.getState(), tick.getExcludedOperationIdsList());
             var settled = new ArrayList<Completion>();
+            if (TransitionEngine.cancelExternal(next.hasCanceled() || next.hasPanic(), next.getResult())) {
+                return List.of();
+            }
             // A tick resolves the complete eligible batch in creation order before resuming the guest.
             for (int i = 0; i < next.getOperationsCount(); i++) {
                 var operation = next.getOperations(i);
                 var action = operation.getCommand();
                 var id = action.getOperationId();
-                if (!operation.getReplyDigest().isEmpty() || operation.getCancellationRequested()
-                        || canceled.contains(id) || uncertain.contains(id) || excluded.contains(id) || !action.hasDeadlineMillis()
+                if (!operation.getReplyDigest().isEmpty() || excluded.contains(id) || !action.hasDeadlineMillis()
                         || tick.getFiredAt() < action.getDeadlineMillis()) continue;
-                var failure = timeout(next.getExecutionId(), action, tick.getFiredAt()).withParent(origins.parent());
+                // A cancellation request can still lose to a child deadline until absence or an outcome is proven.
+                if (!action.getIsSpawn() && (operation.getCancellationRequested() || canceled.contains(id)
+                        || uncertain.contains(id))) continue;
+                var failure = action.getIsSpawn()
+                        ? SpawnSupport.timeoutFailure(next.getExecutionId(), origins.parent(), id, action.getAction(),
+                                tick.getFiredAt(), action.getTimeoutMillis())
+                        : timeout(next.getExecutionId(), action, tick.getFiredAt()).withParent(origins.parent());
                 try {
                     origins.validate(failure, true);
                 } catch (IllegalArgumentException invalid) {
@@ -1359,6 +1393,8 @@ public final class StepProgram {
         for (var reply : response.getSettledActionsList()) {
             var index = pending.remove(reply.getOperationId());
             if (index == null) throw new StepException(INVALID_REQUEST, "Unknown or repeated settlement");
+            if (childTimedOut(reply) && TransitionEngine.cancelExternal(previous.hasCanceled() || previous.hasPanic(),
+                    previous.getResult())) throw new StepException(INVALID_REQUEST, "Inactive child deadline");
             validateReply(reply, origins, previous.getOperations(index).getCommand(), true);
             if (response.hasTerminalPanic()) {
                 IntegerLimits.checkValue(reply.getValue(), previous.getIntegerProfile(), "settled_actions.value", "retain");
@@ -1368,7 +1404,23 @@ public final class StepProgram {
         return next;
     }
 
+    private static boolean childTimedOut(Completion reply) {
+        return reply.getValue().getFailure().getTypeName().equals("FunctionTimedOut");
+    }
+
     private static void recordCompletion(StepState.Builder next, int index, Completion reply) {
+        if (childTimedOut(reply)) {
+            var operation = next.getOperationsBuilder(index);
+            var failure = (ReLangFailure) StateValueCodec.fromProto(reply.getValue(), null);
+            var meta = (ReLangRecord) failure.member("meta");
+            var fired = ((ReLangTimestamp) meta.getField("failedAt")).toEpochMillis();
+            if (!operation.getCommand().getIsSpawn() || !operation.getCommand().hasDeadlineMillis()
+                    || fired < operation.getCommand().getDeadlineMillis()) {
+                throw new StepException(INVALID_REQUEST, "Premature child timeout");
+            }
+            operation.setChildTimeoutAt(fired);
+            if (!operation.getCancellationRequested()) operation.setCancellationRequested(true).setCancellationReason("requested");
+        }
         var order = next.getResolutionCount() + 1;
         next.setResolutionCount(order);
         compact(next.getOperationsBuilder(index), reply.getValue(), order);
@@ -1421,7 +1473,12 @@ public final class StepProgram {
     private static final class InvalidPolicy extends RuntimeException {
         private final String action;
         private final String setting;
+        private final boolean child;
         InvalidPolicy(String action, String setting) {
+            this(action, setting, false);
+        }
+        InvalidPolicy(String action, String setting, boolean child) {
+            this.child = child;
             this.action = action;
             this.setting = setting;
         }
@@ -1431,6 +1488,7 @@ public final class StepProgram {
     static final class Actions {
         final AwaitableTable handles;
         private final List<StepOperation> operations = new ArrayList<>();
+        private final Map<String, Long> deadlines = new HashMap<>();
         private Map<String, ActionTimeout> timeouts = Map.of();
 
         private final ValueTypeCheck transfer;
@@ -1440,14 +1498,22 @@ public final class StepProgram {
             this.transfer = transfer;
         }
 
-        AwaitableHandle spawn(String function, ReLangList arguments) {
+        Long childTimeout(String function, boolean safe) {
+            var timeout = deadlines.get(function);
+            if (timeout != null && (!safe || invalidTimeout(timeout))) throw new InvalidPolicy(function, "deadline", true);
+            return timeout;
+        }
+
+        AwaitableHandle spawn(String function, ReLangList arguments, boolean safe) {
             SnapshotHandles.checkDepth(arguments, 6);
             if (!transfer.transferableValue(arguments)) throw new StepException(PROGRAM_FAILED, "Invalid child arguments");
             var ordinal = handles.nextOperation();
-            var handle = handles.spawn(function, arguments);
+            var timeout = childTimeout(function, safe);
+            var handle = handles.spawn(function, arguments, timeout);
             var command = Dispatch.newBuilder().setOperationId(handle.getId()).setAction(function)
                     .setIsSpawn(true).setSpawnProfile(IntegerLimits.current())
                     .setArgument(external(StateValueCodec.toProto(arguments), PROGRAM_FAILED));
+            if (timeout != null) command.setTimeoutMillis(timeout).setDeadlineMillis(handle.operation().deadline());
             operations.add(StepOperation.newBuilder().setCommand(command).setOrdinal(ordinal)
                     .setCreatedAt(handle.getCreatedAt()).build());
             return handle;

@@ -95,7 +95,7 @@ library and compiled module together.
 | SignalAccepted | Store a typed message and commit the returned state before acknowledging it. |
 | SignalMatched | Deliver [one eligible pair](reference-step.md#delivering-a-signal) by signal ID and receive operation ID. |
 | ChildReported | Report the saved [child outcome](reference-step.md#starting-a-child) by operation ID. |
-| Tick | Settle eligible action deadlines. Timer registrations stay pending. |
+| Tick | Settle eligible action and [child deadlines](reference-step.md#delivering-a-child-deadline). Timer registrations stay pending. |
 
 Set `defer_start` to persist a checked start before executing it. The host commits
 owner cancellation and blockers separately. Direct step requests carrying either are rejected.

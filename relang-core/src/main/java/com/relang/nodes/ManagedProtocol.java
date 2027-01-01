@@ -127,6 +127,7 @@ public final class ManagedProtocol {
             case ChildReported e -> {
                 var h = handles.get(e.operationId());
                 if (!pendingOrDuplicate(before, h, unchanged) || !h.getOperation().getKind().equals("SPAWN")) yield false;
+                if (unchanged && h.getResult().getFailure().getTypeName().equals("FunctionTimedOut")) yield true;
                 var outcome = SpawnSupport.outcome(after.getHeader().getExecutionId(),
                         after.getHeader().hasParentExecutionId() ? after.getHeader().getParentExecutionId() : null,
                         h.getOperation().getName(), h.getResolvedAt(), e);
@@ -138,6 +139,12 @@ public final class ManagedProtocol {
                 var op = h.getOperation();
                 if (e.firedAt() < op.getDeadline()) yield false;
                 yield switch (Operation.Kind.valueOf(op.getKind())) {
+                    case SPAWN -> op.hasTimeoutMillis() && prior.get(h.getId()).getOperation().equals(op)
+                            && (unchanged || h.getCancellationRequested() && h.getResolvedAt() == e.firedAt()
+                            && h.getResult().equals(StateValueCodec.toProto(SpawnSupport.timeoutFailure(
+                                    after.getHeader().getExecutionId(),
+                                    after.getHeader().hasParentExecutionId() ? after.getHeader().getParentExecutionId() : null,
+                                    h.getId(), op.getName(), e.firedAt(), op.getTimeoutMillis()))));
                     case TIMER -> h.getResult().hasTimestampMillis() && h.getResult().getTimestampMillis() == e.firedAt();
                     case REQUEST -> h.getResult().getFailure().getTypeName().equals("ActionTimedOut")
                             && failureTime(h) == e.firedAt()
@@ -245,7 +252,9 @@ public final class ManagedProtocol {
             var kind = Operation.Kind.valueOf(op.getKind());
             if (old == null && !h.hasResult() && !h.getCancellationRequested()) {
                 switch (kind) {
-                    case SPAWN -> commands.add(new Spawn(id, op.getName(), op.getArgument(), op.getSpawnProfile()));
+                    case SPAWN -> commands.add(new Spawn(id, op.getName(), op.getArgument(), op.getSpawnProfile(),
+                            op.hasTimeoutMillis() ? op.getTimeoutMillis() : null,
+                            op.hasTimeoutMillis() ? op.getDeadline() : null));
                     case REQUEST -> commands.add(new Dispatch(id, op.getName(), op.getArgument(),
                             new Managed(after.getHeader().getBindingVersion(), op.getMaxAttempts(), op.getDeadline())));
                     case TIMER -> commands.add(new RegisterTimer(id, op.getDeadline()));

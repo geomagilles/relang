@@ -121,6 +121,10 @@ the durable outcome with `reportChild`. Preserve the parent and each child's sib
 backup. Restore them together. Losing both mirror and journal looks
 like a child that never started and risks repeating its effects.
 
+Configure [child deadlines](../relang-docs/topics/reference-recovery.md#scheduling-a-child-deadline)
+with `SpawnSupport.withDeadlines`. Deliver a due firing with `fireTimer(id)`.
+Recover the cancellation command even if the parent closed at timeout.
+
 ## Joining managed work
 
 For `let group = a and b`, `wait group` selects the two original handles and

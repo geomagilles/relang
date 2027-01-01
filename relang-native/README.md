@@ -254,7 +254,9 @@ The original module digest stays fixed.
 For [spawned functions](../relang-docs/topics/reference-step.md#starting-a-child),
 use the compiled step API. The embedding host must serialize child
 creation with cancellation, persist child checkpoints and report terminal
-outcomes. Managed ABI 3 rejects spawn operations.
+outcomes. For [child deadlines](../relang-docs/topics/reference-step.md#delivering-a-child-deadline)
+supply `child_timeouts`, deliver a Tick and recover cancellation requests
+even for settled spawns. Managed ABI 3 rejects spawn operations.
 
 ## Usage
 

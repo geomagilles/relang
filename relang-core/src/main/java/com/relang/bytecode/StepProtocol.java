@@ -166,7 +166,9 @@ public final class StepProtocol {
                 } else if (!operation.getCancellationRequested() && operation.getReplyDigest().isEmpty()) {
                     if (dispatch.getIsSpawn()) {
                         commands.add(new Spawn(dispatch.getOperationId(), dispatch.getAction(),
-                                dispatch.getArgument(), dispatch.getSpawnProfile()));
+                                dispatch.getArgument(), dispatch.getSpawnProfile(),
+                                dispatch.hasTimeoutMillis() ? dispatch.getTimeoutMillis() : null,
+                                dispatch.hasDeadlineMillis() ? dispatch.getDeadlineMillis() : null));
                         continue;
                     }
                     var policy = dispatch.hasMaxAttempts()

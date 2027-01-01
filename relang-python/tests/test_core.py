@@ -348,6 +348,81 @@ class ValuesTest(unittest.TestCase):
 
 
 class ModuleTest(unittest.TestCase):
+    def test_child_cancellations_survive_missing_or_previous_snapshot(self):
+        profile = core.IntegerProfile()
+        state = step.StepState(module_id="build", execution_id="job", created_at=1,
+                               integer_profile=profile._proto())
+        state.checkpoint.awaited_handle_id = "waiting"
+        for i, child in enumerate(("pending", "expired", "completed", "prior")):
+            state.operations.add(command=step.Dispatch(operation_id=child, is_spawn=True),
+                                 ordinal=i, reply_digest=b"done" if child == "prior" else b"")
+        state.operations.add(command=step.Dispatch(operation_id="action"), ordinal=4)
+        meta = values.Failure.dispatch("job", "expired", 7, "echo", "offline").message.fields["meta"]
+        timeout = values.Failure(values.Record("FunctionTimedOut", {
+            "meta": meta, "functionName": "child", "timeout": values.Duration(5)}))
+        panic = PanicRecord(panic_id="p1.am9i", module="main.re", code="INTEGER_ZERO_DIVISOR",
+                            start_utf16=5, end_utf16=6)
+        response = step.StepResponse(terminal_panic=panic, join_resolution_time=7)
+        response.settled_actions.add(operation_id="expired", value=LocalValue.FromString(values.encode(timeout)))
+        with patch.object(core, "Native") as native, core.Module(b"code") as module:
+            send = native.return_value.step
+            send.return_value = core._frame(response)
+            result = module.tick(state.SerializeToString(), 7, now_millis=8)
+            self.assertIsNone(result.state)
+            self.assertEqual(result.child_cancellation_ids, ("pending", "expired", "completed"))
+
+            response.ClearField("terminal_panic")
+            response.ClearField("join_resolution_time")
+            state.result.long_value = 42
+            response.state.CopyFrom(state)
+            send.return_value = core._frame(response)
+            closed = module.tick(state.SerializeToString(), 7, now_millis=8)
+            self.assertEqual(closed.child_cancellation_ids, ("expired",))
+
+            state.checkpoint.awaited_handle_id = "completed"
+            response = step.StepResponse(terminal_panic=panic, join_resolution_time=8)
+            response.settled_actions.add(operation_id="completed", value=LocalValue(none_value=True))
+            send.return_value = core._frame(response)
+            result = module.report_child(state.SerializeToString(), "completed", None, now_millis=8)
+            self.assertEqual(result.child_cancellation_ids, ("pending", "expired"))
+
+    def test_deadlines_are_captured_and_ticks_preserve_child_cancellation_after_settlement(self):
+        profile = core.IntegerProfile()
+        parent = step.StepState(module_id="build", execution_id="job", created_at=1,
+                                integer_profile=profile._proto())
+        parent.checkpoint.awaited_handle_id = "child"
+        command = step.Dispatch(operation_id="child", action="lib.echo", is_spawn=True,
+                                spawn_profile=profile._proto(), timeout_millis=5, deadline_millis=6,
+                                argument=LocalValue.FromString(values.encode([1])))
+        parent.operations.add(command=command, ordinal=0, created_at=1)
+        with patch.object(core, "Native") as native, core.Module(b"code", child_timeouts={"lib.echo": 5}) as module:
+            send = native.return_value.step
+            send.return_value = core._frame(step.StepResponse(state=parent, commands=[command]))
+            started = module.start("job", now_millis=1)
+            self.assertEqual(started.spawns, (core.Spawn("child", "lib.echo", (1,), profile, 0, False, 5, 6),))
+            request = step.StepRequest.FromString(send.call_args.args[1][8:])
+            self.assertEqual(list(request.child_timeouts), [step.ChildTimeout(function="lib.echo", timeout_millis=5)])
+            for timeout, deadline in ((None, 6), (5, None), (0, 1), (5, 7)):
+                invalid = step.StepResponse(state=parent)
+                bad = invalid.state.operations[0].command
+                bad.ClearField("timeout_millis")
+                bad.ClearField("deadline_millis")
+                bad.MergeFrom(step.Dispatch(timeout_millis=timeout, deadline_millis=deadline))
+                invalid.commands.append(bad)
+                with self.assertRaises(core.LibraryError):
+                    core._response(core._frame(invalid), profile, "job")
+            parent.operations[0].reply_digest = b"settled"
+            parent.operations[0].cancellation_requested = True
+            send.return_value = core._frame(step.StepResponse(state=parent))
+            settled = module.tick(started.state, 6, now_millis=7)
+            tick = step.StepRequest.FromString(send.call_args.args[1][8:])
+            self.assertEqual(tick.WhichOneof("event"), "tick")
+            self.assertEqual(tick.tick.fired_at, 6)
+            self.assertEqual(tick.now_millis, 7)
+            self.assertEqual(settled.child_cancellation_ids, ("child",))
+            self.assertEqual(module.child_cancellation_ids(settled.state), ("child",))
+            self.assertEqual(module.pending_spawns(settled.state), ())
+
     def test_pending_spawns_include_late_cancellation_after_parent_migration(self):
         profile = core.IntegerProfile(magnitude_bits=64)
         original = core.IntegerProfile(magnitude_bits=128)
@@ -931,6 +1006,41 @@ class NativeModuleTest(unittest.TestCase):
     def setUp(self):
         self.directory = Path(os.environ["RELANG_FIXTURES"])
         self.artifact = (self.directory / "queued.rbc").read_bytes()
+
+    def test_explicit_child_deadline_survives_reopen_and_late_report(self):
+        artifact = (self.directory / "spawn.rbc").read_bytes()
+        with core.Module(artifact, child_timeouts={"child": 10}) as module:
+            parent = module.start("parent", now_millis=100)
+            intent, = parent.spawns
+            self.assertEqual((intent.timeout_millis, intent.deadline_millis), (10, 110))
+            child = module.start_child(parent.state, intent.operation_id, now_millis=101)
+            timer, = child.timers
+            late = module.fire_timer(child.state, timer.operation_id, 102, now_millis=102)
+        with core.Module(artifact, child_timeouts={"child": 999}) as module:
+            early = module.tick(parent.state, 109, now_millis=111)
+            self.assertFalse(early.done)
+            self.assertEqual(module.pending_spawns(early.state), (intent,))
+            timeout = module.tick(early.state, 110, now_millis=112)
+            self.assertEqual(timeout.result.message.type_name, "FunctionTimedOut")
+            self.assertEqual(timeout.result.message.fields["timeout"], values.Duration(10))
+            self.assertEqual(timeout.child_cancellation_ids, (intent.operation_id,))
+        with core.Module(artifact) as module:
+            self.assertEqual(module.child_cancellation_ids(timeout.state), (intent.operation_id,))
+            report = module.report_child(timeout.state, child.execution_id, late.result, now_millis=113)
+            self.assertEqual(timeout.state, report.state)
+            self.assertEqual(late.result, "parent")
+            with self.assertRaises(ValueError):
+                module.start_child(timeout.state, intent.operation_id)
+
+    def test_deadline_rejects_external_child_before_dispatch(self):
+        artifact = (self.directory / "spawn-external.rbc").read_bytes()
+        with core.Module(artifact, child_timeouts={"child": 10}) as module:
+            rejected = module.start("parent")
+            self.assertEqual(rejected.position, "invalid_policy")
+            self.assertEqual(rejected.spawns, ())
+            self.assertIsNone(rejected.state)
+        with core.Module(artifact) as module:
+            self.assertEqual(module.start("parent").spawns[0].function, "child")
 
     def test_child_and_parent_restore_separately_and_report_once(self):
         artifact = (self.directory / "spawn.rbc").read_bytes()

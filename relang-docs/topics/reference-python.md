@@ -80,7 +80,7 @@ with the panic. The managed script API below has no signal ingress.
 
 Save the parent state after every transition. `Response.spawns` lists
 only newly emitted intents. Read `module.pending_spawns(parent_state)`
-after each commit and on restart to find later cancellation requests.
+after each commit and on restart to find unresolved intents.
 Each `Spawn` exposes
 `operation_id`, `function`, `arguments`, `profile`, `ordinal` and
 `cancellation_requested`. Keep these separate from provider commands.
@@ -95,7 +95,7 @@ the body. Recover an existing child from its own state.
 If `cancellation_requested` is true, prevent a new start. For an existing
 live child, call `module.cancel_child(child_state, now_millis=now)` on its
 own module and save the result. A request leaves the parent handle pending.
-Only a child report can settle it.
+A child report or a configured deadline can settle it.
 
 After saving the terminal outcome, use the parent module to call
 `module.report_child(parent_state, operation_id, value, now_millis=now)`.
@@ -109,6 +109,31 @@ or `values.Failure.http`. Preserve the original metadata when forwarding
 an existing failure.
 
 The managed `Runner` uses ABI 3 and rejects spawn operations.
+
+### Scheduling a compiled child deadline
+
+Open `core.Module(artifact, child_timeouts={"double": 10})` to give
+new calls to `double` a 10 millisecond timeout. For a timed `Spawn`,
+save `timeout_millis` and `deadline_millis` with the parent state.
+Both fields are `None` on an ordinary spawn.
+
+Send `module.tick(state, fired_at, now_millis=now)` with the observed
+time and delivery time in milliseconds. Use `control=` and
+`excluded_operation_ids=` for the current host decisions. Follow the
+[step deadline rules](reference-step.md#delivering-a-child-deadline).
+Supply unique operation IDs from this execution in ascending UTF-16
+code unit order. An invalid exclusion list rejects the whole tick.
+After the owner fails, panics or is canceled, child deadlines become
+inactive. An explicit cancellation request on a live owner's child
+can still lose to a deadline.
+
+Read `response.child_cancellation_ids` after every transition and
+`module.child_cancellation_ids(state)` on recovery. A timeout removes
+the spawn from `pending_spawns` while keeping the cancellation request.
+Track delivery by ID so a restart can finish cancellation safely.
+Persist the response's cancellation IDs with any standalone panic or
+settlements that did not fit in the returned state. In those cases the
+previous state alone cannot recover the new requests.
 
 ## Run a script with actions
 

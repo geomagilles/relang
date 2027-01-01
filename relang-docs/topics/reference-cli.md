@@ -324,6 +324,8 @@ profile and build across invocations. Send the previous state with one completio
 resume, fenced no-effect verdict, [timer firing](reference-step.md#delivering-a-timer),
 a [signal acceptance or match](reference-step.md#delivering-a-signal)
 or a [child report](reference-step.md#starting-a-child) in `child_reported`.
+For [compiled child deadlines](reference-step.md#delivering-a-child-deadline),
+supply `child_timeouts` and send an explicit `tick`.
 The file launcher does not schedule children. Use the
 [JVM worker](reference-recovery.md#managing-a-child) for managed child runs.
 For a timer, use the binary `timer_fired` field. The JSON `--event` option

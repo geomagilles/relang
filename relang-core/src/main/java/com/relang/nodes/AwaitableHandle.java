@@ -150,7 +150,7 @@ public class AwaitableHandle implements TruffleObject, Serializable {
                     throw new IllegalArgumentException("Unconfirmed cancellation verdict");
                 }
             }
-            case SPAWN -> SpawnSupport.checkFailure(owner.executionId(), id, operation.name(), failure);
+            case SPAWN -> SpawnSupport.checkFailure(owner.executionId(), id, operation.name(), failure, operation.timeoutMillis());
             case RECEIVE, TIMER -> {
                 TransitionEngine.checkAction(failure, owner.executionId(), id, actionType(), actionName());
                 if (!failure.getMessage().equals("ActionCanceled")) throw new IllegalArgumentException("Invalid local failure");

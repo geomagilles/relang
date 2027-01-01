@@ -101,6 +101,7 @@ message SetBlockers {
 }
 
 message StepOperation {
+  optional int64 child_timeout_at = 10; // observation time, only when FunctionTimedOut wins
   Dispatch command = 1;
   int64 ordinal = 2; // zero-based ID allocation within this execution
   int64 created_at = 3; // UTC milliseconds
@@ -155,7 +156,13 @@ message ChildReported {
   }
 }
 
+message ChildTimeout {
+  string function = 1;
+  int64 timeout_millis = 2;
+}
+
 message StepRequest {
+  repeated ChildTimeout child_timeouts = 23; // deployment policy for new spawns only
   bool canceled_by_parent = 22; // cancel event on a child only
   ChildOrigin child = 20; // start only, from committed dispatch
   StepState state = 1; // absent only on start

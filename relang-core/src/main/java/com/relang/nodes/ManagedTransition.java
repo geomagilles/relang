@@ -81,7 +81,8 @@ public final class ManagedTransition {
         var profile = before == null ? IntegerLimits.current() : before.getHeader().getIntegerProfile();
         var prepared = prepare(payloads, bindings, before, input, builder);
         if (input.event() instanceof ChildReported report && report.value() != null
-                && before.getHeader().getLifecycle().equals("WAITING")) {
+                && before.getHeader().getLifecycle().equals("WAITING")
+                && !before.getAwaitablesOrThrow(report.operationId()).hasResult()) {
             IntegerLimits.checkValue(report.value(), profile, "child", "retain");
         }
         return IntegerLimits.evaluate(profile, prepared);
@@ -367,8 +368,9 @@ public final class ManagedTransition {
 
     static AwaitableHandle timer(AwaitableTable table, String id) {
         var h = table.get(id);
-        if (h == null || h.operation().kind() != Operation.Kind.TIMER && h.operation().kind() != Operation.Kind.REQUEST) {
-            throw new IllegalArgumentException("Unknown timer or request deadline");
+        if (h == null || h.operation().kind() != Operation.Kind.TIMER && h.operation().kind() != Operation.Kind.REQUEST
+                && !(h.operation().kind() == Operation.Kind.SPAWN && h.operation().timeoutMillis() != null)) {
+            throw new IllegalArgumentException("Unknown timer or operation deadline");
         }
         return h;
     }
@@ -377,7 +379,9 @@ public final class ManagedTransition {
         // A released timer is gone. A request can still reach its deadline while the
         // owner is live. Dispatch checks cancellation and uncertain attempts separately.
         if (h.operation().kind() == Operation.Kind.SPAWN) {
-            return !h.cancellationRequested() && (!state.closed() || state.header().getLifecycle().equals("COMPLETED"));
+            // Creation checks the cancellation fence separately. The deadline still competes
+            // until the host commits a report or proves that creation is impossible.
+            return !state.closed() || state.header().getLifecycle().equals("COMPLETED");
         }
         if (!state.closed()) return h.operation().kind() != Operation.Kind.TIMER || !h.cancellationRequested();
         return state.header().getLifecycle().equals("COMPLETED")

@@ -24,6 +24,7 @@ import com.relang.nodes.ReLangJson;
 import com.relang.nodes.ReLangNone;
 import com.relang.nodes.ReLangList;
 import com.relang.nodes.StateValueCodec;
+import com.relang.nodes.SpawnSupport;
 import com.relang.nodes.ValueTypeCheck;
 import com.relang.nodes.ReLangTimestamp;
 import com.relang.nodes.ReLangTypeError;
@@ -52,6 +53,7 @@ public final class BytecodeProgram {
     private int maxDepth = ReLang.MAX_CONTINUATION_DEPTH.getDefaultValue();
     private int restoredCallers;
     private int debugDepth;
+    private Map<String, SpawnContract> children = Map.of();
     private String entry = BytecodePlan.ENTRY;
 
     BytecodeProgram(String source, BytecodeCompiler.Program program, AwaitableTable handles) {
@@ -73,6 +75,7 @@ public final class BytecodeProgram {
         this.actions = actions;
         this.sourceHash = null; // StepState pins the compiled module by digest.
         this.program = module.program();
+        this.children = module.children();
         if (child != null) entry = child;
         else if (module.entry() != null) entry = module.entry().function();
         this.handles = actions.handles;
@@ -125,6 +128,7 @@ public final class BytecodeProgram {
                 run.maxDepth = context.getEnv().getOptions().get(ReLang.MAX_CONTINUATION_DEPTH);
                 run.bindings = context.bindings();
                 run.entry = entry;
+                run.children = children;
                 Object result;
                 try {
                     var inputs = arguments;
@@ -164,12 +168,20 @@ public final class BytecodeProgram {
 
     @TruffleBoundary
     Object invoke(String name, SourceSection location, Object[] args) {
+        if (name.startsWith("$checkSpawn:")) {
+            var target = name.substring("$checkSpawn:".length());
+            boolean safe = children.get(target).deadlineSafe();
+            if (actions == null) SpawnSupport.timeout(target, safe, handles.now());
+            else actions.childTimeout(target, safe);
+            return true;
+        }
         if (name.startsWith("$spawn:")) {
             var target = name.substring("$spawn:".length());
             var inputs = new ReLangList(java.util.Arrays.asList(args).subList(2, args.length));
-            if (actions != null) return actions.spawn(target, inputs);
+            boolean safe = children.get(target).deadlineSafe();
+            if (actions != null) return actions.spawn(target, inputs, safe);
             checkWorkerDepth(inputs, 4);
-            return handles.spawn(target, inputs);
+            return handles.spawn(target, inputs, SpawnSupport.timeout(target, safe, handles.now()));
         }
         if (name.equals("boundAction")) {
             var action = (String) args[2];

@@ -1,7 +1,7 @@
 """Drive one compiled ReLang step at a time. The caller owns persistence and dispatch."""
 
-from dataclasses import dataclass
-from typing import Optional, Sequence
+from dataclasses import dataclass, replace
+from typing import Mapping, Optional, Sequence
 
 from google.protobuf.empty_pb2 import Empty
 from google.protobuf.message import DecodeError
@@ -90,19 +90,25 @@ class Spawn:
     profile: IntegerProfile
     ordinal: int
     cancellation_requested: bool
+    timeout_millis: Optional[int] = None
+    deadline_millis: Optional[int] = None
 
     @classmethod
     def _from_operation(cls, operation, profile):
         command = operation.command
+        timeout = command.timeout_millis if command.HasField("timeout_millis") else None
+        deadline = command.deadline_millis if command.HasField("deadline_millis") else None
+        if (timeout is None) != (deadline is None) or (
+                timeout is not None and (timeout <= 0 or operation.created_at + timeout != deadline)):
+            raise ValueError("Invalid child deadline")
         if (not command.is_spawn or command.spawn_profile != profile._proto()
                 or not command.argument.HasField("list_value") or operation.ordinal < 0
                 or operation.reply_digest or command.binding_version
-                or any(command.HasField(key) for key in ("timeout_millis", "deadline_millis",
-                                                         "max_attempts", "delay_millis"))):
+                or command.HasField("max_attempts") or command.HasField("delay_millis")):
             raise ValueError("Invalid spawn intent or profile")
         arguments = values.decode(command.argument.SerializeToString(), magnitude_bits=profile.magnitude_bits)
         return cls(values._text(command.operation_id, name=True), values._text(command.action, name=True),
-                   tuple(arguments), profile, operation.ordinal, operation.cancellation_requested)
+                   tuple(arguments), profile, operation.ordinal, operation.cancellation_requested, timeout, deadline)
 
 
 @dataclass(frozen=True)
@@ -159,6 +165,7 @@ class Response:
     next_signal_match: Optional[SignalMatched] = None
     settled_signal: Optional[SignalMatched] = None
     spawns: tuple[Spawn, ...] = ()
+    child_cancellation_ids: tuple[str, ...] = ()
 
     @property
     def done(self) -> bool:
@@ -235,6 +242,12 @@ def _signal_key(value):
     if kind == "list_value":
         return kind, tuple(map(_signal_key, value.list_value.elements))
     return kind, value.SerializeToString()
+
+
+def _child_cancellation_ids(state: step.StepState) -> tuple[str, ...]:
+    # A timeout resolves the parent handle but its cancellation still needs delivery.
+    return tuple(values._text(op.command.operation_id, name=True) for op in state.operations
+                 if op.command.is_spawn and op.cancellation_requested)
 
 
 def _response(wire: bytes, profile: IntegerProfile, execution_id: str, validating=False,
@@ -336,6 +349,7 @@ def _response(wire: bytes, profile: IntegerProfile, execution_id: str, validatin
             state=state.SerializeToString(deterministic=True),
             commands=tuple(commands),
             spawns=tuple(spawns),
+            child_cancellation_ids=_child_cancellation_ids(state),
             timers=timers,
             withdrawn_timer_ids=withdrawn,
             reconciliation_ready=state.reconciliation_ready,
@@ -397,7 +411,8 @@ _MISSING = object()
 class Module:
     """A thread-confined compiled module. Supply UTC milliseconds for each event."""
 
-    def __init__(self, bytecode: bytes, library=None, *, profile: IntegerProfile = IntegerProfile()):
+    def __init__(self, bytecode: bytes, library=None, *, profile: IntegerProfile = IntegerProfile(),
+                 child_timeouts: Optional[Mapping[str, int]] = None):
         if type(bytecode) is not bytes:
             raise TypeError("Expected compiled module bytes")
         if not isinstance(profile, IntegerProfile):
@@ -405,6 +420,8 @@ class Module:
         if profile.snapshot_bytes > 1 << 24:
             raise ValueError("The step transport supports snapshots up to 16 MiB")
         self._profile = profile
+        self._child_timeouts = tuple((values._text(name, name=True), values._int64(timeout))
+                                     for name, timeout in child_timeouts.items()) if child_timeouts is not None else ()
         self._native = Native(library)
         try:
             self._handle = self._native.load(bytecode)
@@ -437,9 +454,33 @@ class Module:
 
     def _send(self, request: step.StepRequest) -> Response:
         request.integer_profile.CopyFrom(self._profile._proto())
+        if not request.validate_only:
+            for name, timeout in self._child_timeouts:
+                request.child_timeouts.add(function=name, timeout_millis=timeout)
         wire = self._native.step(self._handle, _frame(request))
-        return _response(wire, self._profile, request.start or request.state.execution_id, request.validate_only,
-                         admission=request.signal_accepted if request.HasField("signal_accepted") else None)
+        response = _response(wire, self._profile, request.start or request.state.execution_id, request.validate_only,
+                             admission=request.signal_accepted if request.HasField("signal_accepted") else None)
+        # A terminal panic can omit the snapshot. A closed owner can keep its
+        # previous snapshot when the compacted ledger exceeds the byte budget.
+        # Settlements remain authoritative in both cases.
+        panic_without_state = response.panic is not None and response.state is None
+        if not panic_without_state and not response.settled_actions:
+            return response
+        settled = {item.operation_id: item.value for item in response.settled_actions}
+        cancellations = set(response.child_cancellation_ids)
+        ordered = []
+        for operation in request.state.operations:
+            if not operation.command.is_spawn:
+                continue
+            child = operation.command.operation_id
+            value = settled.get(child)
+            timed_out = isinstance(value, values.Failure) and value.message.type_name == "FunctionTimedOut"
+            pending = not operation.reply_digest and child not in settled
+            if child in cancellations or timed_out or panic_without_state and (pending or operation.cancellation_requested):
+                ordered.append(child)
+                cancellations.discard(child)
+        ordered.extend(child for child in response.child_cancellation_ids if child in cancellations)
+        return replace(response, child_cancellation_ids=tuple(ordered))
 
     def start(self, execution_id: str, arguments: Sequence[object] = (), *, now_millis: int = 0,
               control: Control = Control(), defer_start: bool = False, validate_only: bool = False) -> Response:
@@ -469,6 +510,21 @@ class Module:
                 profile = IntegerProfile(saved.magnitude_bits, saved.numeric_input_bytes, saved.snapshot_bytes)
                 pending.append(Spawn._from_operation(operation, profile))
         return tuple(pending)
+
+    def child_cancellation_ids(self, state: bytes) -> tuple[str, ...]:
+        """Recover committed child cancellation requests, including resolved deadlines."""
+        parent = _saved_state(state, self._profile)
+        self._native.validate(self._handle, state)
+        return _child_cancellation_ids(parent)
+
+    def tick(self, state: bytes, fired_at: int, *, now_millis: int, control: Optional[Control] = None,
+             excluded_operation_ids: Sequence[str] = ()) -> Response:
+        """Deliver an explicit deadline tick for all eligible children and actions."""
+        request = _event(state, now_millis, self._profile, control)
+        request.tick.fired_at = values._int64(fired_at)
+        request.tick.excluded_operation_ids.extend(values._text(item, name=True)
+                                                   for item in _sequence(excluded_operation_ids))
+        return self._send(request)
 
     def start_child(self, parent_state: bytes, operation_id: str, *, now_millis: int = 0,
                     control: Control = Control(), defer_start: bool = False) -> Response:

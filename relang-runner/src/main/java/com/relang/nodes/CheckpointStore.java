@@ -385,6 +385,11 @@ public final class CheckpointStore {
         if (inbox == null || !inbox.getPrevious().hasPending()) return java.util.Set.of();
         var ledger = inbox.getPrevious();
         var timers = new java.util.HashSet<String>();
+        // An admitted report reserves that child ahead of later ticks, even
+        // while it waits for a larger profile. A duplicate cannot be queued.
+        for (var event : verdicts(ledger)) {
+            if (event instanceof ChildReported child) timers.add(child.operationId());
+        }
         if (JournalCodec.envelope(ledger.getPending().getEnvelope()).event() instanceof TimerFired tick) timers.add(tick.operationId());
         for (var input : ledger.getRetainedList()) {
             if (JournalCodec.envelope(input.getEnvelope()).event() instanceof TimerFired tick) timers.add(tick.operationId());
@@ -514,6 +519,10 @@ public final class CheckpointStore {
             if (current.saved() != null && current.saved().state().closed()) throw new IllegalStateException("Execution closed");
             var prior = current.pending();
             if (prior != null) {
+                if (prior.input().event() instanceof TimerFired tick && proposed.input().event() instanceof ChildReported report
+                        && tick.operationId().equals(report.operationId())) {
+                    throw new IllegalStateException("Child deadline pending");
+                }
                 if (matches(prior, proposed) || evidenceTarget(proposed.input().event()) != null
                         && prior.input().event().equals(proposed.input().event())) {
                     return current.saved() != null && current.replayBlocked()

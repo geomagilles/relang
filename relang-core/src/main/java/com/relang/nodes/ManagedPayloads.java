@@ -97,7 +97,11 @@ final class ManagedPayloads {
                     external(op.argument());
                     if (!handle.isPending()) external(handle.getResult());
                 } else if (op.kind() == Operation.Kind.SPAWN) {
-                    child(op.name()).bind(((ReLangList) op.argument()).elements());
+                    var target = child(op.name());
+                    if (op.timeoutMillis() != null && !target.deadlineSafe()) {
+                        throw new IllegalArgumentException("Unsafe child deadline");
+                    }
+                    target.bind(((ReLangList) op.argument()).elements());
                     if (!handle.isPending()) childResult(op.name(), handle.getResult());
                 } else if (op.kind() == Operation.Kind.RECEIVE) {
                     var declaration = types().declarations().get(op.name());

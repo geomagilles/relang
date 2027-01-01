@@ -130,6 +130,8 @@ Use [spawn](relang-docs/topics/reference-spawn.md) to start a named
 function in its own execution. A [JVM worker](relang-docs/topics/reference-recovery.md#managing-a-child)
 or [step host](relang-docs/topics/reference-step.md#starting-a-child)
 saves the child separately and reports its outcome to the parent.
+A [host deadline](relang-docs/topics/reference-spawn.md#when-a-child-has-a-deadline)
+can resolve the wait and request cancellation together.
 
 ## Architecture
 

@@ -3,6 +3,8 @@ package com.relang.docs;
 import com.relang.bytecode.StepProgram;
 import com.relang.bytecode.StepProtocol;
 import com.relang.proto.StepProtos.ChildReported;
+import com.relang.proto.StepProtos.ChildTimeout;
+import com.relang.proto.StepProtos.Tick;
 import com.relang.module.ModuleBundle;
 import com.relang.module.ModuleLaunch;
 import com.relang.nodes.CheckpointStore;
@@ -214,7 +216,13 @@ class DocumentationTest {
             request.setNowMillis(Long.parseLong(event[0]));
             if (state == null) {
                 if (event[1].equals("defer")) request.setDeferStart(true);
-                else assertEquals("start", event[1]);
+                else if (event[1].startsWith("start=")) {
+                    var policy = event[1].substring("start=".length()).split("@", 2);
+                    request.addChildTimeouts(ChildTimeout.newBuilder().setFunction(policy[0])
+                            .setTimeoutMillis(Long.parseLong(policy[1])));
+                } else assertEquals("start", event[1]);
+            } else if (event[1].startsWith("tick=")) {
+                request.setTick(Tick.newBuilder().setFiredAt(Long.parseLong(event[1].substring("tick=".length()))));
             } else if (event[1].startsWith("child=")) {
                 var spawn = commands.get(Integer.parseInt(event[1].substring("child=".length())));
                 assertTrue(spawn.getIsSpawn(), line);
@@ -271,8 +279,14 @@ class DocumentationTest {
             var trace = new ArrayList<String>();
             for (var command : response.getCommandsList()) {
                 commands.add(command);
-                if (command.getIsSpawn()) trace.add("spawn(" + command.getAction() + ")");
-                else trace.add(command.getAction() + "(" + StateValueCodec.fromProto(command.getArgument(), null) + ")");
+                if (command.getIsSpawn()) {
+                    assertEquals(command.hasDeadlineMillis(), command.hasTimeoutMillis());
+                    if (command.hasDeadlineMillis()) {
+                        assertEquals(request.getNowMillis() + command.getTimeoutMillis(), command.getDeadlineMillis());
+                    }
+                    trace.add("spawn(" + command.getAction() + ")"
+                            + (command.hasDeadlineMillis() ? "@" + command.getDeadlineMillis() : ""));
+                } else trace.add(command.getAction() + "(" + StateValueCodec.fromProto(command.getArgument(), null) + ")");
             }
             for (var timer : response.getTimersList()) {
                 assertFalse(timerIds.contains(timer.getOperationId()), "Repeated timer registration");
@@ -298,6 +312,11 @@ class DocumentationTest {
                 var receive = state.getReceives(i);
                 receiveIds.add(receive.getOperationId());
                 trace.add("receive(" + receive.getType() + ")");
+            }
+            for (var operation : state.getOperationsList()) {
+                if (operation.getCommand().getIsSpawn() && operation.getCancellationRequested()) {
+                    trace.add("cancel=" + commandIndex(commands, timerIds, receiveIds, operation.getCommand().getOperationId()));
+                }
             }
             if (state.hasStart()) trace.add("deferred");
             else if (state.hasResult()) trace.add("result=" + StateValueCodec.fromProto(state.getResult(), null));

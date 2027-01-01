@@ -234,6 +234,7 @@ final class ManagedInbox {
                     && handle.operation().attempts().getLast().id().equals(receipt.attemptId()));
         }
         var registrations = new HashSet<String>();
+        var cancellations = new HashSet<String>();
         for (var entry : ledger.getConsumedList()) {
             for (var publication : entry.getCommandsList()) {
                 var command = JournalCodec.issued(publication.getIssued()).command();
@@ -243,7 +244,9 @@ final class ManagedInbox {
                 switch (command) {
                     case Spawn spawn -> require(registrations.add(spawn.operationId()) && op.kind() == Operation.Kind.SPAWN
                             && spawn.function().equals(op.name()) && spawn.argument().equals(StateValueCodec.toProto(op.argument()))
-                            && spawn.profile().equals(op.spawnProfile()));
+                            && spawn.profile().equals(op.spawnProfile())
+                            && java.util.Objects.equals(spawn.timeoutMillis(), op.timeoutMillis())
+                            && java.util.Objects.equals(spawn.deadlineMillis(), op.timeoutMillis() == null ? null : op.deadline()));
                     case Dispatch d -> {
                         require(registrations.add(d.operationId()) && op.kind() == Operation.Kind.REQUEST
                                 && d.action().equals(op.name()) && d.argument().equals(StateValueCodec.toProto(op.argument()))
@@ -259,11 +262,15 @@ final class ManagedInbox {
                     case Release release -> require(handle.cancellationRequested()
                             && (op.kind() == Operation.Kind.TIMER || op.kind() == Operation.Kind.RECEIVE));
                     case RequestCancellation cancellation -> require(handle.cancellationRequested()
+                            && cancellations.add(cancellation.operationId())
                             && (op.kind() == Operation.Kind.REQUEST || op.kind() == Operation.Kind.SPAWN));
                 }
             }
         }
         for (var handle : table.getAll().values()) {
+            if (handle.operation().kind() == Operation.Kind.SPAWN && handle.cancellationRequested()) {
+                require(cancellations.contains(handle.getId()));
+            }
             if (!handle.isPending() || handle.cancellationRequested()) continue;
             if (state.header().hasPanic()) require(switch (handle.operation().kind()) {
                 case REQUEST, TIMER, RECEIVE, SPAWN -> false;
@@ -319,7 +326,9 @@ final class ManagedInbox {
     private static void validateLedger(Inbox inbox, Ledger ledger) {
         if (ledger.hasInvalidPolicyAction()) {
             require(ledger.hasPending() && !ledger.getPending().getParked()
-                    && ActionBinding.supports(ledger.getInvalidPolicyAction()));
+                    && (ActionBinding.supports(ledger.getInvalidPolicyAction())
+                    || ledger.getInvalidPolicyAction().startsWith("spawn:")
+                    && !ledger.getInvalidPolicyAction().substring("spawn:".length()).isBlank()));
         }
         if (ledger.hasPosition()) {
             require(ledger.getPosition().getRevision() > 0 && ledger.getPosition().getCheckpointChecksum().size() == 32);

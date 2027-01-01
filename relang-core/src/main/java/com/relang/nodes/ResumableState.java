@@ -305,7 +305,18 @@ public class ResumableState implements Serializable {
             if (op.kind() == Operation.Kind.TIMER) validateTimer(handle);
             require((op.kind() == Operation.Kind.SPAWN) == (op.spawnProfile() != null), "Missing or unexpected spawn profile");
             if (op.kind() == Operation.Kind.SPAWN) {
-                require(op.argument() instanceof ReLangList && !op.name().isBlank() && op.deadline() == 0
+                var timeout = op.timeoutMillis();
+                require(timeout == null ? op.deadline() == 0 : timeout > 0
+                        && handle.getCreatedAt() <= Long.MAX_VALUE - timeout
+                        && op.deadline() == handle.getCreatedAt() + timeout, "Invalid child deadline");
+                if (handle.getResult() instanceof ReLangFailure failed && failed.getMessage().equals("FunctionTimedOut")) {
+                    require(timeout != null && handle.resolvedAt() >= op.deadline()
+                            && (checkpointProjection || handle.cancellationRequested())
+                            && failed.equals(SpawnSupport.timeoutFailure(awaitableTable.executionId(),
+                                    awaitableTable.parentId(), handle.getId(), op.name(), handle.resolvedAt(), timeout)),
+                            "Invalid child timeout");
+                }
+                require(op.argument() instanceof ReLangList && !op.name().isBlank()
                         && op.maxAttempts() == 0 && handle.getId().equals(AwaitableTable.stepOperationId(
                         header.getExecutionId(), handle.sequence() - 1)), "Invalid child intent");
                 var arguments = StateValueCodec.toProto(op.argument());
@@ -380,7 +391,9 @@ public class ResumableState implements Serializable {
                     throw new SnapshotException(header, invalid.getMessage());
                 }
             }
-            if (op.kind() != Operation.Kind.REQUEST) require(op.timeoutMillis() == null, "Unexpected request timeout");
+            if (op.kind() != Operation.Kind.REQUEST && op.kind() != Operation.Kind.SPAWN) {
+                require(op.timeoutMillis() == null, "Unexpected operation timeout");
+            }
             if (op.kind() == Operation.Kind.REQUEST) {
                 if (ActionBinding.supports(op.name())) {
                     try {

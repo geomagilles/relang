@@ -165,7 +165,10 @@ Inspect `response.position` before using the returned state.
 For a [compiled child](../relang-docs/topics/reference-python.md#running-a-compiled-child),
 save `Response.spawns` with the parent state. Serialize `module.start_child`
 with cancellation in your store. Send the terminal outcome with
-`module.report_child`. The managed runner rejects spawn operations.
+`module.report_child`. For [timed children](../relang-docs/topics/reference-python.md#scheduling-a-compiled-child-deadline),
+pass `child_timeouts=` on the module and call `module.tick` explicitly.
+Recover `module.child_cancellation_ids(state)` even for resolved operations.
+The managed runner rejects spawn operations.
 
 ## Drive a managed execution
 

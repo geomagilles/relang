@@ -81,6 +81,10 @@ For a [child execution](examples/spawn/capture.re), `spawn(double)`
 checks the function name. Use `child=0` to execute the first command
 as a child of the saved parent and report its immediate result.
 Child commands share the dispatch numbering.
+For a [deadline](examples/spawn/deadline.re), `start=double@10` configures
+a 10 ms timeout. Check the absolute deadline with `spawn(double)@110`.
+Use `tick=110` for the observed time and `cancel=0` to check the saved
+cancellation request for the first command.
 For [signals](examples/signals/approval.relang), `defer` saves a checked
 start. Use `accept=ID=JSON` with one tagged record without spaces and
 check `ack=ID`. Each new registration appears as `receive(Type)` after
