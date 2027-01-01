@@ -93,7 +93,7 @@ final class KafkaFixture implements AutoCloseable {
         try {
             if (admin != null) admin.close(Duration.ofSeconds(5));
         } finally {
-            docker("rm", "--force", container);
+            docker("rm", "--force", "--volumes", container);
         }
     }
 }

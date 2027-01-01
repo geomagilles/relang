@@ -80,6 +80,6 @@ final class RabbitFixture implements AutoCloseable {
 
     @Override
     public void close() throws Exception {
-        docker("rm", "--force", container);
+        docker("rm", "--force", "--volumes", container);
     }
 }
