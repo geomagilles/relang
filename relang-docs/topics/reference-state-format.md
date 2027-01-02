@@ -2,7 +2,7 @@
 
 The same program can use different persistence protocols depending on its host.
 
-## Worker snapshot version 8
+## Worker snapshot version 9
 
 The file launcher, compiled executable and `DurableWorker` use a worker snapshot.
 JSON and Protobuf encode the same logical state. The file extension has no effect on the
@@ -16,6 +16,12 @@ chosen encoding. See the [launcher options](reference-cli.md).
 | Continuation frames, site IDs and typed live slots | Resume suspended calls with their earlier operands |
 | Awaitable table, operation history and signals | Preserve outcomes, pending work and delivery information |
 | Closed state and terminal result | Preserve the final outcome across restarts |
+
+The required `dispatchLimits` array stores [action limits](reference-operations.md#limiting-a-batch-of-actions),
+member IDs and reserved IDs in creation order. Protobuf uses field 9,
+`dispatch_limits`. A missing field is invalid, even with no limited actions.
+A nonpositive limit records `INVALID_CONCURRENCY`. An unsupported overlap
+records `OVERLAPPING_LIMITS`. Both identify the method name.
 
 The worker saves the next [random draw](reference-random.md) position
 in `SnapshotHeader.random_counter` (22). JSON stores `header.randomCounter`
@@ -170,6 +176,12 @@ the execution and send the data obtained after waiting.
 
 ## Step protocol
 
+`StepState.dispatch_limits` (21) stores the exact positive limit and
+member ordinals. `StepOperation.queued` (11) distinguishes actions waiting
+for admission from active ones. Replay the [command batch](reference-step.md#dispatch-admission)
+atomically with its state. A pending admitted action keeps its slot
+across retries. A failed owner can also retain suppressed queued work.
+
 A suspended branch may require a more specific value than a local declaration.
 For example, after `if n != none`, the present branch requires an integer for
 `n: Int?`. Replacing the saved integer with `none` makes that continuation
@@ -193,10 +205,10 @@ The compiled step state keeps the next draw position in the required
 `StepState.random_counter` (20). It advances independently of operation
 IDs. Save it with the continuation, including live operands.
 
-The compiled module tag is `ReLang-step/19`. The compiled module carries
+The compiled module tag is `ReLang-step/20`. The compiled module carries
 the result type and linked declarations for checking data after restart.
 The reference runner uses
-`ReLang-runner/7` and `snapshotFormat` 6. Each product in a step value
+`ReLang-runner/7` and `snapshotFormat` 7. Each product in a step value
 also has two components. Use ABI 3 and RLS3 framing for map-capable clients.
 A map stores its key type and ordered entries, including explicit absence.
 An empty map keeps its key type. The reader rejects duplicate keys or a key

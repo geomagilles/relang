@@ -59,6 +59,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     private final Map<ReLangParser.ExprStringContext, List<Literals.Part>> templates = new IdentityHashMap<>();
     private final Map<ReLangParser.CallArgContext, Integer> argumentIndices = new IdentityHashMap<>();
     private final Map<ReLangParser.ExprCallContext, FunctionSignature> callSignatures = new IdentityHashMap<>();
+    private final Map<ReLangParser.ExprIdContext, ReLangParser.ExprContext> initialReads = new IdentityHashMap<>();
     private final Set<ReLangParser.ExprIdContext> absentReads = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Map<ReLangParser.ExprIdContext, ReLangParser.ExprContext> constantReads = new IdentityHashMap<>();
     private final Map<SourceRange, ReLangParser.ConstantContext> constants = new HashMap<>();
@@ -734,6 +735,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         projectedReads.clear();
         listSources.clear();
         absentReads.clear();
+        initialReads.clear();
         pendingLists.clear();
         nonCompleting.clear();
         bindingAlternativesBySource.clear();
@@ -781,7 +783,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 warnRepeatedPositionalTypes(call);
             }
         }
-        if (errors.isEmpty()) SequentialRequests.check(tree, callSignatures, argumentIndices, templates, types, absentReads, this::warn);
+        if (errors.isEmpty()) SequentialRequests.check(tree, callSignatures, argumentIndices, templates, types, absentReads, initialReads, this::warn);
         return List.copyOf(errors);
     }
 
@@ -2341,7 +2343,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 .map(ReLangType.ListType.class::cast).map(ReLangType.ListType::element).toList();
     }
 
-    /** Select object representations and empty sort inputs before evaluating values. Context follows
+    /** Select object representations and empty list inputs before evaluating values. Context follows
      * only result positions, never an earlier binding or an unrelated operand. */
     private void expectObjects(ParserRuleContext value, ReLangType expected) {
         if (expected == null) return;
@@ -2384,7 +2386,10 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 expectObjects(fallback.right, target);
             }
             case ReLangParser.ExprPutContext put -> expectObjects(put.receiver, target);
-            case ReLangParser.ExprAppendContext append -> expectObjects(append.receiver, target);
+            case ReLangParser.ExprAppendContext call -> {
+                if (call.method.getText().equals("concurrency")) destinations.putIfAbsent(call, target);
+                expectObjects(call.receiver, target);
+            }
             default -> branchResults(value).forEach(branch -> expectObjects(branch, expected));
         }
     }
@@ -2718,6 +2723,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     @Override
     public ReLangType visitExprAppend(ReLangParser.ExprAppendContext ctx) {
         var safe = ctx.op.getText().equals("?.");
+        if (ctx.method.getText().equals("concurrency")) return checkDispatchLimit(ctx, safe);
         var input = visitCollectionStep(ctx, ctx.receiver, safe, List.of(ctx.value));
         if (input == null) return ReLangType.UnknownType.INSTANCE;
         var elements = listElements(input);
@@ -2734,6 +2740,32 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         return safe ? optional(input) : input;
     }
 
+    private ReLangType checkDispatchLimit(ReLangParser.ExprAppendContext ctx, boolean safe) {
+        var input = navigationReceiver(ctx.op, ctx.receiver);
+        visitCollectionOperands(ctx, ctx.receiver, types.get(ctx.receiver), safe, List.of(ctx.value));
+        listOperandTypes.put(ctx.value, List.of(INT));
+        if (!fitsCheckedSlot(ctx.value, types.get(ctx.value), INT)) {
+            addMismatch(ctx.value, INT, TypeDiagnostics::dispatchLimit, List.of());
+        }
+        if (nonCompleting.contains(ctx.receiver) || invalid.contains(ctx.receiver)) return ReLangType.UnknownType.INSTANCE;
+        if (input instanceof ReLangType.ListType list) {
+            var row = contextualListInput(ctx, ctx.receiver, list);
+            if (row.element() instanceof ReLangType.UnknownType && contextualEmptyValues.contains(ctx.receiver)) {
+                addError(ctx.receiver, TypeDiagnostics.untypedList("*Int"));
+                return ReLangType.UnknownType.INSTANCE;
+            }
+            input = row;
+        }
+        if (!choices(input).stream().allMatch(row -> row instanceof ReLangType.ListType list
+                && awaitableShape(list.element()) != null)) {
+            addError(ctx.receiver, TypeDiagnostics.collection("Expected a list of handles, got " + input.displayName(),
+                    "Apply concurrency to a list such as `[*Int]` before the first suspension."));
+            return ReLangType.UnknownType.INSTANCE;
+        }
+        listSource(ctx, ctx.receiver);
+        return navigationResult(ctx.op, input);
+    }
+
     private static boolean cancellationTarget(ReLangType type) {
         return choices(type).stream().allMatch(row -> row instanceof ReLangType.AwaitableType
                 || row instanceof ReLangType.ListType list && awaitableShape(list.element()) != null);
@@ -2746,7 +2778,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             case "cancel" -> cancellationTarget(receiver) ? 0 : -1;
             case "sorted" -> receiver instanceof ReLangType.ListType ? 0 : -1;
             case "put" -> receiver instanceof ReLangType.MapType ? 2 : -1;
-            case "append" -> choices(receiver).stream().allMatch(ReLangType.ListType.class::isInstance) ? 1 : -1;
+            case "append", "concurrency" -> choices(receiver).stream().allMatch(ReLangType.ListType.class::isInstance) ? 1 : -1;
             case "isResolved", "hasSucceeded", "hasFailed", "resolvedAt", "value", "failure" ->
                     receiver instanceof ReLangType.AwaitableType ? 0 : -1;
             default -> -1;
@@ -2841,12 +2873,12 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     }
 
     // Only an empty row can borrow its element type from the destination.
-    // A concrete receiver must keep its own key type even in a wider slot.
-    private ReLangType.ListType sortInput(ReLangParser.ExprContext sort, ReLangParser.ExprContext receiver,
+    // A concrete receiver must keep its own element type even in a wider slot.
+    private ReLangType.ListType contextualListInput(ReLangParser.ExprContext operation, ReLangParser.ExprContext receiver,
                                           ReLangType.ListType list) {
         if (list.element() instanceof ReLangType.UnknownType && contextualEmptyValues.contains(receiver)
                 && emptyParts(receiver) == EmptyParts.Leaf.EMPTY
-                && destinations.get(sort) instanceof ReLangType.ListType target) {
+                && destinations.get(operation) instanceof ReLangType.ListType target) {
             return target;
         }
         return list;
@@ -2912,7 +2944,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         var parameter = parameters.isEmpty() ? null : parameters.getLast();
         var name = parameter == null ? "it" : parameter.ID().getText();
         var declaration = sourceRangeFromToken(parameter == null ? ctx.method : parameter.ID().getSymbol(), name);
-        var element = method.equals("sortedBy") ? sortInput(ctx, ctx.receiver, list).element() : list.element();
+        var element = method.equals("sortedBy") ? contextualListInput(ctx, ctx.receiver, list).element() : list.element();
         if (parameter != null && parameter.typeRef() != null) {
             var declared = resolveType(parameter.typeRef());
             if (!fitsCheckedSlot(ctx.receiver, input, new ReLangType.ListType(declared))) {
@@ -3113,7 +3145,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         }
         if (name.equals("sorted")) {
             if (type instanceof ReLangType.ListType list) {
-                var input = sortInput(ctx, ctx.expr(), list);
+                var input = contextualListInput(ctx, ctx.expr(), list);
                 checkSortKey(ctx.expr(), input.element());
                 return navigationResult(ctx.op, input);
             }
@@ -3171,6 +3203,8 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         var declaration = currentScope.lookupDeclaration(name);
         var local = locals.get(declaration);
         boolean readsInitial = readsInitialValue(ctx, declaration);
+        if (readsInitial && local != null && local.owner().ID() != null) initialReads.put(ctx, local.owner().expr());
+        else initialReads.remove(ctx);
         if (readsInitial && local != null && types.get(local.owner().expr()) instanceof ReLangType.NoneType) {
             absentReads.add(ctx);
         } else {

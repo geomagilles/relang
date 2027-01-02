@@ -160,6 +160,54 @@ A lost reply keeps the outcome uncertain. After a restart the host can
 deliver the recorded answer with the original operation ID. The program
 continues from the saved wait without issuing another GET.
 
+## Limiting a batch of actions
+
+Use `[Awaitable<T, S>].concurrency(n: Int) -> [Awaitable<T, S>]`
+or `[*T].concurrency(n: Int) -> [*T]` to bound the number of active
+external actions. Apply it after [mapping](reference-lists.md#mapping-each-item)
+and before the first suspension. The call returns the same list, including
+duplicate positions and the original source types. Discarding the result
+keeps the limit. The call itself never suspends.
+
+Run `batch.fetchBatch` with the four URLs in the first comment. Put
+`batch.relang` beside the [HTTP binding](#http-get) above.
+
+<code-block lang="text" src="../examples/bindings/batch.relang"/>
+
+The map creates all four handles. At the first wait the host receives
+three commands. The second request fails at 200 ms, freeing a slot for
+the fourth while the first is still pending. The caller collects replies
+in input order and replaces each failure with zero. Two requests to the
+same URL count separately. Repeating a handle counts once.
+
+A positive integer larger than the batch is valid. An empty list produces
+no requests and collecting it returns an empty list.
+
+<code-block lang="text" src="../examples/lists/limit-empty.re"/>
+
+A fractional limit produces `RL2001`. Use a positive `Int` as above.
+Zero or a negative integer causes an `INVALID_CONCURRENCY` panic, even
+on an empty or already committed list. Optional access with `?.` skips
+the argument when the list is absent.
+
+<code-block lang="text" src="../examples/lists/limit-invalid.re"/>
+
+Only pending external actions created since the last commit can join.
+A wait that completes immediately leaves them eligible. A helper that
+suspends during the map can commit earlier actions before the limit applies.
+Warning `RL2033` points to that possible suspension. Move the wait after
+the limit. Warning `RL2032` marks a call that is already too late.
+
+Timers, signal receives and spawned children take no slots. A retry or
+uncertain attempt keeps its slot. A definitive outcome releases it.
+A caller that can now run gets to withdraw queued work before refill,
+even if it must wait for reconciliation first. Successful closure preserves
+the queue. Failed closure stops new admissions. See the
+[step trace](reference-step.md#dispatch-admission) for the command order.
+
+In this build, assigning two limits to the same uncommitted action causes
+an `OVERLAPPING_LIMITS` panic before publication. Use disjoint batches.
+
 ## Requests
 
 In `request("quote", 21, 1, 5s)`, the arguments give the provider name,

@@ -334,7 +334,7 @@ public final class StepProgram {
         var settlements = settle(request, next, canceled, uncertain, position.origins());
         for (var operation : next.getOperationsList()) {
             var id = operation.getCommand().getOperationId();
-            if (withdrawable.contains(id) && (operation.getCancellationRequested() || canceled.contains(id)
+            if (withdrawable.contains(id) && (operation.getQueued() || operation.getCancellationRequested() || canceled.contains(id)
                     || !operation.getReplyDigest().isEmpty())) {
                 throw new StepException(INVALID_REQUEST, "Conflicting withdrawal proof");
             }
@@ -353,6 +353,11 @@ public final class StepProgram {
             if (firing) fireTimer(next, handles, request.getTimerFired());
             if (request.hasTick()) handles.beginStep(previous.getExecutionId(), request.getNowMillis(), previous.getNextOperation());
             handles.withdrawableDispatches(withdrawable);
+            // Queued commands have never escaped to the host. A caller may
+            // withdraw them before this event's replacement admissions.
+            for (var operation : next.getOperationsList()) {
+                if (operation.getQueued()) handles.withdrawableDispatches(Set.of(operation.getCommand().getOperationId()));
+            }
         }
         var trigger = switch (request.getEventCase()) {
             case START -> request.getDeferStart() ? Trigger.DEFER : Trigger.START;
@@ -370,9 +375,17 @@ public final class StepProgram {
                 () -> {
                     if (closed) {
                         // Closure fences the checkpoint. Ledger compaction can grow even for a tiny reply.
-                        var projection = StepResponse.newBuilder().setState(next).build();
-                        return projection.getSerializedSize() + 8L > profile.getSnapshotBytes()
-                                ? StepResponse.newBuilder().setState(previous).build() : projection;
+                        StepDispatchLimits.refill(next);
+                        var state = next.build();
+                        var response = StepResponse.newBuilder().setState(state);
+                        // A limited batch needs the updated host ledger even when the outcome
+                        // fills S. Its digests and reservations are outside the frozen guest
+                        // snapshot. Returning the previous queue would reject the next reply.
+                        if (state.getDispatchLimitsCount() == 0
+                                && response.build().getSerializedSize() + 8L > profile.getSnapshotBytes()) {
+                            response.setState(previous);
+                        }
+                        return response.addAllCommands(newCommands(previous, state)).build();
                     }
                     if (!resolving) return response(previous, next, List.of());
                     // Preserve early resolutions and aliases without touching the saved continuation.
@@ -549,7 +562,7 @@ public final class StepProgram {
         checkStoredSize(saved);
         if (saved.getReconciliationReady() && (!saved.hasCheckpoint()
                 || !saved.getCheckpoint().hasAwaitedHandleId()
-                || saved.getOperationsList().stream().noneMatch(op -> op.getReplyDigest().isEmpty()))) {
+                || saved.getOperationsList().stream().noneMatch(op -> !op.getQueued() && op.getReplyDigest().isEmpty()))) {
             throw new StepException(INVALID_REQUEST, "Expected a parked wait and an outstanding operation");
         }
         var joinDepths = checkStateDepth(saved, false);
@@ -751,6 +764,7 @@ public final class StepProgram {
                 throw new IllegalArgumentException("Invalid operation resolution");
             }
         }
+        StepDispatchLimits.validate(state);
         var timers = StepTimers.validate(state, operations, orders);
         var receives = StepSignals.validate(state, operations.keySet(), timers.keySet(), orders, transfer);
         var joins = StepJoins.validate(state, operations, orders);
@@ -824,7 +838,7 @@ public final class StepProgram {
     }
 
     private static void checkHandles(ResumableStateProto checkpoint, long next, boolean ready) {
-        if (checkpoint.hasHeader() || checkpoint.hasSourceHash() || checkpoint.hasTerminalResult()
+        if (checkpoint.hasHeader() || checkpoint.hasSourceHash() || checkpoint.hasTerminalResult() || checkpoint.hasDispatchLimits()
                 || checkpoint.getSignalsCount() != 0 || !checkpoint.getChecksum().isEmpty()) {
             throw new IllegalArgumentException("Unexpected worker state in step checkpoint");
         }
@@ -987,10 +1001,25 @@ public final class StepProgram {
             }
         }
         if (TransitionEngine.cancelExternal(false, next.getResult())) requestCancellation(next);
-        return response(previous, next, next.getOperationsList().subList(existing, next.getOperationsCount()));
+        StepDispatchLimits.capture(next, existing, actions.handles.newDispatchLimits());
+        StepDispatchLimits.refill(next);
+        return response(previous, next, newCommands(previous, next.build()));
     }
 
-    private StepResponse response(StepState previous, StepState.Builder next, List<StepOperation> created) {
+    /** Derive the admission delta from two successive committed positions, including late refills. */
+    public static List<Dispatch> newCommands(StepState previous, StepState next) {
+        var commands = new ArrayList<Dispatch>();
+        for (int i = 0; i < next.getOperationsCount(); i++) {
+            var op = next.getOperations(i);
+            if ((i >= previous.getOperationsCount() || previous.getOperations(i).getQueued())
+                    && !op.getQueued() && op.getReplyDigest().isEmpty()) {
+                commands.add(op.getCommand());
+            }
+        }
+        return commands;
+    }
+
+    private StepResponse response(StepState previous, StepState.Builder next, List<Dispatch> created) {
         if (next.hasPanic() || next.hasCanceled() || next.hasResult()) {
             StepTimers.close(next);
             StepSignals.close(next);
@@ -1000,9 +1029,7 @@ public final class StepProgram {
         var response = StepResponse.newBuilder().setState(state);
         StepTimers.commands(previous, response);
         checkStateDepth(state, !created.isEmpty() || response.getTimersCount() != 0);
-        for (var operation : created) {
-            if (operation.getReplyDigest().isEmpty()) response.addCommands(operation.getCommand());
-        }
+        response.addAllCommands(created);
         var result = response.build();
         var bound = state.getIntegerProfile().getSnapshotBytes();
         if (result.getSerializedSize() + 8L > bound || reservedStateSize(state) > MAX_STATE_BYTES) {
@@ -1024,6 +1051,7 @@ public final class StepProgram {
 
     /** Match a saved outbox command against a validated operation, even after its argument was compacted. */
     public static boolean matchesCommand(StepOperation operation, Dispatch original) {
+        if (operation.getQueued()) return false;
         if (operation.getReplyDigest().isEmpty()) return operation.getCommand().equals(original);
         if (!operation.getCommand().equals(original.toBuilder().clearArgument().build())) return false;
         try {
@@ -1070,6 +1098,9 @@ public final class StepProgram {
         if (operation == null || !command.getOperationId().equals(reply.getOperationId())
                 || !operation.getCommand().equals(command) && !matchesCommand(operation, command)) {
             throw new StepException(INVALID_REQUEST, "Mismatched command");
+        }
+        if (operation.getQueued() && !(hostVerdict && reply.getValue().getFailure().getTypeName().equals("ActionTimedOut"))) {
+            throw new StepException(REJECTED_COMPLETION, "Action has not been admitted");
         }
         if (command.getIsSpawn() && !hostVerdict) throw new StepException(INVALID_REQUEST, "Expected child report");
         var value = decodeCompletion(reply);
@@ -1180,7 +1211,7 @@ public final class StepProgram {
         if (control.getRevision() == 0 || control.getGeneration() == 0
                 || control.getWithdrawableOperationIdsList().stream().anyMatch(ids::contains)
                 || request.getState().getOperationsList().stream().anyMatch(op ->
-                        !op.getReplyDigest().isEmpty() && ids.contains(op.getCommand().getOperationId()))) {
+                        (op.getQueued() || !op.getReplyDigest().isEmpty()) && ids.contains(op.getCommand().getOperationId()))) {
             throw new StepException(INVALID_REQUEST, "Expected uncertain pending operations at a committed revision");
         }
         return ids;
@@ -1248,6 +1279,7 @@ public final class StepProgram {
             var operation = next.getOperations(i);
             if (!operation.getCommand().getOperationId().equals(reply.getOperationId())) continue;
             if (operation.getCommand().getIsSpawn()) throw new StepException(INVALID_REQUEST, "Expected child report");
+            if (operation.getQueued()) throw new StepException(REJECTED_COMPLETION, "Action has not been admitted");
             // Only a valid provider outcome can require retention. A malformed host verdict is refused.
             if (request.hasNoEffect()) validateProof(request, operation, canceled.contains(reply.getOperationId()));
             validateReply(reply, origins, operation.getCommand(), request.hasNoEffect());
@@ -1375,13 +1407,19 @@ public final class StepProgram {
      */
     public StepState settleClosed(StepState previous, StepResponse response) {
         if (!isClosed(previous) || !response.hasState()
-                || !response.toBuilder().clearState().clearSettledActions().build()
+                || !response.toBuilder().clearState().clearSettledActions().clearCommands().build()
                         .equals(StepResponse.getDefaultInstance())) {
             throw new StepException(INVALID_REQUEST, "Expected a closed position and a ledger response");
         }
         var origins = restore(previous, false).origins();
-        var projected = applySettlements(previous, response, origins).build();
-        if (!response.getState().equals(previous) && !response.getState().equals(projected)) {
+        var next = applySettlements(previous, response, origins);
+        StepDispatchLimits.refill(next);
+        var projected = next.build();
+        // Archived receipts can supply evidence alone. Their host reconstructs
+        // new commands from the previous and returned positions.
+        var archive = response.getState().equals(previous) && response.getCommandsCount() == 0;
+        if (!archive && (!response.getState().equals(previous) && !response.getState().equals(projected)
+                || !response.getCommandsList().equals(newCommands(previous, projected)))) {
             throw new StepException(INVALID_REQUEST, "Closed position changed outside its ledger");
         }
         return projected;
@@ -1436,7 +1474,7 @@ public final class StepProgram {
 
     private static void compact(StepOperation.Builder operation, LocalValue value, long order) {
         var command = operation.getCommand();
-        operation.setArgumentDigest(replyDigest(command.getArgument()))
+        operation.clearQueued().setArgumentDigest(replyDigest(command.getArgument()))
                 .setCommand(command.toBuilder().clearArgument())
                 .setReplyDigest(replyDigest(value))
                 .setResolutionOrder(order).setFailed(value.hasFailure());

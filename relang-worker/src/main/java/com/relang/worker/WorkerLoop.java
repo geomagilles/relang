@@ -414,7 +414,7 @@ public final class WorkerLoop {
             }
             var state = position(builder.build(), result);
             if (state.getReceivesCount() != 0
-                    || result.getCommandsList().stream().anyMatch(command -> !supported(command))) {
+                    || state.getOperationsList().stream().anyMatch(op -> !supported(op.getCommand()))) {
                 if (childInput) {
                     WorkerChildren.fault(connection, execution, input, request, "UNSUPPORTED_COMMAND");
                     return reject(connection, execution, input, "Unsupported worker command family");
@@ -465,7 +465,7 @@ public final class WorkerLoop {
         var ids = WorkerOutbox.unsent(connection, execution);
         var reserved = WorkerActions.reserved(connection, execution);
         for (var op : state.getOperationsList()) {
-            if (WorkerActions.linked(op)) ids.add(op.getCommand().getOperationId());
+            if (!op.getQueued() && WorkerActions.linked(op)) ids.add(op.getCommand().getOperationId());
             if (!op.getReplyDigest().isEmpty()) reserved.remove(op.getCommand().getOperationId());
         }
         ids.removeAll(reserved);

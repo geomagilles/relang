@@ -572,6 +572,11 @@ final class TypeDiagnostics {
         );
     }
 
+    static Spec dispatchLimit(ReLangType expected, ReLangType actual) {
+        return collection("Expected an Int dispatch limit, got " + actual.displayName(),
+                "Use a positive Int. A zero or negative limit causes a panic.").types(expected, actual);
+    }
+
     static Spec invalidSelector(ReLangType expected, ReLangType actual) {
         return new Spec(DiagnosticCodes.TYPE_MISMATCH,
                 "List index or slice bound must be " + expected.displayName() + ", got " + actual.displayName(),

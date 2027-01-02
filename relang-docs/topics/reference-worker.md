@@ -7,6 +7,11 @@ the clock, stores state and delivers each event. It also runs or routes
 the work requested by the program. For a database-backed event loop
 with child executions, timers and action providers, use [WorkerLoop](reference-worker.md#running-the-worker-loop).
 
+With a [batch limit](reference-step.md#dispatch-admission), enqueue only
+the returned commands. The database worker adds an outbox entry at
+admission, even when the handle was committed in an earlier transition.
+The original deadline also applies to a queued action.
+
 ## Loading and validating
 
 Compile a script with `com.relang.bytecode.StepProgram.compile(source)`.

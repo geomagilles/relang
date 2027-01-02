@@ -13,6 +13,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.List;
 
 /** Both formats use the same canonical protobuf representation for integrity checks. */
 final class SnapshotCodec {
@@ -37,6 +38,54 @@ final class SnapshotCodec {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    static DispatchLimitsProto proto(DispatchLimits limits) {
+        var saved = DispatchLimitsProto.newBuilder();
+        for (var group : limits.groups()) {
+            saved.addGroups(DispatchGroupProto.newBuilder().setLimit(StateValueCodec.toProto(group.limit()))
+                    .addAllMembers(group.members()).addAllOccupied(group.occupied()));
+        }
+        return saved.build();
+    }
+
+    static JsonArray dispatchLimits(DispatchLimits limits) {
+        var saved = new JsonArray();
+        for (var group : limits.groups()) {
+            var item = new JsonObject();
+            item.add("limit", StateValueCodec.toJson(group.limit()));
+            var members = new JsonArray();
+            group.members().forEach(members::add);
+            item.add("members", members);
+            var occupied = new JsonArray();
+            group.occupied().forEach(occupied::add);
+            item.add("occupied", occupied);
+            saved.add(item);
+        }
+        return saved;
+    }
+
+    static void restoreDispatchLimits(DispatchLimits limits, JsonArray groups) {
+        for (var entry : groups) {
+            if (!(entry instanceof JsonObject item) || item.size() != 3 || !item.has("limit")
+                    || !(item.get("members") instanceof JsonArray members)
+                    || !(item.get("occupied") instanceof JsonArray occupied)) {
+                throw new IllegalArgumentException("Invalid dispatch group");
+            }
+            limits.restore(new DispatchLimits.Group(StateValueCodec.fromJson(item.get("limit"), null),
+                    ids(members), ids(occupied)));
+        }
+    }
+
+    private static List<String> ids(JsonArray ids) {
+        var result = new ArrayList<String>(ids.size());
+        for (var id : ids) {
+            if (!id.isJsonPrimitive() || !id.getAsJsonPrimitive().isString()) {
+                throw new IllegalArgumentException("Invalid dispatch member ID");
+            }
+            result.add(id.getAsString());
+        }
+        return List.copyOf(result);
     }
 
     static JsonObject panic(PanicRecord record) {

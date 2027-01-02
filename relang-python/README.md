@@ -270,3 +270,10 @@ and `verifyNative` respectively.
 A strict access such as `[7][1]` closes the execution with `LIST_BOUNDS`.
 The UTF-16 span points to the second opening bracket. Reopening the store
 returns the same panic. Use `[7]?[1] ?? 0` to return zero for a missing item.
+
+## Action admission
+
+The [dispatch limit example](../relang-docs/examples/step/dispatch-limit.re)
+creates three handles and admits two actions. Publish only admitted work.
+A free slot can admit a queued action after restart or successful closure.
+An uncertain attempt still owns its slot. See the [recovery contract](../development/decisions/039-dispatch-limits.md).

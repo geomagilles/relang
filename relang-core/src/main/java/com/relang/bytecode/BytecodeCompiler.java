@@ -225,6 +225,16 @@ final class BytecodeCompiler {
                 b.endReadField();
                 b.endStoreLocal();
             }
+            case LimitDispatch limit -> {
+                b.beginStoreLocal(local(limit.target()));
+                b.beginLimitDispatch();
+                b.emitLoadArgument(0);
+                load(limit.receiver());
+                load(limit.limit());
+                b.emitLoadConstant(limit.location());
+                b.endLimitDispatch();
+                b.endStoreLocal();
+            }
             case CancelWork cancel -> {
                 b.beginStoreLocal(local(cancel.target()));
                 b.beginCancelWork();

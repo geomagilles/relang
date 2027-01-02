@@ -12,6 +12,11 @@ The example `WorkflowRunner` handles provider commands and rejects
 spawn operations. Use the [JVM worker](reference-recovery.md#managing-a-child)
 to manage child checkpoints.
 
+A [limited batch](reference-step.md#dispatch-admission) can contain
+more handles than outstanding commands. Only admitted commands have
+provider work. A late reply can admit another action after a successful
+return. Keep processing these commands until they settle.
+
 ## Starting and inspecting a run
 
 The two dispatches below start before the first wait. The test trace uses a

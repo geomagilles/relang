@@ -29,6 +29,27 @@ class WorkerTransitionTest {
             """;
 
     @Test
+    void queuedCommandsEnterTheOutboxOnlyAfterAdmission() throws Exception {
+        var source = """
+                let tasks = [1, 2].map { dispatch("echo", it) }
+                tasks.concurrency(1)
+                await tasks
+                """;
+        var first = start(source);
+        assertEquals(1, first.getCommandsCount());
+        assertTrue(first.getState().getOperations(1).getQueued());
+        assertEquals(1, store.records("job", WorkerStore.Kind.INTENT).size());
+        loop = new WorkerLoop(db, StepProgram.compile(source));
+        admit("first", reply(first));
+        var second = loop.advance("job", 151).orElseThrow();
+        assertEquals(1, second.getCommandsCount());
+        assertEquals(first.getState().getOperations(1).getCommand(), second.getCommands(0));
+        assertEquals(2, store.records("job", WorkerStore.Kind.INTENT).size());
+        admit("second", reply(second));
+        assertEquals(2, loop.advance("job", 152).orElseThrow().getState().getResult().getListValue().getElementsCount());
+    }
+
+    @Test
     void guestCanAwaitWithdrawalOfUnclaimedWork() throws Exception {
         var first = start(CANCEL);
         try (var queue = new MemoryTransport(1)) {

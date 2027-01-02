@@ -33,6 +33,11 @@ on every step. For durable execution, save the state, commands and settled
 actions together before sending work. Validate restored state with the
 matching module before continuing.
 
+For a [limited batch](reference-step.md#dispatch-admission), send only
+`Response.commands`. Persist each response with its commands before
+dispatch. A reply can release a slot and add another command even after
+the program has returned successfully.
+
 ## Reconciling direct commands
 
 Build `Control.uncertain_operation_ids` from the locked attempt journal

@@ -5,6 +5,7 @@ import com.relang.diagnostics.DiagnosticSeverity;
 import com.relang.diagnostics.ReLangDiagnostic;
 import com.relang.diagnostics.SourceRange;
 import org.antlr.v4.runtime.ParserRuleContext;
+import org.antlr.v4.runtime.Token;
 import org.antlr.v4.runtime.tree.TerminalNode;
 
 import java.util.ArrayDeque;
@@ -29,23 +30,34 @@ final class SequentialRequests {
     private final Map<ParserRuleContext, ReLangType> types;
     private final Set<ExprIdContext> absentReads;
     private final Map<String, FunctionContext> functions = new HashMap<>();
+    private final DispatchLimitWarnings limits;
 
     private SequentialRequests(SourceContext tree, Map<ExprCallContext, ReLangTypeChecker.FunctionSignature> signatures,
                                Map<CallArgContext, Integer> indices, Map<ExprStringContext, List<Literals.Part>> templates,
-                               Map<ParserRuleContext, ReLangType> types, Set<ExprIdContext> absentReads) {
+                               Map<ParserRuleContext, ReLangType> types, Set<ExprIdContext> absentReads,
+                               Map<ExprIdContext, ExprContext> initialReads, Consumer<ReLangDiagnostic> warn) {
         this.signatures = signatures;
         this.indices = indices;
         this.templates = templates;
         this.types = types;
         this.absentReads = absentReads;
         for (var fn : tree.function()) functions.put(fn.getToken(ID, 0).getText(), fn);
+        limits = new DispatchLimitWarnings(signatures, functions, initialReads, warn);
     }
 
     static void check(SourceContext tree, Map<ExprCallContext, ReLangTypeChecker.FunctionSignature> signatures,
                       Map<CallArgContext, Integer> indices, Map<ExprStringContext, List<Literals.Part>> templates,
-                      Map<ParserRuleContext, ReLangType> types, Set<ExprIdContext> absentReads, Consumer<ReLangDiagnostic> warn) {
-        var analysis = new SequentialRequests(tree, signatures, indices, templates, types, absentReads);
+                      Map<ParserRuleContext, ReLangType> types, Set<ExprIdContext> absentReads,
+                      Map<ExprIdContext, ExprContext> initialReads, Consumer<ReLangDiagnostic> warn) {
+        var analysis = new SequentialRequests(tree, signatures, indices, templates, types, absentReads, initialReads, warn);
+        var limits = analysis.limits;
         new ReLangBaseVisitor<Void>() {
+            @Override public Void visitExprAppend(ExprAppendContext call) {
+                if (call.op.getText().equals("?.") && analysis.absent(call.receiver)) return visit(call.receiver);
+                if (call.method.getText().equals("concurrency") && types.containsKey(call)) limits.add(call);
+                return visitChildren(call);
+            }
+
             @Override public Void visitExprString(ExprStringContext string) {
                 for (var part : templates.getOrDefault(string, List.of())) {
                     if (part instanceof Literals.Embedded embedded) visit(embedded.expression());
@@ -55,7 +67,11 @@ final class SequentialRequests {
 
             @Override public Void visitExprTraversal(ExprTraversalContext traversal) {
                 if (!types.containsKey(traversal.trailingLambda()) || analysis.absent(traversal)) return visit(traversal.receiver);
-                if (analysis.waitsForRequest(traversal.trailingLambda())) {
+                var body = analysis.analyze(traversal.trailingLambda());
+                if (traversal.method.getText().equals("map") && body.result != null && body.result.fresh()) {
+                    limits.mapped(traversal, body.suspension);
+                }
+                if (body.waited) {
                     var site = traversal.method;
                     var detail = site.getText().equals("sortedBy")
                             ? " Each key is computed once in input order." : "";
@@ -68,17 +84,21 @@ final class SequentialRequests {
                 return visitChildren(traversal);
             }
         }.visit(tree);
+        limits.report();
     }
 
     private boolean absent(ExprTraversalContext traversal) {
-        if (!traversal.op.getText().equals("?.")) return false;
-        var receiver = traversal.receiver;
+        return traversal.op.getText().equals("?.") && absent(traversal.receiver);
+    }
+
+    private boolean absent(ExprContext receiver) {
         while (receiver != null) {
             if (types.get(receiver) instanceof ReLangType.NoneType || absentReads.contains(receiver)) return true;
             receiver = switch (receiver) {
                 case ExprParenContext group -> group.expr();
                 case ExprTraversalContext inner when inner.op.getText().equals("?.") -> inner.receiver;
                 case ExprHandleMethodContext method when method.op.getText().equals("?.") -> method.expr();
+                case ExprAppendContext method when method.op.getText().equals("?.") -> method.receiver;
                 default -> null;
             };
         }
@@ -211,6 +231,7 @@ final class SequentialRequests {
         // a real result, so publishing it for the first time must wake callers.
         Origin result;
         boolean waited;
+        Token suspension;
 
         Invocation(Invocation parent, ExprCallContext site, FunctionContext function) {
             this.parent = parent;
@@ -239,7 +260,10 @@ final class SequentialRequests {
                     var input = traversal.receiver instanceof ExprListContext list && list.expr().size() == 1
                             ? Origin.list(List.of(Origin.OLD)) : Origin.UNKNOWN_LIST;
                     flow.reduce(lambda, input, Origin.OLD);
-                } else flow.scan(lambda);
+                } else {
+                    var value = flow.scan(lambda);
+                    if (!flow.exited) result = value;
+                }
             } else {
                 var params = function.getRuleContext(TypedParametersContext.class, 0);
                 if (params != null) {
@@ -265,6 +289,10 @@ final class SequentialRequests {
                 }
                 if (flow.waited && !waited) pending.addAll(callers);
             }
+            if (suspension == null && flow.suspension != null) {
+                suspension = flow.suspension;
+                pending.addAll(callers);
+            }
             waited |= flow.waited;
         }
     }
@@ -273,13 +301,13 @@ final class SequentialRequests {
     private final Set<Invocation> pending = new LinkedHashSet<>();
     private final LinkedHashSet<Invocation> deferred = new LinkedHashSet<>();
 
-    private boolean waitsForRequest(TrailingLambdaContext lambda) {
+    private Invocation analyze(TrailingLambdaContext lambda) {
         calls.clear();
         pending.clear();
         deferred.clear();
         var body = new Invocation(null, null, null);
         pending.add(body);
-        while (!body.waited && (!pending.isEmpty() || !deferred.isEmpty())) {
+        while (!pending.isEmpty() || !deferred.isEmpty()) {
             if (pending.isEmpty()) {
                 // Recursive calls can depend on their own failure exit. Seed
                 // one base case, then exhaust its consequences before the next.
@@ -292,7 +320,7 @@ final class SequentialRequests {
             pending.remove(current);
             current.evaluate(lambda);
         }
-        return body.waited;
+        return body;
     }
 
     private final class Flow {
@@ -308,6 +336,7 @@ final class SequentialRequests {
         private Map<String, Origin> breaks;
         private Map<String, Origin> continues;
         private boolean waited;
+        private Token suspension;
         private boolean exited;
         private boolean blocked;
         // Bound expansion across nested literal reductions in one analysis pass.
@@ -495,11 +524,21 @@ final class SequentialRequests {
                 case ExprOrContext or -> logical(or, or.left, or.right, false);
                 case ExprAwaitContext await -> {
                     var operand = scan(await.expr());
-                    if (!exited) waited |= operand.fresh();
+                    if (!exited && operand != Origin.ABSENT && operand.length() != 0) {
+                        waited |= operand.fresh();
+                        if (suspension == null && !limits.canceledTimer(await)) suspension = await.op;
+                    }
                     yield Origin.OLD;
                 }
                 case ExprProductContext pair -> Origin.group(List.of(scan(pair.left), scan(pair.right)));
-                case ExprAppendContext append -> scan(append.receiver).append(scan(append.value));
+                case ExprAppendContext call -> {
+                    var receiver = scan(call.receiver);
+                    if (call.op.getText().equals("?.") && (receiver == Origin.ABSENT || absent(call.receiver))) {
+                        yield Origin.ABSENT;
+                    }
+                    var value = scan(call.value);
+                    yield call.method.getText().equals("concurrency") ? receiver : receiver.append(value);
+                }
                 case ExprObjectContext object -> {
                     var fields = new HashMap<String, Origin>();
                     for (var entry : object.entry()) {
@@ -724,6 +763,7 @@ final class SequentialRequests {
                 }
             });
             waited |= helper.waited;
+            if (suspension == null) suspension = helper.suspension;
             if (helper.result != null) return helper.result;
             // Suspend this path only. Other branches can still establish a
             // recursive base case. The caller is queued when the result arrives.

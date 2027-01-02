@@ -67,6 +67,7 @@ the events your own program needs.
 
 ## Awaitables and failures
 
+- [Batch limits](reference-operations.md#limiting-a-batch-of-actions) — Bound external actions while keeping list positions.
 - [Awaitables](reference-awaitables.md) — Select a handle with `wait`, read its result with `await` and compare identity.
 - [Timers, requests and signals](reference-operations.md) — Call a typed provider or [wait for approval](reference-operations.md#waiting-up-to-a-day-for-approval).
 - [Child executions](reference-spawn.md) — Run a function in a separate execution and read its outcome.

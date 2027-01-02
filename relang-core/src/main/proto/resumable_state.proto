@@ -108,6 +108,19 @@ message ResumableStateProto {
   bytes checksum = 6;
   repeated SignalProto signals = 7;
   optional LocalValue terminal_result = 8;
+  // Required for managed snapshots from version 9, even when empty.
+  DispatchLimitsProto dispatch_limits = 9;
+}
+
+message DispatchLimitsProto {
+  repeated DispatchGroupProto groups = 1;
+}
+
+message DispatchGroupProto {
+  LocalValue limit = 1;
+  // Operation IDs in handle sequence order. A canceled member remains recorded.
+  repeated string members = 2;
+  repeated string occupied = 3;
 }
 
 message SnapshotHeader {

@@ -139,6 +139,9 @@ Connecting an external LSP client there requires separate setup.
   a versioned edit that replaces the declaration keyword with `var` if
   the corrected document passes analysis. Parameters and loop variables
   stay immutable. Several writes to the same binding need just one edit.
+- [Dispatch limits](../relang-textmate/test/dispatch-limit.re) preserve
+  the list type on hover. RL2032 marks a limit applied after commitment.
+  RL2033 points to a possible earlier suspension inside a mapping helper.
 - In the [fold and sort example](../relang-textmate/test/fold-sort.re),
   hover over `total`, `names` and `ranked` for `Int`, `[String]` and `[Float]`.
   The server marks an incompatible accumulator result or unsupported sort key

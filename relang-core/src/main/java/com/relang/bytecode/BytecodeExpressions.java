@@ -86,6 +86,11 @@ final class BytecodeExpressions {
                 refs[f.target().index()]++;
                 refs[f.receiver().index()]++;
             }
+            case LimitDispatch limit -> {
+                refs[limit.target().index()]++;
+                refs[limit.receiver().index()]++;
+                refs[limit.limit().index()]++;
+            }
             case CancelWork cancel -> {
                 refs[cancel.target().index()]++;
                 refs[cancel.receiver().index()]++;

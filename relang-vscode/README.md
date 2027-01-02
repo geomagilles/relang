@@ -20,6 +20,10 @@ list and map types after calls and on unannotated local names for other
 initializers. Both ReLang settings default to true. Toggle each separately
 without restarting the language server.
 
+The [batch limit](https://github.com/geomagilles/relang/blob/main/relang-textmate/test/dispatch-limit.re)
+retains the list type on hover. Look for RL2032 on a late limit and
+RL2033 on a possible suspension inside the map.
+
 In the [fold and sort example](https://github.com/geomagilles/relang/blob/main/relang-textmate/test/fold-sort.re),
 hover over `total`, `names` and `ranked` to see the accumulator type and the
 two list types. Warning `RL2031` points to `reduce` or `sortedBy` when a helper

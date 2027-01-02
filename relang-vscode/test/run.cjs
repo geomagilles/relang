@@ -655,6 +655,24 @@ exports.run = async () => {
         const text = await executionHover(foldSort.indexOf(name));
         assert.ok(text.some(value => value.includes('let ' + name + ': ' + type)), JSON.stringify(text));
     }
+    const limits = syntaxFixture('dispatch-limit.re');
+    await replace(limits.slice(0, -1));
+    await expectDiagnostics(/^RL1/);
+    await replace(limits.replace('concurrency(1)', 'concurrency(false)'));
+    const limitColumn = limits.lastIndexOf('1');
+    await expectDiagnostics(/^RL2001$/, new vscode.Range(0, limitColumn, 0, limitColumn + 5));
+    await replace('let tasks = [request("echo", 1, 1, 1h)]\nawait timer(1s)\ntasks.concurrency(1)');
+    const lateLimit = await expectDiagnostics(/^RL2032$/, new vscode.Range(2, 6, 2, 17));
+    assert.equal(lateLimit.severity, vscode.DiagnosticSeverity.Warning);
+    const mapper = 'fn start(x: Int) { let h = request("echo", x, 1, 1h); await timer(1s); h }';
+    await replace(mapper + '\n[1, 2].map { start(it) }.concurrency(1)');
+    const commit = mapper.indexOf('await');
+    await expectDiagnostics(/^RL2033$/, new vscode.Range(0, commit, 0, commit + 5));
+    await checkScopes('dispatch-limit.re', {
+        'meta.function.call.relang entity.name.function.call': ['concurrency'],
+    });
+    const limitHover = await executionHover(limits.indexOf('limited'));
+    assert.ok(limitHover.some(value => value.includes('let limited: [*Int]')), JSON.stringify(limitHover));
     const updates = syntaxFixture('compound-assignment.re');
     await replace(prefix + 'var total = 10; total +=');
     await expectDiagnostics(/^RL1/);

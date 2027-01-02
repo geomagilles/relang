@@ -32,6 +32,10 @@ for `and`, `wait` and `await` and recovery from an unfinished pair.
 The [cancellation example](../relang-textmate/test/cancel.re) checks that
 both calls to `cancel` use method highlighting and that closing the
 parenthesis clears the local diagnostic.
+The [batch limit](../relang-textmate/test/dispatch-limit.re) checks
+method highlighting and the closing parenthesis. The syntax plugin
+leaves late-limit warnings to the compiler.
+
 The [fold and sort example](../relang-textmate/test/fold-sort.re) checks
 method highlighting for `reduce`, `sorted` and `sortedBy`. Closing the
 key selector clears the local delimiter error. Type checks and sequential

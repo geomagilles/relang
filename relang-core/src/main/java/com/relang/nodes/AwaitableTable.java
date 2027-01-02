@@ -35,6 +35,10 @@ public class AwaitableTable implements Serializable {
     private transient boolean managed;
     private long nextOperation = -1;
     private transient Set<String> withdrawable;
+    private final DispatchLimits dispatchLimits = new DispatchLimits(this);
+    private transient long committedThrough;
+    private transient String standaloneWait;
+    private transient boolean standaloneCompleted;
     private long sequence;
     private long resolutionSequence;
     private long randomCounter;
@@ -78,6 +82,7 @@ public class AwaitableTable implements Serializable {
         executionId = id;
         if (createdAt == null) createdAt = timestamp;
         clock = () -> timestamp;
+        committedThrough = sequence;
         managed = true;
     }
 
@@ -95,6 +100,7 @@ public class AwaitableTable implements Serializable {
         if (createdAt == null) createdAt = nowMillis;
         clock = () -> nowMillis;
         this.nextOperation = nextOperation;
+        committedThrough = sequence;
         withdrawable = new HashSet<>();
     }
 
@@ -350,6 +356,15 @@ public class AwaitableTable implements Serializable {
     }
 
     void transitioned(AwaitableHandle child) {
+        propagate(child);
+        // Direct hosts can serialize immediately after resolving a sibling.
+        // Decide only after its parent graph has reached a stable outcome.
+        if (!managed && nextOperation < 0 && dispatchLimits.contains(child.getId())) {
+            dispatchLimits.settle(standaloneCompleted || standaloneWait != null && get(standaloneWait).isPending());
+        }
+    }
+
+    private void propagate(AwaitableHandle child) {
         var dependents = parents.get(child.getId());
         if (dependents == null) return;
         if (settling != null) {
@@ -431,9 +446,44 @@ public class AwaitableTable implements Serializable {
                 && decisive.getResult().equals(failure.member("cause"));
     }
 
+    void markCommitted(String awaitedId) {
+        committedThrough = sequence;
+        standaloneWait = awaitedId;
+        standaloneCompleted = false;
+    }
+
+    public void commitDispatchLimits(String awaitedId) {
+        markCommitted(awaitedId);
+        standaloneCompleted = awaitedId == null;
+        dispatchLimits.settle(true);
+    }
+
+    public DispatchLimits dispatchLimits() { return dispatchLimits; }
+
+    /** Step groups from older transactions live in the host ledger. */
+    public List<DispatchLimits.Group> newDispatchLimits() { return dispatchLimits.groups(); }
+
+    @TruffleBoundary
+    public Object concurrency(Object targets, Object limit, SourceSection location) {
+        if (!WideInt.isInt(limit) || WideInt.exact(limit).signum() <= 0) {
+            throw GuestPanic.at(location, GuestPanic.Code.INVALID_CONCURRENCY);
+        }
+        var ids = pendingLeaves(targets).stream()
+                .filter(h -> h.operation().kind() == REQUEST && h.sequence() > committedThrough)
+                .sorted(Comparator.comparingLong(AwaitableHandle::sequence))
+                .map(AwaitableHandle::getId).toList();
+        if (!ids.isEmpty()) {
+            if (ids.stream().anyMatch(dispatchLimits::contains)) {
+                throw GuestPanic.at(location, GuestPanic.Code.OVERLAPPING_LIMITS);
+            }
+            dispatchLimits.restore(new DispatchLimits.Group(limit, ids));
+        }
+        return targets;
+    }
+
     /** Include losing branches of settled graphs and deduplicate by operation identity. */
     @TruffleBoundary
-    public void cancel(Object targets) {
+    private List<AwaitableHandle> pendingLeaves(Object targets) {
         var stack = new ArrayDeque<Object>();
         if (targets instanceof ReLangList list) stack.addAll(list.elements());
         else stack.add(targets);
@@ -448,6 +498,12 @@ public class AwaitableTable implements Serializable {
             if (children.isEmpty() && handle.isPending()) pending.add(handle);
             for (var id : children.reversed()) stack.push(get(id));
         }
+        return pending;
+    }
+
+    @TruffleBoundary
+    public void cancel(Object targets) {
+        var pending = pendingLeaves(targets);
         if (pending.isEmpty()) return;
         var canceledAt = now();
         var priorClock = clock;

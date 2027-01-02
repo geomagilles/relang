@@ -170,6 +170,14 @@ public class AwaitableHandle implements TruffleObject, Serializable {
 
     private void complete(Status terminal, Object value) {
         if (!isPending() || operation.uncertain()) throw new IllegalStateException("Handle cannot transition");
+        // Standalone polyglot hosts deliver replies directly on the handle.
+        // A queued action can expire or be withdrawn without a provider reply.
+        if (owner != null && !owner.managed() && owner.nextOperation() < 0
+                && !owner.dispatchLimits().admitted(getId())
+                && !(value instanceof ReLangFailure failure && (failure.getMessage().equals("ActionTimedOut")
+                        || failure.getMessage().equals("ActionCanceled")))) {
+            throw new IllegalStateException("Action has not been admitted");
+        }
         if (value == null || StateValueCodec.findUnsupported(value, owner) != null) throw new IllegalArgumentException("Invalid resolution");
         status = terminal;
         result = value;
