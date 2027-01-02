@@ -458,6 +458,21 @@ after recovery. Investigate persistent program errors before retrying.
 
 ### Restarting after interruption
 
+Keep the deployment's data directory on persistent storage. For SQLite,
+reopen the same absolute database path and retain its journal files.
+For PostgreSQL, reconnect to the same database and schema. Preserve
+the broker data and reuse the original destinations and Kafka group IDs
+where applicable. A new empty database has no record of acknowledged
+inputs. Check the [module, schema and deployment settings](reference-worker.md#running-the-worker-loop)
+before resuming traffic.
+
+Test recovery with the largest frames and longest outage you expect.
+For 64 MiB frames, allow [65 MiB Kafka batches](reference-worker.md#delivering-through-kafka)
+or configure the [RabbitMQ message limit](reference-worker.md#delivering-through-rabbitmq)
+to allow 67108864 bytes. Check retention and delivery timeouts separately.
+An outage can outlast the broker's retention period even when worker
+checkpoints remain intact.
+
 Run [the timer scan](reference-worker.md#scheduling-timers) and check
 `loop.pendingExecutions()` on restart and periodically alongside
 broker polling. For example, a host can acknowledge a start and crash
