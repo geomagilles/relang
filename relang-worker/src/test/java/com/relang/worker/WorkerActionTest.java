@@ -481,4 +481,43 @@ class WorkerActionTest {
         assertEquals(List.of(command), provider.sends.stream().map(Request::command).toList());
         assertTrue(provider.lookups.isEmpty());
     }
+
+    @Test
+    void stalledReplyRefusesControlAndPreventsNewSends(@TempDir Path work) throws Exception {
+        var db = sqlite(work);
+        var module = compile("""
+                import * as payments from payments
+                import Order from payments
+                fn process(order: Order): Int {
+                    let payment = payments.charge(order)
+                    await dispatch("echo", 1)
+                    await dispatch("unsupported", 1)
+                    42
+                }
+                """);
+        var loop = new WorkerLoop(db, module);
+        start(loop, ORDER);
+        deliver(loop);
+        try (var queue = new MemoryTransport(1)) {
+            assertTrue(loop.relay("run", queue, 103));
+            var echo = queue.poll(Duration.ZERO).orElseThrow();
+            var reply = WorkerLoop.echo(Envelope.decode(echo.frame()));
+            echo.ack();
+            queue.publish("run", reply.encode());
+            loop.receive(queue.poll(Duration.ZERO).orElseThrow(), 104);
+        }
+        assertTrue(loop.advance("run", 105).isEmpty());
+        var recovered = new WorkerLoop(db, module);
+        var pause = StepRequest.newBuilder().setSetBlockers(com.relang.proto.StepProtos.SetBlockers
+                .newBuilder().addBlockers("InvalidPolicy")).build();
+        var resume = StepRequest.newBuilder().setResume(Continue.getDefaultInstance()).build();
+        for (var control : List.of(pause, resume)) {
+            assertThrows(java.sql.SQLException.class, () -> recovered.control(WorkerLoop.event("run", "control", control), 106));
+        }
+        assertEquals(1, new WorkerStore(db).pending("run").size());
+        var provider = new Script();
+        assertFalse(recovered.actions().run("run", provider, 107));
+        assertTrue(provider.sends.isEmpty());
+        cancel(recovered);
+    }
 }

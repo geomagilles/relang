@@ -194,6 +194,9 @@ public final class WorkerLoop {
             WorkerInbox.lock(connection, input.executionId());
             if (WorkerSignals.replayed(connection, input)) return false;
             if (control) {
+                if (!decode(input).hasCancel() && WorkerSignals.stalled(connection, input.executionId())) {
+                    throw new SQLException("Stalled execution requires cancellation");
+                }
                 if (!decode(input).hasCancel() && WorkerJournal.limit(connection, input.executionId()).isPresent()) {
                     throw new SQLException("Resource limit requires migration or cancellation");
                 }

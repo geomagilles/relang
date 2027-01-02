@@ -29,3 +29,6 @@ Persist the record ID and reason in worker_stalled when ordinary
 evaluation cannot commit a supported command, exceeds transport size
 or fails permanently. Park the transition without consuming it. Preserve
 signal admission and replay while parked. Cancellation clears the mark.
+While stalled, refuse non-cancel controls and block new outbox claims,
+provider attempts and child creation. Allow reconciliation of prior
+attempts and reporting of existing children.

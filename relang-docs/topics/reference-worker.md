@@ -123,7 +123,10 @@ the execution. An unsupported command, permanent program failure or
 transport size breach while processing an ordinary reply or match
 leaves the input pending. Inspect `worker_stalled` for its record ID
 and reason. The worker suspends automatic attempts and continues
-accepting signal offers in order. Cancel the execution to close it
+accepting signal offers in order. While stalled, `control` refuses
+`SetBlockers` and `Resume` with `SQLException` without storing them.
+New provider attempts, command relays and child creation stop. Continue
+reconciling earlier attempts. Cancel the execution to close it
 without rerunning the failing continuation.
 
 ### Accepting an early signal

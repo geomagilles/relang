@@ -169,7 +169,7 @@ public final class WorkerActions {
         if (snapshot.isEmpty()) return null;
         var state = snapshot.get().state();
         boolean blocked = state.getBlockersCount() != 0 || state.getReconciliationReady()
-                || WorkerPolicy.error(c, execution).isPresent() || WorkerJournal.limit(c, execution).isPresent();
+                || WorkerSignals.stalled(c, execution) || WorkerPolicy.error(c, execution).isPresent() || WorkerJournal.limit(c, execution).isPresent();
         long now = clock.getAsLong();
         Work selected = null;
         try (var query = c.prepareStatement("""

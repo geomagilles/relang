@@ -169,7 +169,7 @@ public final class WorkerChildren {
         return db.transaction(c -> {
             WorkerJournal.check(c);
             WorkerInbox.lock(c, parent);
-            if (WorkerJournal.limit(c, parent).isPresent()) return false;
+            if (WorkerSignals.stalled(c, parent) || WorkerJournal.limit(c, parent).isPresent()) return false;
             if (update(c, """
                     UPDATE worker_spawn SET status='RUNNING' WHERE parent_id=? AND child_id=?
                     AND status='WAITING' AND (deadline IS NULL OR deadline>?)

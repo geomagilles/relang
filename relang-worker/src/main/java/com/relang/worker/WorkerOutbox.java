@@ -119,6 +119,7 @@ final class WorkerOutbox {
     private static Claim claim(Connection connection, String execution, long now) throws SQLException {
         WorkerJournal.check(connection);
         WorkerInbox.lock(connection, execution);
+        if (WorkerSignals.stalled(connection, execution)) return null;
         // Check the lease only after selecting the head. Filtering leased rows here would skip a gap.
         Claim head;
         try (var select = connection.prepareStatement("""
