@@ -56,13 +56,14 @@ final class WorkerJournal {
                     WorkerTimers.create(sql);
                     WorkerActions.create(sql);
                     WorkerChildren.install(sql);
+                    WorkerSignals.install(sql, sqlite);
                     sql.executeUpdate("""
                             CREATE TABLE worker_policy (
                                 execution_id TEXT PRIMARY KEY, diagnostic %1$s, linked %1$s, children %1$s,
                                 echo_timeout BIGINT NOT NULL CHECK (echo_timeout >= 0)
                             )
                             """.formatted(sqlite ? "BLOB" : "BYTEA"));
-                    sql.executeUpdate("INSERT INTO worker_loop_schema(singleton, version) VALUES (1, 4)");
+                    sql.executeUpdate("INSERT INTO worker_loop_schema(singleton, version) VALUES (1, 5)");
                 }
                 check(connection);
                 sql.executeQuery("SELECT execution_id, record_id, emitted_at, received_at, position, priority FROM worker_emission LIMIT 0").close();
@@ -72,6 +73,7 @@ final class WorkerJournal {
                 WorkerTimers.verify(sql);
                 WorkerActions.verify(sql);
                 WorkerChildren.verify(sql);
+                WorkerSignals.verify(sql);
                 sql.executeQuery("SELECT execution_id, diagnostic, linked, children, echo_timeout FROM worker_policy LIMIT 0").close();
             }
             return null;
@@ -82,7 +84,7 @@ final class WorkerJournal {
         db.transaction(connection -> {
             try (var bind = connection.prepareStatement("""
                     UPDATE worker_loop_schema SET module_id = ?
-                    WHERE version = 4 AND (module_id IS NULL OR module_id = ?)
+                    WHERE version = 5 AND (module_id IS NULL OR module_id = ?)
                     """)) {
                 bind.setString(1, module);
                 bind.setString(2, module);
@@ -95,7 +97,7 @@ final class WorkerJournal {
     static void check(Connection connection) throws SQLException {
         try (var sql = connection.createStatement();
              var rows = sql.executeQuery("SELECT singleton, version FROM worker_loop_schema")) {
-            if (!rows.next() || !"1".equals(rows.getString(1)) || !"4".equals(rows.getString(2)) || rows.next()) {
+            if (!rows.next() || !"1".equals(rows.getString(1)) || !"5".equals(rows.getString(2)) || rows.next()) {
                 throw new SQLException("Unsupported worker loop schema");
             }
         }

@@ -15,7 +15,7 @@ See the [JVM worker reference](../relang-docs/topics/reference-worker.md),
 
 | Use case | Entry point |
 | --- | --- |
-| Database-backed child executions, timers and actions | [WorkerLoop](../relang-docs/topics/reference-worker.md#running-the-worker-loop) |
+| Database-backed signals, children, timers and actions | [WorkerLoop](../relang-docs/topics/reference-worker.md#running-the-worker-loop) |
 | Java host with explicit events | `WorkerEngine` over Core's `StepProgram` |
 | File-backed JVM execution and CLI | [DurableWorker and the launcher](../relang-runner/README.md) |
 | Native embedding | [Shared library](../relang-native/README.md#shared-library) |
@@ -27,7 +27,7 @@ transition rules. The application routes committed work to handlers.
 ## Worker loop
 
 After `db.migrate()`, create a `WorkerLoop(db, module)` with one trusted
-compiled module per deployment. The loop uses [schema 4](../development/decisions/037-worker-children.md).
+compiled module per deployment. The loop uses [schema 5](../development/decisions/038-worker-signals.md).
 The host polls the event destination
 and calls `receive` for durable admission. Call `advance` to commit at
 most one explicit event with its checkpoint and outgoing intents.
@@ -37,6 +37,17 @@ Use `WorkerLoop.echo` to produce a deterministic reply and send that
 reply back through the event destination. Keep the same message IDs
 on retries. See [the complete exchange](../relang-docs/topics/reference-worker.md#following-an-echo-request)
 and [RFC 034](../development/decisions/034-worker-transitions.md).
+
+### Signals
+
+Deliver a `SignalAccepted` request through `WorkerLoop.event` and
+`receive`. Wait for the acceptance commit through `advance` before
+acknowledging the sender. Recover the original receipt with
+`loop.signalReceipt(executionId, signalId)`.
+
+Call `loop.enqueueMatch(executionId, nowMillis)` to queue a match and
+`advance` again to apply it. Scan `pendingExecutions()` after restart.
+See [early approval and replay](../relang-docs/topics/reference-worker.md#accepting-an-early-signal).
 
 ### Child executions
 

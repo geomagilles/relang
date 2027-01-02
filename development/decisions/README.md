@@ -63,6 +63,7 @@ The [RFC 013 declaration amendment](013-transfer-contract.md#declaration-metadat
 - [RFC 035 — Worker timers and deadline ticks](035-worker-timers.md) (accepted for 084)
 - [RFC 036 — Durable runner attempts](036-worker-actions.md) (accepted for 085)
 - [RFC 037 — Serialize spawn creation and cancellation](037-worker-children.md) (accepted for 086)
+- [RFC 038 — Separate durable signal acceptance from matching](038-worker-signals.md) (accepted for 087)
 
 - [RFC 039 — Dispatch limits](039-dispatch-limits.md) (draft for 048)
 

@@ -102,6 +102,11 @@ final class WorkerInbox {
         lock(connection, execution);
         var head = pending(connection, execution, true);
         if (head.isEmpty() || !head.getFirst().input().equals(input)) return false;
+        return rejectSelected(connection, execution, input);
+    }
+
+    /** Caller holds the owner lock and has rechecked the selected entry. */
+    static boolean rejectSelected(Connection connection, String execution, Entry input) throws SQLException {
         try (var sql = connection.prepareStatement("""
                 UPDATE worker_inbox SET rejected = 1 WHERE execution_id = ? AND record_id = ?
                 """)) {
@@ -126,11 +131,16 @@ final class WorkerInbox {
             return;
         }
         if (!head.getFirst().input().equals(input)) throw new SQLException("Expected the first pending input");
+        consumeSelected(connection, execution, input);
+    }
+
+    static void consumeSelected(Connection connection, String execution, Entry input) throws SQLException {
         try (var sql = connection.prepareStatement("""
-                DELETE FROM worker_inbox WHERE execution_id = ? AND record_id = ?
+                DELETE FROM worker_inbox WHERE execution_id = ? AND record_id = ? AND rejected = 0 AND payload = ?
                 """)) {
             sql.setString(1, execution);
             sql.setString(2, input.id());
+            sql.setBytes(3, input.payload().toByteArray());
             if (sql.executeUpdate() != 1) throw new SQLException("Lost pending input");
         }
     }

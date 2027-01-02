@@ -104,6 +104,13 @@ public final class WorkerLoop {
                 if (!request.getStart().equals(execution)) throw new IllegalArgumentException("Wrong execution");
                 yield "";
             }
+            case SIGNAL_ACCEPTED -> {
+                var signal = request.getSignalAccepted();
+                if (!execution.equals(signal.getExecutionId())) throw new IllegalArgumentException("Wrong signal target");
+                WorkerStore.checkId(signal.getSignalId());
+                yield "";
+            }
+            case SIGNAL_MATCHED -> request.getSignalMatched().getOperationId();
             case CHILD_REPORTED -> request.getChildReported().getOperationId();
             case NO_EFFECT -> request.getNoEffect().getOperationId();
             case COMPLETION -> request.getCompletion().getOperationId();
@@ -115,7 +122,7 @@ public final class WorkerLoop {
         return new Envelope(Envelope.Kind.EVENT, execution, id, operation, request.toByteString());
     }
 
-    private static StepRequest decode(Envelope input) {
+    static StepRequest decode(Envelope input) {
         try {
             var request = StepRequest.parseFrom(input.payload());
             if (!event(input.executionId(), input.messageId(), request).equals(input)) {
@@ -184,8 +191,12 @@ public final class WorkerLoop {
     private boolean admit(Envelope input, long receivedAt, boolean control) throws SQLException {
         return db.transaction(connection -> {
             WorkerJournal.check(connection);
+            WorkerInbox.lock(connection, input.executionId());
+            if (WorkerSignals.replayed(connection, input)) return false;
             if (control) {
-                WorkerInbox.lock(connection, input.executionId());
+                if (!decode(input).hasCancel() && WorkerSignals.stalled(connection, input.executionId())) {
+                    throw new SQLException("Stalled execution requires cancellation");
+                }
                 if (!decode(input).hasCancel() && WorkerJournal.limit(connection, input.executionId()).isPresent()) {
                     throw new SQLException("Resource limit requires migration or cancellation");
                 }
@@ -199,6 +210,11 @@ public final class WorkerLoop {
                     new Entry(input.messageId(), input.encode()), receivedAt, control);
             if (fresh && !control) {
                 var request = decode(input);
+                if (request.hasSignalAccepted() && store.load(connection, input.executionId()).isEmpty()) {
+                    WorkerJournal.quarantine(connection, input.encode(), "Unknown signal target");
+                    WorkerInbox.rejectSelected(connection, input.executionId(), new Entry(input.messageId(), input.encode()));
+                    return false;
+                }
                 if (WorkerChildren.reservedId(input.executionId()) && (request.hasStart()
                         || store.load(connection, input.executionId()).isEmpty())) {
                     throw new IllegalArgumentException("Reserved child execution identity");
@@ -253,7 +269,7 @@ public final class WorkerLoop {
                 try {
                     var request = decode(input);
                     if (isControl(request) || request.hasTick() || request.hasNoEffect()
-                            || request.hasChildReported()) throw new IllegalArgumentException("Untrusted control");
+                            || request.hasChildReported() || request.hasSignalMatched()) throw new IllegalArgumentException("Untrusted control");
                     admit(input, receivedAt, false);
                 } catch (StepException permanent) {
                     quarantine(input.encode(), permanent.kind().name());
@@ -283,20 +299,31 @@ public final class WorkerLoop {
         return select(execution, nowMillis).isPresent();
     }
 
+    /** A parked transition cannot prevent FIFO acceptance of unrelated signal offers. */
+    private Optional<Entry> eligible(Connection c, String execution) throws SQLException {
+        var head = WorkerInbox.pending(c, execution, true);
+        if (head.isEmpty()) return Optional.empty();
+        var entry = head.getFirst().input();
+        boolean parked = WorkerSignals.stalled(c, execution) || WorkerPolicy.error(c, execution).isPresent() || WorkerJournal.limit(c, execution).isPresent();
+        if (parked && selectCancellation(c, execution)) {
+            return Optional.of(WorkerInbox.pending(c, execution, true).getFirst().input());
+        }
+        if (!parked && (WorkerInbox.priority(c, execution, entry) || store.load(c, execution)
+                .map(saved -> saved.state().getBlockersCount() == 0).orElse(true))) {
+            return Optional.of(entry);
+        }
+        return WorkerInbox.pending(c, execution, false).stream().map(WorkerStore.Pending::input)
+                .filter(item -> decode(Envelope.decode(item.payload())).hasSignalAccepted()).findFirst();
+    }
+
     private Optional<Entry> select(String execution, long nowMillis) throws SQLException {
         WorkerStore.checkId(execution);
         return db.transaction(connection -> {
             WorkerJournal.check(connection);
             WorkerInbox.lock(connection, execution);
-            if ((WorkerPolicy.error(connection, execution).isPresent() || WorkerJournal.limit(connection, execution).isPresent())
-                    && !selectCancellation(connection, execution)) return Optional.empty();
-            var head = WorkerInbox.pending(connection, execution, true);
-            if (head.isEmpty()) return Optional.empty();
-            var entry = head.getFirst().input();
-            if (!WorkerInbox.priority(connection, execution, entry) && store.load(connection, execution)
-                    .map(snapshot -> snapshot.state().getBlockersCount() != 0).orElse(false)) {
-                return Optional.empty();
-            }
+            var candidate = eligible(connection, execution);
+            if (candidate.isEmpty()) return Optional.empty();
+            var entry = candidate.get();
             WorkerJournal.pin(connection, execution, entry.id(), nowMillis);
             return Optional.of(entry);
         });
@@ -312,18 +339,10 @@ public final class WorkerLoop {
         return db.transaction(connection -> {
             WorkerJournal.check(connection);
             WorkerInbox.lock(connection, execution);
-            if (WorkerPolicy.error(connection, execution).isPresent()) return Optional.empty();
-            var head = WorkerInbox.pending(connection, execution, true);
-            if (head.isEmpty() || !head.getFirst().input().equals(input)) return Optional.empty();
+            if (eligible(connection, execution).filter(input::equals).isEmpty()) return Optional.empty();
             var snapshot = store.load(connection, execution);
             var request = decode(Envelope.decode(input.payload()));
-            if (!request.hasCancel() && WorkerJournal.limit(connection, execution).isPresent()) return Optional.empty();
-            // The local continuation after fencing carries Resume at ordinary priority.
             boolean hostControl = WorkerInbox.priority(connection, execution, input);
-            // A priority control can commit between selection and this transaction.
-            if (!hostControl && snapshot.isPresent() && snapshot.get().state().getBlockersCount() != 0) {
-                return Optional.empty();
-            }
             if (request.hasStart() == snapshot.isPresent()) {
                 return reject(connection, execution, input, "Missing or duplicate execution");
             }
@@ -349,22 +368,28 @@ public final class WorkerLoop {
             try {
                 result = engine.step(builder.build());
             } catch (StepException invalid) {
+                if (request.hasSignalAccepted() && invalid.kind() != StepException.Kind.WRONG_MODULE) {
+                    return reject(connection, execution, input, invalid.kind().name());
+                }
                 if (childInput && invalid.kind() != StepException.Kind.WRONG_MODULE) {
                     WorkerChildren.fault(connection, execution, input, request, invalid.kind().name());
                     return reject(connection, execution, input, invalid.kind().name());
                 }
                 return switch (invalid.kind()) {
                     case INVALID_REQUEST, REJECTED_COMPLETION -> reject(connection, execution, input, invalid.kind().name());
-                    case TOO_LARGE, TRANSPORT_LIMIT -> hostControl || request.hasStart()
-                            ? reject(connection, execution, input, invalid.kind().name()) : Optional.empty();
-                    case PROGRAM_FAILED -> {
-                        if (request.hasStart() || hostControl && request.hasResume()) {
-                            yield reject(connection, execution, input, invalid.kind().name());
-                        }
-                        throw invalid;
-                    }
+                    case TOO_LARGE, TRANSPORT_LIMIT, PROGRAM_FAILED -> hostControl || request.hasStart()
+                            || closed(builder.getState())
+                            ? reject(connection, execution, input, invalid.kind().name())
+                            : WorkerSignals.park(connection, execution, input, invalid.kind().name());
                     default -> throw invalid;
                 };
+            }
+            if (request.hasSignalAccepted() && result.hasResourceLimit()) {
+                return reject(connection, execution, input, "Signal exceeds " + result.getResourceLimit().getKind());
+            }
+            if (request.hasSignalAccepted() && !result.getAcceptedSignalId().isEmpty()
+                    && result.getState().getSignalsCount() == builder.getState().getSignalsCount()) {
+                return Optional.of(WorkerSignals.replay(connection, execution, input, result.getAcceptedSignalId()));
             }
             if (result.hasInvalidPolicy()) {
                 if (request.hasStart()) {
@@ -404,7 +429,7 @@ public final class WorkerLoop {
                     return reject(connection, execution, input, "Control exceeds resource limit");
                 }
                 var prior = builder.getState();
-                boolean active = !prior.hasCanceled() && !prior.hasResult() && !prior.hasPanic();
+                boolean active = !closed(prior);
                 WorkerJournal.retain(connection, execution, input.id(), result.getResourceLimit(), active);
                 if (!active) return reject(connection, execution, input, "Closed owner retained oversized evidence");
                 return Optional.empty();
@@ -413,13 +438,17 @@ public final class WorkerLoop {
                 return reject(connection, execution, input, "Refused worker event");
             }
             var state = position(builder.build(), result);
-            if (state.getReceivesCount() != 0
-                    || state.getOperationsList().stream().anyMatch(op -> !supported(op.getCommand()))) {
+            // Validate queued actions now so an unsupported refill cannot strand a committed batch.
+            if (result.getCommandsList().stream().anyMatch(command -> !supported(command))
+                    || state.getOperationsList().stream().anyMatch(op -> op.getQueued() && !op.getCancellationRequested()
+                    && !supported(op.getCommand()))) {
                 if (childInput) {
                     WorkerChildren.fault(connection, execution, input, request, "UNSUPPORTED_COMMAND");
                     return reject(connection, execution, input, "Unsupported worker command family");
                 }
-                if (!request.hasStart() && !(hostControl && request.hasResume())) throw new SQLException("Unsupported worker command family");
+                if (!request.hasStart() && !hostControl) {
+                    return WorkerSignals.park(connection, execution, input, "UNSUPPORTED_COMMAND");
+                }
                 return reject(connection, execution, input, "Unsupported worker command family");
             }
             var intents = new ArrayList<Entry>();
@@ -434,9 +463,10 @@ public final class WorkerLoop {
             }
             var change = new WorkerStore.Commit(snapshot.map(WorkerStore.Snapshot::revision).orElse(0L),
                     module, state, input, List.of(new Entry(input.id(), result.toByteString())), intents);
-            if (!store.commit(connection, change)) return Optional.empty();
+            if (!store.commit(connection, change, request.hasSignalAccepted())) return Optional.empty();
             if (state.hasCanceled() && request.hasCancel()) {
                 WorkerJournal.retireLimit(connection, execution);
+                WorkerSignals.release(connection, execution);
                 var remaining = WorkerInbox.pending(connection, execution, true);
                 if (!remaining.isEmpty()) {
                     var next = remaining.getFirst().input();
@@ -447,6 +477,7 @@ public final class WorkerLoop {
             }
             WorkerOutbox.append(connection, execution, external);
             WorkerChildren.project(connection, state, builder.getNowMillis());
+            WorkerSignals.project(connection, state, input, result);
             WorkerActions.retire(connection, state);
             WorkerOutbox.withdraw(connection, state);
             WorkerTimers.refresh(connection, state);
@@ -492,6 +523,10 @@ public final class WorkerLoop {
         return "cmd-" + WorkerJournal.digest(ByteString.copyFromUtf8(execution + "\0" + eventId + "\0" + index));
     }
 
+    private static boolean closed(StepState state) {
+        return state.hasCanceled() || state.hasPanic() || state.hasResult();
+    }
+
     private StepState position(StepRequest request, StepResponse result) {
         if (result.hasTerminalPanic()) {
             var previous = request.hasState() ? request.getState()
@@ -499,7 +534,7 @@ public final class WorkerLoop {
             return engine.closePanic(previous, result);
         }
         var previous = request.getState();
-        if (previous.hasCanceled() || previous.hasResult() || previous.hasPanic()) {
+        if (closed(previous)) {
             return engine.settleClosed(previous, result);
         }
         return result.getState();
@@ -508,7 +543,7 @@ public final class WorkerLoop {
     private static Optional<StepResponse> reject(Connection connection, String execution, Entry input, String reason)
             throws SQLException {
         WorkerJournal.quarantine(connection, input.payload(), reason);
-        WorkerInbox.reject(connection, execution, input);
+        WorkerInbox.rejectSelected(connection, execution, input);
         WorkerTimers.rejected(connection, execution, input.id());
         return Optional.empty();
     }
@@ -522,6 +557,22 @@ public final class WorkerLoop {
         return WorkerTimers.enqueueDue(db, observedAtMillis, limit);
     }
 
+    /** Return the original acceptance, independent of later consumption or closure. */
+    public Optional<StepResponse> signalReceipt(String execution, String signalId) throws SQLException {
+        WorkerStore.checkId(execution);
+        WorkerStore.checkId(signalId);
+        return db.transaction(c -> {
+            WorkerJournal.check(c);
+            return WorkerSignals.receipt(c, execution, signalId);
+        });
+    }
+
+    /** Request one match. Only a separate advance can deliver it. */
+    public boolean enqueueMatch(String execution, long nowMillis) throws SQLException {
+        WorkerStore.checkId(execution);
+        return db.transaction(c -> WorkerSignals.enqueue(c, store, execution, nowMillis));
+    }
+
     /** Includes parked and leased work. No clock reads, claims or evaluation. */
     public List<String> pendingExecutions() throws SQLException {
         return db.transaction(connection -> {
@@ -530,6 +581,7 @@ public final class WorkerLoop {
                     SELECT execution_id FROM worker_inbox WHERE rejected = 0
                     UNION SELECT execution_id FROM worker_outbox WHERE sent = 0 AND withdrawn = 0
                     UNION SELECT execution_id FROM worker_action WHERE status IN ('READY','UNKNOWN')
+                    UNION SELECT execution_id FROM worker_match_ready
                     UNION SELECT parent_id FROM worker_spawn s LEFT JOIN worker_child_terminal t USING(child_id)
                           WHERE s.status='WAITING' OR (s.status='RUNNING' AND t.child_id IS NOT NULL)
                     ORDER BY execution_id

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 2027-01-02 — Deliver typed signals through a durable inbox
+
+[087](versions/087-worker-signals/verification.md) The JVM worker accepts typed signals durably, preserves original receipts and schedules explicit FIFO matches.
+
 ### 2027-01-02 — Reduce lists and sort by stable keys
 
 [047](versions/047-fold-sort/verification.md) Start a reduction with an initial value. Sort a copy with `sorted()` or compute keys once in input order with `sortedBy`. Resume with the saved accumulator or key prefix.
