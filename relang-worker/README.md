@@ -15,7 +15,7 @@ See the [JVM worker reference](../relang-docs/topics/reference-worker.md),
 
 | Use case | Entry point |
 | --- | --- |
-| Database-backed timers and action workflows | [WorkerLoop](../relang-docs/topics/reference-worker.md#running-the-worker-loop) |
+| Database-backed child executions, timers and actions | [WorkerLoop](../relang-docs/topics/reference-worker.md#running-the-worker-loop) |
 | Java host with explicit events | `WorkerEngine` over Core's `StepProgram` |
 | File-backed JVM execution and CLI | [DurableWorker and the launcher](../relang-runner/README.md) |
 | Native embedding | [Shared library](../relang-native/README.md#shared-library) |
@@ -27,19 +27,34 @@ transition rules. The application routes committed work to handlers.
 ## Worker loop
 
 After `db.migrate()`, create a `WorkerLoop(db, module)` with one trusted
-compiled module per deployment. The host polls the event destination
+compiled module per deployment. The loop uses [schema 4](../development/decisions/037-worker-children.md).
+The host polls the event destination
 and calls `receive` for durable admission. Call `advance` to commit at
 most one explicit event with its checkpoint and outgoing intents.
-Call `relay` to publish one pending command outside the transaction.
+Call `relay` to publish one pending external action outside the transaction.
 
 Use `WorkerLoop.echo` to produce a deterministic reply and send that
 reply back through the event destination. Keep the same message IDs
 on retries. See [the complete exchange](../relang-docs/topics/reference-worker.md#following-an-echo-request)
 and [RFC 034](../development/decisions/034-worker-transitions.md).
 
+### Child executions
+
+Reserve version 3 UUIDs for children. The committed spawn operation ID
+identifies the child. Call `loop.children().poll(parent, nowMillis)` to
+create a deferred child or queue a report from its saved outcome.
+Use `pendingExecutions()` and `advance` to process each execution's inbox.
+Keep child creation local to the database worker and out of the action
+relay.
+
+To set child deadlines, pass a list of `ChildTimeout` values as the
+fifth argument to `WorkerLoop(db, module, 0, List.of(), childPolicies)`.
+See [child creation and recovery](../relang-docs/topics/reference-worker.md#running-a-child-execution)
+and [cancellation and deadlines](../relang-docs/topics/reference-worker.md#canceling-a-child-and-setting-a-deadline).
+
 ### Linked actions
 
-The loop uses schema 3 and the [JVM action runner](../relang-runner/README.md#database-worker-providers)
+The loop uses the [JVM action runner](../relang-runner/README.md#database-worker-providers)
 for linked payments and HTTP GET. Pass deployment overrides as a list
 of `ActionTimeout` values to `WorkerLoop(db, module, echoTimeoutMillis, policies)`.
 All workers must agree on the module and policies.

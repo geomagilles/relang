@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 2027-01-02 — Create and recover child executions
+
+[086](versions/086-worker-children/verification.md) The JVM worker fences local child creation, schedules independent checkpoints and reports durable terminal outcomes.
+
 ### 2027-01-02 — Connect action runners and recover uncertain requests
 
 [085](versions/085-worker-actions/verification.md) The JVM worker sends linked payment and HTTP commands through the runner and reconciles uncertain attempts before retry.
