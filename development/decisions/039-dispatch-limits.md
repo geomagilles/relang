@@ -1,6 +1,6 @@
 # RFC 039 — Commit action limits with admission decisions
 
-Draft 2027-01-02 for [048](../versions/048-dispatch-limit/README.md).
+Accepted 2027-01-02 after [review](https://github.com/geomagilles/relang/pull/138) and [verification](../versions/048-dispatch-limit/verification.md) for [048](../versions/048-dispatch-limit/README.md).
 The [pinned §6.10](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#610-limiting-action-dispatch)
 requires exact limits and stable membership. A restart cannot treat queued
 actions as sent. Apply the [snapshot policy](../../specs/v0.1/contracts/05-snapshot-rfc-policy.md).

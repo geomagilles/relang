@@ -70,3 +70,22 @@ identified missing queue timeout guidance. The guide now explains the two
 5 ms deadlines. Independent recheck and
 `./gradlew --continue :relang-docs:test :relang-docs:checkExamples :relang-core:test --tests '*.StepDispatchLimitTest.clockCanExpireAQueuedActionWithoutEverAdmittingIt'`
 passed.
+
+## 2027-01-02 — Reviewed candidate
+
+[Claude confirmed the fix](https://github.com/geomagilles/relang/pull/138#pullrequestreview-6587764781)
+on `7b999cc629259f5c502aac339b0c91aff0395558` against `b6844eb5`.
+On macOS arm64 with JDK 21, `./gradlew --continue verifyAll` passed
+in 7m 22s. The resulting reports include 4,235 JUnit tests (zero
+skips, failures or errors), including 181 worker tests, and 289 JVM
+conformance cases. Gradle reused unchanged tasks. Both VS Code modes,
+packaged IntelliJ and the Writerside build passed. The 181 inspections
+reported no warnings or errors. Both archives passed integrity checks.
+IntelliJ optional configuration and searchable options tasks were skipped.
+TextMate uses its grammar suite. Native has no standard test sources and
+remains on the combined hold above. No release qualification was requested.
+
+[RFC 039](../../decisions/039-dispatch-limits.md) accepted after review
+and compatibility checks. Canonical contract 08 and 10 references remain
+maintainer work. The next increment handles overlapping groups and
+inspection. Specification fingerprint, history and range remained clean.

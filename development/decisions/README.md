@@ -65,7 +65,7 @@ The [RFC 013 declaration amendment](013-transfer-contract.md#declaration-metadat
 - [RFC 037 — Serialize spawn creation and cancellation](037-worker-children.md) (accepted for 086)
 - [RFC 038 — Separate durable signal acceptance from matching](038-worker-signals.md) (accepted for 087)
 
-- [RFC 039 — Dispatch limits](039-dispatch-limits.md) (draft for 048)
+- [RFC 039 — Dispatch limits](039-dispatch-limits.md) (accepted for 048)
 
 Draft new RFCs and proposed amendments to contracts 08 and 10 here as numbered decisions.
 Link the affected contract and revision, the implementation increment and the
