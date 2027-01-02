@@ -41,3 +41,15 @@ targets the JVM.
 ## 2027-01-02 UTC — PR #135 review
 
 Added durable diagnostics and documented cancellation and deadline recovery. WorkerChildTest covers unsupported payment, PROGRAM_FAILED, child depth 33 and parent report depth 32. Focused tests, independent recheck and verifyFast passed with 165 worker tests.
+
+## 2027-01-02 UTC — Standard verification
+
+Claude cleared `493637ef6593dc42eff1b2fe3d1db1acca84c196`. Ran
+`./gradlew --no-daemon --continue verifyAll` on that revision in the
+environment above. All required checks passed including 282 JVM cases,
+packaged editors and Writerside. Optional Kotlin configuration and searchable
+options tasks skipped. TextMate and native default tests have no sources.
+Dedicated tokenization checks passed. Native execution remains deferred
+to 088. Only development records changed afterward.
+
+165 worker tests, 45 IntelliJ tests and 181 Writerside pages passed. The preceding 165-test fast run used the implementation published at 493637ef.
