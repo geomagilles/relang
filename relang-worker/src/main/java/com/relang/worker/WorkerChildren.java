@@ -38,6 +38,13 @@ public final class WorkerChildren {
                 )
                 """);
         sql.executeUpdate("""
+                CREATE TABLE worker_child_fault (
+                    execution_id TEXT NOT NULL REFERENCES worker_execution(execution_id),
+                    record_id TEXT NOT NULL, child_id TEXT NOT NULL, reason TEXT NOT NULL,
+                    PRIMARY KEY(execution_id, record_id)
+                )
+                """);
+        sql.executeUpdate("""
                 CREATE TABLE worker_child_terminal (
                     child_id TEXT PRIMARY KEY REFERENCES worker_execution(execution_id),
                     closed_at BIGINT NOT NULL
@@ -47,7 +54,33 @@ public final class WorkerChildren {
 
     static void verify(Statement sql) throws SQLException {
         sql.executeQuery("SELECT parent_id,child_id,ordinal,deadline,status,cancel_sent FROM worker_spawn LIMIT 0").close();
+        sql.executeQuery("SELECT execution_id,record_id,child_id,reason FROM worker_child_fault LIMIT 0").close();
         sql.executeQuery("SELECT child_id,closed_at FROM worker_child_terminal LIMIT 0").close();
+    }
+
+    public record Failure(String recordId, String childId, String reason) {}
+
+    /** Permanent input faults. The corresponding original frame remains in quarantine. */
+    public List<Failure> failures(String execution) throws SQLException {
+        WorkerStore.checkId(execution);
+        return db.transaction(c -> {
+            WorkerJournal.check(c);
+            var faults = new java.util.ArrayList<Failure>();
+            try (var sql = c.prepareStatement("""
+                    SELECT record_id,child_id,reason FROM worker_child_fault WHERE execution_id=? ORDER BY record_id
+                    """)) {
+                sql.setString(1, execution);
+                try (var rows = sql.executeQuery()) {
+                    while (rows.next()) faults.add(new Failure(rows.getString(1), rows.getString(2), rows.getString(3)));
+                }
+            }
+            return List.copyOf(faults);
+        });
+    }
+
+    static void fault(Connection c, String execution, Entry input, StepRequest request, String reason) throws SQLException {
+        var child = request.hasChildReported() ? request.getChildReported().getOperationId() : execution;
+        update(c, "INSERT INTO worker_child_fault VALUES(?,?,?,?)", execution, input.id(), child, reason);
     }
 
     static boolean reservedId(String id) {

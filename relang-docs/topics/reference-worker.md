@@ -161,6 +161,20 @@ In that case, finish evaluating the argument before looking for a
 committed spawn. A successful parent can leave a child running. Keep
 polling after parent completion.
 
+If the first child evaluation fails permanently, inspect
+`loop.children().failures(childId)`. For a rejected child report,
+inspect `loop.children().failures(parentId)`. Each entry gives the
+inbox record ID, the child ID and a reason such as `UNSUPPORTED_COMMAND`,
+`PROGRAM_FAILED` or `TOO_LARGE`. A result can fit the child's own
+state and still exceed the nesting limit of the parent report.
+
+The worker quarantines the input once and retains the prior checkpoint.
+It never invents a child outcome. Check these diagnostics when a parent
+is waiting with no runnable child. Cancel a stalled child through
+`loop.control`, advance it and report its cancellation. If a terminal
+child's report was rejected, cancel the waiting parent or process its
+configured deadline. The rejected input does not hold up the deadline.
+
 ### Canceling a child and setting a deadline
 
 If cancellation prevents creation, the worker prevents later starts

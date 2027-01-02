@@ -343,10 +343,16 @@ public final class WorkerLoop {
             if (snapshot.isPresent() && !request.hasCancel() && !request.hasSetBlockers()) {
                 supplyWithdrawalProof(connection, snapshot.orElseThrow(), builder);
             }
+            boolean childInput = request.hasChildReported()
+                    || request.hasResume() && builder.getState().hasChild() && builder.getState().hasStart();
             StepResponse result;
             try {
                 result = engine.step(builder.build());
             } catch (StepException invalid) {
+                if (childInput && invalid.kind() != StepException.Kind.WRONG_MODULE) {
+                    WorkerChildren.fault(connection, execution, input, request, invalid.kind().name());
+                    return reject(connection, execution, input, invalid.kind().name());
+                }
                 return switch (invalid.kind()) {
                     case INVALID_REQUEST, REJECTED_COMPLETION -> reject(connection, execution, input, invalid.kind().name());
                     case TOO_LARGE, TRANSPORT_LIMIT -> hostControl || request.hasStart()
@@ -409,6 +415,10 @@ public final class WorkerLoop {
             var state = position(builder.build(), result);
             if (state.getReceivesCount() != 0
                     || result.getCommandsList().stream().anyMatch(command -> !supported(command))) {
+                if (childInput) {
+                    WorkerChildren.fault(connection, execution, input, request, "UNSUPPORTED_COMMAND");
+                    return reject(connection, execution, input, "Unsupported worker command family");
+                }
                 if (!request.hasStart() && !(hostControl && request.hasResume())) throw new SQLException("Unsupported worker command family");
                 return reject(connection, execution, input, "Unsupported worker command family");
             }

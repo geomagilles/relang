@@ -37,3 +37,7 @@ verification pending.
 candidate to compare Core interpreter and compiled step recovery,
 the managed runner, shared library and Python hosts. The worker module
 targets the JVM.
+
+## 2027-01-02 UTC — PR #135 review
+
+Added durable diagnostics and documented cancellation and deadline recovery. WorkerChildTest covers unsupported payment, PROGRAM_FAILED, child depth 33 and parent report depth 32. Focused tests, independent recheck and verifyFast passed with 165 worker tests.

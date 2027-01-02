@@ -30,3 +30,8 @@ Persist worker_limit diagnostics outside the snapshot budget for a
 retained inbox event such as the first child Resume or a parent report.
 Keep the input and its original emission. Suppress automatic retries
 under the pinned profile while allowing host or parent cancellation.
+
+For permanent first-evaluation or report failures, record owner,
+input, child and reason in worker_child_fault alongside the quarantined
+input. These failures have no guest outcome. The host can inspect and
+cancel. Keep subsequent deadline ticks eligible.

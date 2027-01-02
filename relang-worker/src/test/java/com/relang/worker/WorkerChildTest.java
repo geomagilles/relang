@@ -336,4 +336,52 @@ class WorkerChildTest {
         assertTrue(recovered.resourceLimit(id).isEmpty());
         assertTrue(recovered.pendingExecutions().isEmpty());
     }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"payment", ""})
+    void permanentStartFailureRemainsObservableAndCancelable(String name, @TempDir Path work) throws Exception {
+        var db = sqlite(work);
+        var module = StepProgram.compile("fn child(): Int { await dispatch(\"" + name + "\", 1); 1 }\nawait spawn child()");
+        var loop = new WorkerLoop(db, module);
+        var id = childId(start(loop));
+        assertTrue(loop.children().create(PARENT, id, 100));
+        assertTrue(loop.advance(id, 101).isEmpty());
+        var recovered = new WorkerLoop(db, module);
+        assertFalse(recovered.pendingExecutions().contains(id));
+        assertTrue(recovered.advance(id, 102).isEmpty());
+        var failures = recovered.children().failures(id);
+        assertEquals(1, failures.size());
+        assertEquals(name.isEmpty() ? "PROGRAM_FAILED" : "UNSUPPORTED_COMMAND", failures.getFirst().reason());
+        var cancel = StepRequest.newBuilder().setCancel(com.relang.proto.StepProtos.Continue.getDefaultInstance()).build();
+        recovered.control(WorkerLoop.event(id, "stop", cancel), 103);
+        assertTrue(recovered.advance(id, 103).orElseThrow().getState().hasCanceled());
+        assertTrue(recovered.children().report(PARENT, id, 104));
+        assertEquals("FunctionCanceled", recovered.advance(PARENT, 105).orElseThrow()
+                .getState().getResult().getFailure().getTypeName());
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {32, 33})
+    void depthFailuresLeaveDeadlineAvailable(int depth, @TempDir Path work) throws Exception {
+        var db = sqlite(work);
+        var module = StepProgram.compile("type Node { child: Node? }\nfn child(): Node = "
+                + "Node(".repeat(depth) + "none" + ")".repeat(depth) + "\nawait spawn child()");
+        var policy = ChildTimeout.newBuilder().setFunction("child").setTimeoutMillis(5).build();
+        var loop = new WorkerLoop(db, module, 0, List.of(), List.of(policy));
+        var id = childId(start(loop));
+        assertTrue(loop.children().create(PARENT, id, 100));
+        loop.advance(id, 101);
+        var target = depth == 32 ? PARENT : id;
+        if (depth == 32) {
+            assertTrue(loop.children().report(PARENT, id, 102));
+            assertTrue(loop.advance(PARENT, 103).isEmpty());
+        }
+        var faults = loop.children().failures(target);
+        assertEquals(1, faults.size());
+        assertEquals("TOO_LARGE", faults.getFirst().reason());
+        assertEquals(id, faults.getFirst().childId());
+        assertEquals(1, loop.enqueueDue(105, 1));
+        assertEquals("FunctionTimedOut", loop.advance(PARENT, 105).orElseThrow()
+                .getState().getResult().getFailure().getTypeName());
+    }
 }
