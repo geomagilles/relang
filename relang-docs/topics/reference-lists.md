@@ -261,7 +261,9 @@ action can still run after the execution finishes successfully.
 
 ## Reducing a list
 
-Use `reduce(initial)` to combine the items into one value. Name both
+Use `reduce(initial)` to combine the items into one value.
+The signature is `[T].reduce(A) { A, T -> A } -> A`. The accumulator
+type `A` is also the result type. Name both
 parameters, with the accumulator first and the current item second.
 The body runs from left to right. Its final expression replaces the
 accumulator. Here the same list of integers produces a sum and a string.
@@ -274,6 +276,13 @@ text for an integer accumulator produces `RL2001`. To collect text,
 start with an empty string as in the second reduction above.
 
 <code-block lang="text" src="../examples/lists/reduce-invalid.re"/>
+
+To build a list from `[]`, annotate the accumulator parameter.
+A type on the result variable alone cannot supply the element type
+of the initial list. Here `out: [Int]` lets the body append each doubled
+value to the list built so far.
+
+<code-block lang="text" src="../examples/lists/reduce-list.re"/>
 
 The receiver runs first, then the initial expression runs once, even
 for an empty list. An empty list skips the body and gives back the
@@ -290,12 +299,14 @@ that addition once and continues with 2.
 
 ## Sorting a copy
 
-Use `sorted()` for ascending values. The result is a new list.
+Use `sorted()` for ascending values. Its signature is `[T].sorted() -> [T]`.
+The result is a new list.
 The original order remains available.
 
 <code-block lang="text" src="../examples/lists/sorted.re"/>
 
-Use `sortedBy` when you need a key for each item. It evaluates the
+Use `sortedBy` when you need a key for each item. Its signature is
+`[T].sortedBy { T -> K } -> [T]`, where `K` is the key type. It evaluates the
 selector once per position in input order, even for an already sorted
 list. It then compares the saved keys. Equal keys retain input order.
 Here the keys are computed in order A, B, C. B comes first in the

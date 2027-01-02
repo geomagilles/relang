@@ -40,6 +40,41 @@ class FoldSortTypeTest {
     }
 
     @Test
+    void inferredAccumulatorKeepsTheDynamicSeedContract() {
+        check("""
+                let total: Int = [1, 2].reduce(await request("echo", 0, 1, 10s) catch 0) { a, x -> a + x }
+                """);
+        check("""
+                let total: Int = [1, 2].reduce(await request("echo", 0, 1, 10s) catch 0) { a, x ->
+                    let n: Int = a
+                    n + x
+                }
+                """);
+    }
+
+    @Test
+    void inferredAccumulatorKeepsEmptyAndDynamicProductComponentsDistinct() {
+        rejects("RL2001", "xs", """
+                let seed = ([] & (await request("echo", 0, 1, 10s) catch 0))
+                let typed: [Int] & Int = seed
+                [1].reduce(seed) { a, x ->
+                    let (xs & n) = a
+                    for item in xs { item }
+                    a
+                }
+                """);
+    }
+
+    @Test
+    void missingSeedDoesNotCascadeIntoAccumulatorDiagnostics() {
+        var failure = assertThrows(ReLangTypeCheckException.class, () ->
+                check("[1].reduce(missing) { a, x -> let n: Int = a; n + x }"));
+        assertEquals(1, failure.getErrors().size(), failure::getMessage);
+        assertEquals("RL2002", failure.getErrors().getFirst().code());
+        assertEquals("missing", failure.getErrors().getFirst().sourceSnippet());
+    }
+
+    @Test
     void requiresTwoDistinctImmutableParametersAndEnforcesLexicalBoundaries() {
         rejects("RL2003", "reduce", "[1].reduce { a, x -> a + x }");
         rejects("RL2003", "{ it }", "[1].reduce(0) { it }");

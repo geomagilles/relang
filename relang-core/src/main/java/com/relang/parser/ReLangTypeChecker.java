@@ -2930,7 +2930,9 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             var id = first.ID().getSymbol();
             if (id.getText().equals(name)) addError(parameter, TypeDiagnostics.duplicateDeclaration("Parameter", name));
             types.put(first, accumulator);
-            currentScope.defineParameter(id.getText(), accumulator, sourceRangeFromToken(id, id.getText()));
+            var accumulatorSite = sourceRangeFromToken(id, id.getText());
+            currentScope.defineParameter(id.getText(), accumulator, accumulatorSite);
+            if (first.typeRef() == null) inheritBindingOrigins(accumulatorSite, ctx.initial);
             expectObjects(body.statement().getLast(), accumulator);
         }
         currentScope.defineParameter(name, element, declaration);
@@ -3850,13 +3852,16 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             currentScope.define(varName, bindingType, range);
         }
         var declaration = currentScope.lookupDeclaration(varName);
-        if (legacyDynamicValues.contains(ctx.expr())) legacyDynamicBindings.add(declaration);
-        if (contextualEmptyValues.contains(ctx.expr())) contextualEmptyBindings.add(declaration);
-        if (mixedValues.containsKey(ctx.expr())) mixedBindings.put(declaration, mixedValues.get(ctx.expr()));
-        if (invalid.contains(ctx.expr()) || ctx.typeRef() != null && invalid.contains(ctx.typeRef())) {
-            unresolvedBindings.add(declaration);
-        }
+        inheritBindingOrigins(declaration, ctx.expr());
+        if (ctx.typeRef() != null && invalid.contains(ctx.typeRef())) unresolvedBindings.add(declaration);
         return ReLangType.UnitType.INSTANCE;
+    }
+
+    private void inheritBindingOrigins(SourceRange declaration, ReLangParser.ExprContext source) {
+        if (legacyDynamicValues.contains(source)) legacyDynamicBindings.add(declaration);
+        if (contextualEmptyValues.contains(source)) contextualEmptyBindings.add(declaration);
+        if (mixedValues.containsKey(source)) mixedBindings.put(declaration, mixedValues.get(source));
+        if (invalid.contains(source)) unresolvedBindings.add(declaration);
     }
 
     private ReLangType compoundResult(ReLangParser.AssignmentContext assign, SourceRange declaration, ReLangType right) {
