@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 2027-01-02 — Reduce lists and sort by stable keys
+
+[046](versions/047-fold-sort/verification.md) Start a reduction with an initial value. Sort a copy with `sorted()` or compute keys once in input order with `sortedBy`. Resume with the saved accumulator or key prefix.
+
 ### 2027-01-02 — Create and recover child executions
 
 [086](versions/086-worker-children/verification.md) The JVM worker fences local child creation, schedules independent checkpoints and reports durable terminal outcomes.

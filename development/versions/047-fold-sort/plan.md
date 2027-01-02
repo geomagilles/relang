@@ -5,7 +5,7 @@
 - [x] Restore the accumulator or cached key prefix before continuing. Test nested early return and panic while evaluating a key, with no later invocation or mutation of the input.
 - [x] Test the serial-request warning in reduce and sortedBy, including a fresh request hidden inside a helper. Observe pre-existing handles as a negative control and confirm sorting never reruns a key.
 - [x] Run `./gradlew :relang-core:test --tests '*.ExecutionSemanticsTest'` and the new focused tests.
-- [ ] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).
+- [x] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).
 
 ## Delivery checks
 

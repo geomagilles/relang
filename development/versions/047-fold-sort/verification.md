@@ -47,3 +47,40 @@ durability/fold-sort and diagnostics/{serial,existing}-fold-sort in interpreter
 conformance. Run durability/fold-sort as a compiled program. Replay
 events/fold-sort in compiled and shared library step tests and managed and
 external runners. Check six commands, stable ties and result 46.
+
+## 2027-01-02 — Review and standard verification
+
+[PR 134](https://github.com/geomagilles/relang/pull/134) integrated worker
+085 and 086. The dashboard retains their separate qualification schedule.
+The first three new accumulator tests failed against the earlier checker.
+After `78eda120`, `FoldSortTypeTest` and `TypeAlgebraTest` passed 37 tests.
+Inferred accumulators preserve dynamic seed checks and a missing seed
+reports only RL2002. The ninth [example](../../../relang-docs/examples/lists/reduce-list.re)
+returned true. The guide now explains all three signatures and empty seeds.
+`./gradlew --continue verifyFast verifyExecutionGraph` passed.
+
+The follow-up reproduced two invalid restorations of a hidden handle
+source. After `e8e2c317` both fail with RL2001 and a literal empty reset
+remains valid. The analysis conservatively treats a nonliteral replacement
+as a possible fill. Independent rechecks and the CLI confirmed the fixes.
+Adding `HandleSourceTypeTest` brought the focused run to 49 passing tests.
+`verifyFast` passed again. After 086,
+`./gradlew --continue :relang-worker:test verifyExecutionGraph :relang-docs:test :relang-docs:checkExamples` passed.
+
+[Claude cleared all three findings](https://github.com/geomagilles/relang/pull/134#pullrequestreview-6587315321)
+on `0b6867b088e8fff2e6522bd04c7dba72b756eb0d` against `4152d41f`.
+On macOS arm64 with JDK 21, Node 24 and Docker,
+`./gradlew --continue verifyAll` passed in 4m 39s with 45 tasks executed
+and 54 unchanged outputs reused. Only development records changed afterward.
+
+- 286 JVM conformance cases, 13 adapter checks and 73 Python tests passed.
+  TextMate, development and installed VSIX sessions and packaged IntelliJ passed.
+- Module XML in `build/test-results/test` confirms 4,167 tests with no errors,
+  failures or skips. This includes 2,558 core, 933 runner, 165 worker, 383 docs,
+  63 LSP, 19 compiler and 46 IntelliJ. Gradle reused matching suite inputs.
+- Verified the IntelliJ distribution and Writerside
+  `relang-docs/build/writerside/output/webHelpRL2-all.zip` archives and
+  rendered Lists topic. All 181 inspections passed without warnings.
+- Optional Kotlin configuration and searchable options tasks skipped.
+  TextMate and native default tests have no sources. No release check.
+  Native execution remains [UNVERIFIED through 049](#native-qualification).
