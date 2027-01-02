@@ -169,7 +169,7 @@ public final class WorkerChildren {
         return db.transaction(c -> {
             WorkerJournal.check(c);
             WorkerInbox.lock(c, parent);
-            if (WorkerJournal.limit(c, parent).isPresent()) return false;
+            if (WorkerSignals.stalled(c, parent) || WorkerJournal.limit(c, parent).isPresent()) return false;
             if (update(c, """
                     UPDATE worker_spawn SET status='RUNNING' WHERE parent_id=? AND child_id=?
                     AND status='WAITING' AND (deadline IS NULL OR deadline>?)
@@ -179,7 +179,7 @@ public final class WorkerChildren {
             var start = StepProtocol.childStart(owner, child, now).toBuilder().setDeferStart(true).build();
             var admission = engine.step(start);
             if (!admission.getState().hasStart()) throw new SQLException("Child admission cannot be retained");
-            var input = new Entry("creation-" + child, start.toByteString());
+            var input = new Entry("creation-" + UUID.randomUUID(), start.toByteString());
             var change = new WorkerStore.Commit(0, module, admission.getState(), input,
                     List.of(new Entry(input.id(), admission.toByteString())), List.of());
             if (!store.commit(c, change)) throw new SQLException("Unexpected existing child");

@@ -5,7 +5,7 @@ application owns the event loop for a compiled [step program](reference-step.md)
 The adapter takes typed protobuf messages. Your application supplies
 the clock, stores state and delivers each event. It also runs or routes
 the work requested by the program. For a database-backed event loop
-with child executions, timers and action providers, use [WorkerLoop](reference-worker.md#running-the-worker-loop).
+with signals, child executions, timers and action providers, use [WorkerLoop](reference-worker.md#running-the-worker-loop).
 
 ## Loading and validating
 
@@ -70,7 +70,7 @@ updated ledger with the consumed event and keep the original outcome.
 
 Use `WorkerLoop(db, module)` after [migrating the database](reference-worker.md#storing-a-step-in-sqlite-or-postgresql).
 Supply the same trusted compiled module bytes to every worker in a
-deployment. The loop requires schema version 4. If the schema or
+deployment. The loop requires schema version 5. If the schema or
 deployment settings differ, drain and recreate the deployment or
 restore matching application and database backups. The application polls the queues and calls the loop methods.
 Loading a checkpoint or receiving a delivery alone never advances Core.
@@ -119,8 +119,83 @@ these controls. A blocked completion keeps its original position. A start
 that produces an unsupported command goes to quarantine before checkpoint
 creation. The loop also rejects a failing or unsupported resume, including
 the first evaluation of a deferred start. The host can still cancel
-the execution. An unsupported command during reply processing rolls
-back the transition and leaves the input pending.
+the execution. An unsupported command, permanent program failure or
+transport size breach while processing an ordinary reply or match
+leaves the input pending. Inspect `worker_stalled` for its record ID
+and reason. The worker suspends automatic attempts and continues
+accepting signal offers in order. While stalled, `control` refuses
+`SetBlockers` and `Resume` with `SQLException` without storing them.
+New provider attempts, command relays and child creation stop. Continue
+reconciling earlier attempts. Cancel the execution to close it
+without rerunning the failing continuation.
+
+### Accepting an early signal
+
+In the [approval example](reference-operations.md#waiting-up-to-a-day-for-approval),
+the sender can submit a decision before the program registers its
+receive. Keep three IDs distinct.
+
+| ID | Purpose |
+| --- | --- |
+| Execution ID | Targets a stored execution. Use the same ID in the envelope and `SignalAccepted`. |
+| Message ID | Identifies a transport handoff. Keep it and the exact frame bytes on redelivery. |
+| Signal ID | Identifies one decision within the execution. Keep it across sender retries. |
+
+1. At 100 ms commit a deferred start for `approval.decide` with
+   `defer_start` set. The execution exists and has no receive yet.
+2. Build a `StepRequest` with `SignalAccepted`. Set signal ID `A`, type
+   `Approval` and the tagged value `Approval(true, "Sam")`. For a linked
+   signal, use the [declaring module's channel](reference-step.md#delivering-a-signal).
+   Publish the encoded result of `WorkerLoop.event(executionId, messageId, request)`.
+3. Poll and call `loop.receive(delivery, receivedAt)`. The transport
+   acknowledgment confirms durable handoff or quarantine. Wait for
+   the acceptance receipt before acknowledging the decision to the sender.
+4. Call `loop.advance(executionId, 101)`. After the acceptance commits,
+   the returned `StepResponse` carries `accepted_signal_id` equal to `A`.
+   The decision is buffered. The program has yet to read it.
+5. Submit a trusted `Resume` through `loop.control` and call
+   `loop.advance(executionId, 102)`. The program registers the receive
+   and the timer and suspends.
+6. Call `loop.enqueueMatch(executionId, 103)` to queue a local
+   `SignalMatched` event. Call `loop.advance(executionId, 103)` to
+   consume the decision. The program returns `"approved"` and withdraws
+   the timer.
+
+### Recovering a signal receipt
+
+Read `loop.signalReceipt(executionId, "A")` after a crash. The optional
+response contains the original acceptance when committed, even after
+consumption and closure. Read the current checkpoint from the store
+separately. Redelivering the original transport message creates no
+second input. Sending the identical signal under a fresh message ID
+lets `advance` return the original receipt without buffering another
+decision.
+
+A conflicting reuse of A, a mismatched payload type or a new signal
+after closure goes to quarantine. When `advance` rejects such an input,
+it returns an empty result. Check the original receipt and quarantine
+record before retrying. Correct a rejected payload under a new message
+ID. A rejected first submission leaves its signal ID available.
+A message sent before the execution exists stays rejected even if the
+broker redelivers it after start. Offer it under a new message ID once
+the target exists. A parked timer or reply can delay matching while
+the worker still accepts offers in order. Each retry with a new message
+ID retains another complete frame, so reuse the same ID for redelivery.
+
+### Scheduling a signal match
+
+Check `loop.pendingExecutions()` for eligible matches, including after
+restart. Each `enqueueMatch` queues at most one pair. It returns
+`false` if no pair is eligible or a match is already pending.
+Within a channel, the oldest buffered signal goes to the oldest
+eligible receive. Recheck after each transition because another event
+can withdraw a receive. A canceled receive consumes no signal.
+
+If an uncertain provider attempt blocks a ready continuation,
+[reconciliation](reference-recovery.md#signals-during-reconciliation)
+delays matching across all channels. Keep the buffered signal and
+its receipt. After resolving the uncertainty, let the ready caller
+run before selecting the next pair.
 
 ### Running a child execution
 
@@ -388,6 +463,7 @@ Run [the timer scan](reference-worker.md#scheduling-timers) and check
 broker polling. For example, a host can acknowledge a start and crash
 before calling `advance`. Even if the event queue is empty, the scan
 returns the execution ID. Revisit `advance` and `relay` for each ID.
+Check for [eligible signal matches](reference-worker.md#scheduling-a-signal-match).
 For a parent, also [poll for child creation and reports](reference-worker.md#running-a-child-execution).
 For linked actions also revisit [provider work](reference-worker.md#running-linked-actions).
 Include other executions between attempts because blocked inputs and

@@ -153,6 +153,10 @@ public final class WorkerStore {
 
     /** Join a WorkerDatabase transaction. Return false on replay. The owner must roll back on failure. */
     public boolean commit(Connection connection, Commit change) throws SQLException {
+        return commit(connection, change, false);
+    }
+
+    boolean commit(Connection connection, Commit change, boolean selectedSignal) throws SQLException {
         if (connection.getAutoCommit()) throw new SQLException("Expected a worker transaction");
         long expected = change.expectedRevision();
         if (expected < 0 || expected == Long.MAX_VALUE) throw new SQLException("Invalid expected revision");
@@ -162,7 +166,8 @@ public final class WorkerStore {
         long revision = expected + 1;
         WorkerInbox.lock(connection, execution);
         if (replayed(connection, execution, change)) return false;
-        WorkerInbox.consume(connection, execution, change.input());
+        if (selectedSignal) WorkerInbox.consumeSelected(connection, execution, change.input());
+        else WorkerInbox.consume(connection, execution, change.input());
         var sql = expected == 0 ? """
                 INSERT INTO worker_execution (checkpoint, execution_id, module, revision)
                 VALUES (?, ?, ?, 1) ON CONFLICT (execution_id) DO NOTHING
