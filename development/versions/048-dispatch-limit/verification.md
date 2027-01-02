@@ -58,3 +58,9 @@ the deferred [045](../045-immediate-map/verification.md#native-qualification),
 `./gradlew --continue verifyFast` passed in 17m 30s with 4,154 JUnit
 tests, no skips and 289 JVM conformance cases. Claude review, packaged
 hosts, Writerside and `verifyAll` remain open.
+
+After integrating 087 from `b6844eb5`, independent review confirmed
+signal handling and queued action validation. The affected checks
+`./gradlew --continue :relang-worker:test verifyExecutionGraph :relang-docs:test :relang-docs:checkExamples` passed with
+181 worker tests and 387 documentation tests. An unsupported queued
+member prevents the first intent from reaching the outbox.

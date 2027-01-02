@@ -294,6 +294,21 @@ class WorkerTransitionTest {
     }
 
     @Test
+    void unsupportedQueuedMemberRejectsTheBatchBeforeTheFirstSend() throws Exception {
+        loop = new WorkerLoop(db, StepProgram.compile("""
+                let first = dispatch("echo", 1)
+                let second = dispatch("unsupported", 2)
+                [first, second].concurrency(1)
+                await first
+                """));
+        admit("start", START);
+        assertTrue(loop.advance("job", 100).isEmpty());
+        assertEquals(1, quarantineCount());
+        assertTrue(store.load("job").isEmpty());
+        assertTrue(store.records("job", WorkerStore.Kind.INTENT).isEmpty());
+    }
+
+    @Test
     void unsupportedWorkIsRejectedBeforeCommittingAStart() throws Exception {
         loop = new WorkerLoop(db, StepProgram.compile("await dispatch(\"payment\", 1)"));
         admit("start", START);
