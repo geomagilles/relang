@@ -92,6 +92,17 @@ class ReLangEditorTest : BasePlatformTestCase() {
         assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
     }
 
+    fun testFoldSortScopesAndIncompleteKey() {
+        val source = Path.of(System.getProperty("relang.grammar"), "test/fold-sort.re").readText().trim()
+        myFixture.configureByText("fold-sort.re", source.dropLast(1) + "<caret>")
+        for (method in listOf("reduce", "sorted", "sortedBy")) {
+            assertScope(source.indexOf(".$method") + 1, method, "entity.name.function.call")
+        }
+        assertEquals("Missing closing delimiter '}'", myFixture.doHighlighting(HighlightSeverity.ERROR).single().description)
+        myFixture.type("}")
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+    }
+
     fun testRandomCallScopesAndIncompleteArgumentList() {
         val source = Path.of(System.getProperty("relang.grammar"), "test/random.re").readText().trim()
             .replace("😀", "ok")

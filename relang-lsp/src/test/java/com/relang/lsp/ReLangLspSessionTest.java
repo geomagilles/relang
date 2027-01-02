@@ -316,6 +316,7 @@ class ReLangLspSessionTest {
             checkListAwait();
             checkImmediateMap();
             checkImmediatePredicates();
+            checkFoldSort();
             send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", URI)));
             assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
             assertTrue(actions(current).isEmpty());
@@ -379,6 +380,42 @@ class ReLangLspSessionTest {
         change(version, source);
         assertTrue(diagnostics(version).isEmpty());
         for (var entry : Map.of("kept", "[Int]", "first", "Int?", "some", "Bool", "every", "Bool").entrySet()) {
+            assertEquals("let " + entry.getKey() + ": " + entry.getValue(), hover(source.indexOf(entry.getKey()))
+                    .getAsJsonObject().getAsJsonObject("contents").get("value").getAsString());
+        }
+    }
+
+    private void checkFoldSort() throws IOException {
+        var source = Files.readString(Path.of("../relang-textmate/test/fold-sort.re")).strip();
+        int version = 170;
+        change(version, source.substring(0, source.length() - 1));
+        assertTrue(diagnostics(version++).getFirst().get("code").getAsString().startsWith("RL1"));
+        for (var invalid : java.util.List.of("[1].reduce(0) { a, x -> false }", "[1].sortedBy { false }")) {
+            change(version, invalid);
+            assertError(version++, "RL2001", invalid.indexOf("false"), 5);
+        }
+        var helper = "fn fetch(n: Int): Int { let reply: Int = await request(\"echo\", n, 1, 10s) catch 0; reply }\n";
+        for (var method : java.util.List.of("reduce", "sortedBy")) {
+            boolean fold = method.equals("reduce");
+            var call = "[1, 2]." + (fold ? "reduce(0) { a, x -> a + fetch(x) }" : "sortedBy { fetch(it) }");
+            change(version, helper + call);
+            var issues = diagnostics(version++);
+            assertEquals(1, issues.size(), issues.toString());
+            var warning = issues.getFirst();
+            assertEquals("RL2031", warning.get("code").getAsString());
+            assertEquals(2, warning.get("severity").getAsInt());
+            assertEquals(range(1, 7, method.length()), warning.get("range"));
+            if (!fold) assertTrue(warning.get("message").getAsString().contains("once in input order"));
+            assertTrue(actions(warning).isEmpty());
+            assertTrue(effectHover(URI, 1, call.indexOf("fetch"), 5).contains("may suspend"));
+            change(version, "[1, 2].map { request(\"echo\", it, 1, 10s) }."
+                    + (fold ? "reduce(0) { a, x -> let n: Int = await x catch 0; a + n }"
+                            : "sortedBy { let n: Int = await it catch 0; n }"));
+            assertTrue(diagnostics(version++).isEmpty());
+        }
+        change(version, source);
+        assertTrue(diagnostics(version).isEmpty());
+        for (var entry : Map.of("total", "Int", "names", "[String]", "ranked", "[Float]").entrySet()) {
             assertEquals("let " + entry.getKey() + ": " + entry.getValue(), hover(source.indexOf(entry.getKey()))
                     .getAsJsonObject().getAsJsonObject("contents").get("value").getAsString());
         }

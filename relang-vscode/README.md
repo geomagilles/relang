@@ -20,6 +20,12 @@ list and map types after calls and on unannotated local names for other
 initializers. Both ReLang settings default to true. Toggle each separately
 without restarting the language server.
 
+In the [fold and sort example](https://github.com/geomagilles/relang/blob/main/relang-textmate/test/fold-sort.re),
+hover over `total`, `names` and `ranked` to see the accumulator type and the
+two list types. Warning `RL2031` points to `reduce` or `sortedBy` when a helper
+starts and awaits a request per item. Each sort key runs once in input order.
+The warning clears when the helper only observes an existing handle.
+
 In the [predicate example](https://github.com/geomagilles/relang/blob/main/relang-textmate/test/immediate-predicates.re),
 hover over `kept` and `first` to compare the list returned by `filter` with
 the optional item returned by `find`. Both `any` and `all` return `Bool`.

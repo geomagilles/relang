@@ -32,6 +32,10 @@ for `and`, `wait` and `await` and recovery from an unfinished pair.
 The [cancellation example](../relang-textmate/test/cancel.re) checks that
 both calls to `cancel` use method highlighting and that closing the
 parenthesis clears the local diagnostic.
+The [fold and sort example](../relang-textmate/test/fold-sort.re) checks
+method highlighting for `reduce`, `sorted` and `sortedBy`. Closing the
+key selector clears the local delimiter error. Type checks and sequential
+request warnings require the language server.
 The [predicate example](../relang-textmate/test/immediate-predicates.re)
 checks method highlighting for `filter`, `find`, `any` and `all` and
 the local diagnostic for an unfinished body. Connect the language server

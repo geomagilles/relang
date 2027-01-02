@@ -39,6 +39,7 @@ import com.relang.nodes.ValueEquality;
 import com.relang.nodes.ValueTypeCheck;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -417,6 +418,7 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
                     return map.put(entry.get(0), entry.get(1));
                 }
             }
+            if (op == BinaryKind.STABLE_SORT) return stableSort(left, right, operator.location());
             if (op == BinaryKind.APPEND) {
                 var values = new java.util.ArrayList<>(((ReLangList) left).elements());
                 values.add(right);
@@ -492,6 +494,49 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
             }
             if (!safe && op == BinaryKind.ADD && left instanceof String a && right instanceof String b) return a + b;
             throw ReLangTypeError.at(operator.location(), RuntimeDiagnostics.invalidBinaryOperands(operator.kind().symbol, left, right));
+        }
+
+        // List.sort is stable. Only positions move and no guest code runs in the comparator.
+        @TruffleBoundary
+        private static ReLangList stableSort(Object left, Object right, SourceSection location) {
+            if (!(left instanceof ReLangList input) || !(right instanceof ReLangList keys)
+                    || input.elements().size() != keys.elements().size()) {
+                throw ReLangTypeError.at(location, RuntimeDiagnostics.invalidBinaryOperands("sortedBy", left, right));
+            }
+            var order = new ArrayList<Integer>(input.elements().size());
+            for (int i = 0; i < input.elements().size(); i++) {
+                var first = keys.elements().getFirst();
+                var key = keys.elements().get(i);
+                if (!(WideInt.isInt(first) && WideInt.isInt(key)
+                        || first instanceof Double && key instanceof Double
+                        || first instanceof String && key instanceof String)) {
+                    throw ReLangTypeError.at(location, RuntimeDiagnostics.invalidTypedBinding(
+                            "sort keys of one type (Int, Float or String)", key));
+                }
+                order.add(i);
+            }
+            order.sort((i, j) -> compareKeys(keys.elements().get(i), keys.elements().get(j)));
+            return new ReLangList(order.stream().map(input.elements()::get).toList());
+        }
+
+        private static int compareKeys(Object left, Object right) {
+            if (left instanceof Long a && right instanceof Long b) return Long.compare(a, b);
+            if (WideInt.isInt(left)) return WideInt.exact(left).compareTo(WideInt.exact(right));
+            if (left instanceof Double a && right instanceof Double b) {
+                // Both signed zeroes tie. Double.compare puts all NaNs last and ties them.
+                return a.doubleValue() == b.doubleValue() ? 0 : Double.compare(a, b);
+            }
+            // String.compareTo would order UTF-16 surrogate pairs before some BMP scalars.
+            var a = (String) left;
+            var b = (String) right;
+            int i = 0;
+            while (i < a.length() && i < b.length()) {
+                var x = a.codePointAt(i);
+                var y = b.codePointAt(i);
+                if (x != y) return Integer.compare(x, y);
+                i += Character.charCount(x);
+            }
+            return Integer.compare(a.length(), b.length());
         }
 
         private static Object access(ReLangList list, Object selector, BinaryKind op, boolean safe,

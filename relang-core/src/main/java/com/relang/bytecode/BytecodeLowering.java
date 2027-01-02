@@ -584,6 +584,8 @@ final class BytecodeLowering {
                 var payload = (ReLangType.UserType) ((ReLangType.AwaitableType) type).inner();
                 body.add(new Receive(result, payload.name()));
             }
+            case ExprHandleMethodContext m when m.ID().getText().equals("sorted") ->
+                    navigate(m.op.getText(), m.expr(), result, input -> sort(result, input, input, m.ID().getSymbol()));
             case ExprHandleMethodContext m -> navigate(m.op.getText(), m.expr(), result, handle -> {
                 var name = m.ID().getText();
                 if (name.equals("cancel")) {
@@ -805,10 +807,59 @@ final class BytecodeLowering {
         body.add(new Binary(result, new BinaryOperator(kind, operatorLocation(access.op)), input, selector));
     }
 
+    private void reduce(ExprTraversalContext traversal, Slot receiver, Slot result) {
+        // The initial expression may suspend or replace the source binding.
+        var input = saveCollection(receiver, traversal.receiver);
+        var initial = expression(traversal.initial);
+        operands.removeLast();
+        var lambda = traversal.trailingLambda();
+        inScope(() -> {
+            var parameter = lambda.lambdaParameter(0);
+            var accumulator = declare(parameter.ID().getSymbol(), checked.typeOf(parameter));
+            storeBinding(accumulator, initial, traversal.initial);
+            iterateList(traversal, traversal.receiver, input, null, (item, labels) -> {
+                // Commit only after the body completes. The previous value is a
+                // normal immutable parameter at every suspension inside the body.
+                var next = temporary(checked.typeOf(lambda));
+                statements(lambda.statement(), next);
+                storeBinding(accumulator, next, lambda.statement().getLast());
+            });
+            body.add(new Copy(result, accumulator));
+        });
+    }
+
+    private void sort(Slot result, Slot input, Slot keys, Token method) {
+        body.add(new Binary(result, new BinaryOperator(BinaryKind.STABLE_SORT, operatorLocation(method)), input, keys));
+    }
+
+    private void sortedBy(ExprTraversalContext traversal, Slot receiver, Slot result) {
+        var lambda = traversal.trailingLambda();
+        var type = new ReLangType.ListType(checked.typeOf(lambda));
+        var keys = new Slot(slots.size(), BytecodePlan.SORT_KEYS + slots.size(), type);
+        slots.add(keys);
+        operands.add(keys);
+        body.add(new Construct(keys, new RecordShape("<list>", List.of()), List.of()));
+        var input = iterateList(traversal, traversal.receiver, receiver, null, (item, labels) -> {
+            var key = temporary(type.element());
+            statements(lambda.statement(), key);
+            body.add(new Binary(keys, new BinaryOperator(BinaryKind.APPEND, operatorLocation(traversal.method)), keys, key));
+        });
+        operands.removeLast();
+        sort(result, input, keys, traversal.method);
+    }
+
     private void traverse(ExprTraversalContext traversal, Slot receiver, Slot result) {
         var lambda = traversal.trailingLambda();
         if (!checked.types().containsKey(lambda)) return; // The receiver never completes.
+        if (traversal.initial != null) {
+            reduce(traversal, receiver, result);
+            return;
+        }
         var method = traversal.method.getText();
+        if (method.equals("sortedBy")) {
+            sortedBy(traversal, receiver, result);
+            return;
+        }
         var prefixName = switch (method) {
             case "map" -> BytecodePlan.MAP_PREFIX;
             case "filter" -> BytecodePlan.FILTER_PREFIX;
@@ -857,11 +908,11 @@ final class BytecodeLowering {
     private Slot traversalBinding(ExprTraversalContext traversal, ReLangType element) {
         var lambda = traversal.trailingLambda();
         if (lambda.lambdaParameter().isEmpty()) return declare(traversal.method, "it", element);
-        var parameter = lambda.lambdaParameter(0);
+        var parameter = lambda.lambdaParameter().getLast();
         return declare(parameter.ID().getSymbol(), checked.typeOf(parameter));
     }
 
-    private void iterateList(ParserRuleContext owner, ExprContext receiver, Slot value, Token binding,
+    private Slot iterateList(ParserRuleContext owner, ExprContext receiver, Slot value, Token binding,
                              BiConsumer<Slot, Loop> emitBody) {
         int base = operands.size();
         // Keep the original list and cursor live even if the body replaces the source binding.
@@ -874,8 +925,8 @@ final class BytecodeLowering {
         var element = listType instanceof ReLangType.ListType list
                 ? list.element() : new ReLangType.UnknownType();
         var parameter = owner instanceof ExprTraversalContext traversal ? traversalBinding(traversal, element) : null;
-        // A suspended predicate may still have to return the original element after
-        // evaluating its body. Keep that immutable binding identifiable for validation.
+        // A suspended traversal must preserve the original element across the
+        // body. Keep that immutable binding identifiable for validation.
         var cursorName = owner instanceof ExprTraversalContext traversal && !traversal.method.getText().equals("map")
                 ? BytecodePlan.PREDICATE_CURSOR + parameter.key() : "$cursor" + slots.size();
         var cursor = new Slot(slots.size(), cursorName, IntType.INSTANCE);
@@ -896,7 +947,7 @@ final class BytecodeLowering {
         body.add(new Binary(item, "element", input, cursor));
         if (owner instanceof ExprTraversalContext traversal) {
             var params = traversal.trailingLambda().lambdaParameter();
-            storeBinding(parameter, item, params.isEmpty() ? traversal : params.getFirst());
+            storeBinding(parameter, item, params.isEmpty() ? traversal : params.getLast());
         }
         emitBody.accept(parameter == null ? item : parameter, new Loop(exit, advance));
         body.add(advance);
@@ -907,6 +958,7 @@ final class BytecodeLowering {
         variables.putAll(outer);
         locals.subList(localsBase, locals.size()).clear();
         operands.subList(base, operands.size()).clear();
+        return input;
     }
 
     // Snapshot an earlier read before evaluating a sibling that may mutate the binding or yield.

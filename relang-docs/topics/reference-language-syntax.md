@@ -55,7 +55,7 @@ the events your own program needs.
 
 ## Collections and JSON
 
-- [Lists](reference-lists.md) — Map each item in order. Read positions and slices, append items and search with predicates.
+- [Lists](reference-lists.md) — Read positions and slices, append items, map, filter, search, reduce and sort.
 - [Maps and JSON objects](reference-maps.md) — Select a key type and distinguish a map from a JSON object.
 - [Decoding JSON records](reference-decoding.md) — Validate nested data and locate a mismatched field.
 

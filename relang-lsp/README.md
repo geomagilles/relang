@@ -139,6 +139,12 @@ Connecting an external LSP client there requires separate setup.
   a versioned edit that replaces the declaration keyword with `var` if
   the corrected document passes analysis. Parameters and loop variables
   stay immutable. Several writes to the same binding need just one edit.
+- In the [fold and sort example](../relang-textmate/test/fold-sort.re),
+  hover over `total`, `names` and `ranked` for `Int`, `[String]` and `[Float]`.
+  The server marks an incompatible accumulator result or unsupported sort key
+  with `RL2001`. A helper that starts and awaits a request for each item
+  triggers `RL2031` on `reduce` or `sortedBy`. The latter computes each key
+  once in input order. Awaiting previously created handles clears the warning.
 - In the [predicate example](../relang-textmate/test/immediate-predicates.re),
   hover over `kept`, `first`, `some` and `every` for `[Int]`, `Int?`, `Bool`
   and `Bool`. A predicate must yield `Bool`. A fresh request followed by
