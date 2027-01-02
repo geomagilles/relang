@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 2027-01-02 — Connect action runners and recover uncertain requests
+
+[085](versions/085-worker-actions/verification.md) The JVM worker sends linked payment and HTTP commands through the runner and reconciles uncertain attempts before retry.
+
 ### 2027-01-01 — Filter and search lists across suspension
 
 [046](versions/046-filter-predicates/verification.md) Use `filter` to keep matching items. All predicates can suspend directly. Short-circuiting skips later requests and preserves earlier work.

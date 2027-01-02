@@ -46,3 +46,15 @@ Two WorkerActionTest regressions failed before the priority and routing changes 
 ## 2027-01-02 UTC — Integrated target
 
 Integrated 046 (0a55b210) at 0e1ce518. Only the dashboard required conflict resolution. verifyFast passed with 282 JVM conformance cases, 931 runner tests and 144 worker tests.
+
+## 2027-01-02 UTC — Standard verification
+
+Claude cleared `58a05f4a8cd5b6dda95f01b46a64ae73777f28e6`. Ran
+`./gradlew --no-daemon --continue verifyAll` on that revision in the
+environment above. All required checks passed including 282 JVM cases,
+packaged editors and Writerside. Optional Kotlin configuration and searchable
+options tasks skipped. TextMate and native default tests have no sources.
+Dedicated tokenization checks passed. Native execution remains deferred
+to 088. Only development records changed afterward.
+
+144 worker tests, 931 runner tests, 45 IntelliJ tests and 181 Writerside pages passed.
