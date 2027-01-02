@@ -62,6 +62,7 @@ The [RFC 013 declaration amendment](013-transfer-contract.md#declaration-metadat
 - [RFC 034 — Worker transitions](034-worker-transitions.md) (accepted for 083)
 - [RFC 035 — Worker timers and deadline ticks](035-worker-timers.md) (accepted for 084)
 - [RFC 036 — Durable runner attempts](036-worker-actions.md) (accepted for 085)
+- [RFC 037 — Serialize spawn creation and cancellation](037-worker-children.md) (accepted for 086)
 
 Draft new RFCs and proposed amendments to contracts 08 and 10 here as numbered decisions.
 Link the affected contract and revision, the implementation increment and the

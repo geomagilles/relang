@@ -1,14 +1,15 @@
 package com.relang.worker;
 
 import com.google.protobuf.InvalidProtocolBufferException;
-import com.relang.proto.StepProtos.PolicyError;
 import com.relang.proto.StepProtos.ActionTimeout;
+import com.relang.proto.StepProtos.ChildTimeout;
+import com.relang.proto.StepProtos.PolicyError;
 import com.relang.proto.StepProtos.StepRequest;
-
-import java.util.List;
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Optional;
 
 /** Deployment defaults are pinned. A manual repair overrides future deadlines for this execution only. */
@@ -77,6 +78,45 @@ final class WorkerPolicy {
                 return bytes == null ? defaults : StepRequest.parseFrom(bytes).getActionTimeoutsList();
             } catch (InvalidProtocolBufferException invalid) {
                 throw new SQLException("Malformed action policy", invalid);
+            }
+        }
+    }
+
+    static void validateChildren(List<ChildTimeout> policies) {
+        var functions = new HashSet<String>();
+        for (var policy : policies) {
+            if (policy.getFunction().isBlank() || !functions.add(policy.getFunction())
+                    || policy.getTimeoutMillis() <= 0 || !policy.getUnknownFields().asMap().isEmpty()) {
+                throw new IllegalArgumentException("Invalid child deadline policy");
+            }
+        }
+    }
+
+    static void repairChildren(Connection c, String execution, List<ChildTimeout> policies) throws SQLException {
+        try (var sql = c.prepareStatement("UPDATE worker_policy SET children=? WHERE execution_id=?")) {
+            sql.setBytes(1, StepRequest.newBuilder().addAllChildTimeouts(policies).build().toByteArray());
+            sql.setString(2, execution);
+            if (sql.executeUpdate() != 1) throw new SQLException("Missing execution policy");
+        }
+    }
+
+    static List<ChildTimeout> children(Connection c, String execution, List<ChildTimeout> defaults) throws SQLException {
+        try (var sql = c.prepareStatement("SELECT children FROM worker_policy WHERE execution_id=?")) {
+            sql.setString(1, execution);
+            try (var row = sql.executeQuery()) {
+                if (!row.next()) return defaults;
+                var bytes = row.getBytes(1);
+                // SQL NULL inherits the deployment. An empty override explicitly removes its deadlines.
+                if (bytes == null) return defaults;
+                var request = StepRequest.parseFrom(bytes);
+                var policies = request.getChildTimeoutsList();
+                if (!request.equals(StepRequest.newBuilder().addAllChildTimeouts(policies).build())) {
+                    throw new SQLException("Unexpected fields in child policy");
+                }
+                validateChildren(policies);
+                return policies;
+            } catch (InvalidProtocolBufferException | IllegalArgumentException invalid) {
+                throw new SQLException("Malformed child policy", invalid);
             }
         }
     }
