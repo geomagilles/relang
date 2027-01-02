@@ -17,6 +17,7 @@ dependencies {
 
 test {
     inputs.file(rootProject.file("conformance/events/queued/program.re"))
+    inputs.file(rootProject.file("conformance/events/immediate-map/program.re"))
     doFirst {
         systemProperty 'relang.test.classpath', classpath.asPath
     }

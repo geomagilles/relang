@@ -99,9 +99,6 @@ Use the same connection for any related writes. Wait for commit before
 performing external work. See the [database reference](../relang-docs/topics/reference-worker.md#storing-a-step-in-sqlite-or-postgresql)
 and [schema contract](../development/decisions/028-worker-storage.md).
 
-Run `./gradlew :relang-worker:test` from the repository root with Docker
-available for the PostgreSQL 17 tests.
-
 For a standalone terminal panic use `closePanic` with the prior admitted
 position. For receipts on a previously closed execution use `settleClosed`.
 Save the resulting state as described in
@@ -177,3 +174,39 @@ The [dispatch limit example](../relang-docs/examples/step/dispatch-limit.re)
 creates three handles and admits two actions. Publish only admitted work.
 A free slot can admit a queued action after restart or successful closure.
 An uncertain attempt still owns its slot. See the [recovery contract](../development/decisions/039-dispatch-limits.md).
+
+## Reproducing worker recovery
+
+Run from the repository root with a working Docker CLI and daemon.
+The fixtures create temporary databases and publish container ports on
+loopback. All PostgreSQL profiles use PostgreSQL JDBC 42.7.13.
+
+| Transport | Worker database | Queue or broker | Messaging client |
+| --- | --- | --- | --- |
+| SQLite | `worker.db` | Same file | Xerial SQLite JDBC 3.54.1.0 |
+| PGMQ | `ghcr.io/pgmq/pg17-pgmq:v1.8.1` | PGMQ 1.8.1 in PostgreSQL 17 | PostgreSQL JDBC 42.7.13 |
+| Kafka | `postgres:17` | `apache/kafka:4.1.1` | kafka-clients 4.1.1 |
+| RabbitMQ | `postgres:17` | `rabbitmq:4.2.3` | amqp-client 5.25.0 |
+
+Run the recovery cases across the four profiles.
+
+```bash
+./gradlew :relang-worker:test \
+  --tests '*WorkerRecoveryTest' \
+  --tests '*WorkerCompetitionTest' \
+  --tests '*WorkerMapRecoveryTest' --rerun-tasks
+```
+
+The combined case follows a parent that spawns a child, waits for a
+typed approval and calls a linked provider with a deadline. Compare
+the recovered result, command IDs, receipts and surviving work with
+direct JVM steps in the same committed event order. The map case
+redelivers the fourth reply after restart. Check that the first three
+results survive and the fourth updates the shared total once.
+
+Run `./gradlew :relang-worker:test --rerun-tasks` for the full worker
+suite, including the individual transport tests. The `postgres:17` tag
+can change patch versions. Compare your images with the
+[observed server versions and digests](../development/versions/088-worker-recovery/verification.md#recovery-matrix).
+These single-node fixtures cannot establish production availability,
+replication safety or throughput. See [restart requirements](../relang-docs/topics/reference-worker.md#restarting-after-interruption).

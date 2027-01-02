@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 2027-01-02 — Qualify worker recovery across all four transports
+
+[088](versions/088-worker-recovery/verification.md) The JVM worker recovers across all four transports with matching command identities and provider receipts.
+
 ### 2027-01-02 — Limit action dispatch
 
 [048](versions/048-dispatch-limit/verification.md) Set `concurrency(n)` before suspension to bound the number of outstanding actions. Restart retains the queue and reservations. Managed snapshot 9, step/20 and WorkflowRunner format 7 require matching hosts.
