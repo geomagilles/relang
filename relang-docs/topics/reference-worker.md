@@ -64,9 +64,14 @@ quarantine digest. Version 3 UUIDs are reserved for child IDs.
 A resource limit can also stop progress. Check the listener and `inspect`
 for a saved `ResourceLimit` blocker at start or an active limit with
 its kind, bound and disposition on a later input. The checkpoint stays
-at the last committed revision. Repeated polling cannot lift a limit.
-Check the recorded policy and use the worker host controls for recovery
-or cancellation.
+at the last committed revision. This worker cannot raise the limit for
+a saved execution. To [cancel the execution](reference-worker.md#handling-a-stalled-execution),
+submit a cancellation through the Java API with `loop.control`, then
+call `advance`. The queue CLI has no cancellation command.
+
+To try again, check for earlier external effects before starting a new
+execution ID. A corrected program needs its own database and destinations
+because each deployment binds one module.
 
 ## Loading and validating
 
