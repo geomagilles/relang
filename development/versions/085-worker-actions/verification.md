@@ -58,3 +58,7 @@ Dedicated tokenization checks passed. Native execution remains deferred
 to 088. Only development records changed afterward.
 
 144 worker tests, 931 runner tests, 45 IntelliJ tests and 181 Writerside pages passed.
+
+## 2027-01-02 UTC — PR #133 review
+
+Recorded the reviewed priority, routing and delayed sender rules in RFC 036. These are the behaviors tested at 58a05f4a by priorOutcomeDoesNotBlockResumeAfterFence, misroutedEchoRemainsAvailable and staleSenderCannotConsumeReplacementAttempt.

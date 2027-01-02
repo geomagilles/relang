@@ -28,3 +28,16 @@ timeouts for future commands. Reject invalid static settings before
 binding. For each admitted operation track READY, UNKNOWN, OUTCOME
 (awaiting consumption) or DONE. Sample the host clock after I/O to
 decide timeout and backoff. Retain all attempts after resolution.
+
+Use the committed command key for provider deduplication and the
+attempt ID to reject stale callbacks. A fence covers every earlier
+sender, including one paused between reservation and provider I/O.
+Exclude UNKNOWN and OUTCOME from deadline ticks until the owner
+consumes the verdict or a fence releases the operation for retry.
+If the last fence releases a saved winner, persist its Resume at
+ordinary inbox priority. Host blockers must retain this continuation.
+Reserve priority bypass for trusted host controls.
+
+A shared command destination may carry both linked actions and echo.
+Inspect the dispatch before choosing a handler. A misrouted committed
+echo requests redelivery so the host can route it correctly.
