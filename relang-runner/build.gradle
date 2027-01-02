@@ -28,10 +28,10 @@ protobuf {
 
 application {
     mainClass = 'com.relang.ReLangLauncher'
-    applicationName = 'relang-core'
+    applicationName = 'relang'
 }
 
-distributions.main.distributionBaseName = 'relang-core'
+distributions.main.distributionBaseName = 'relang'
 
 sourceSets.test.java.srcDir(rootProject.file('conformance/src'))
 tasks.withType(Test).configureEach {
@@ -82,4 +82,23 @@ tasks.register('nativeBytecodeTest', Test) {
     filter { includeTestsMatching 'com.relang.bytecode.DurableContinuationTest' }
     inputs.file(bytecodeRunner)
     systemProperty 'relang.bytecode.native', bytecodeRunner.get().asFile.absolutePath
+}
+
+// Keep obsolete scripts from earlier installations out of incremental distributions.
+tasks.named('startScripts') {
+    outputDir = layout.buildDirectory.dir('launcherScripts').get().asFile
+}
+
+def stepScripts = tasks.register('stepScripts', CreateStartScripts) {
+    applicationName = 'relang-step'
+    mainClass = 'com.relang.StepLauncher'
+    classpath = tasks.startScripts.classpath
+    outputDir = layout.buildDirectory.dir('stepScripts').get().asFile
+}
+
+distributions.main.contents {
+    from(stepScripts) {
+        into 'bin'
+        filePermissions { unix('rwxr-xr-x') }
+    }
 }

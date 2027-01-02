@@ -1,7 +1,7 @@
 # Run the examples
 
 From the repository root, [build the launcher](../README.md#quick-start) and set
-`bin=./relang-runner/build/install/relang-core/bin/relang-core` in your shell.
+`bin=./relang-runner/build/install/relang/bin/relang` in your shell.
 
 | File | What to look for | Result |
 | --- | --- | --- |

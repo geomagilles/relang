@@ -5,7 +5,7 @@ and set a shortcut in this shell.
 
 ```bash
 ./gradlew :relang-runner:installDist
-bin=./relang-runner/build/install/relang-core/bin/relang-core
+bin=./relang-runner/build/install/relang/bin/relang
 ```
 
 ## Run a source file

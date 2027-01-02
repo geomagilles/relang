@@ -12,6 +12,67 @@ the returned commands. The database worker adds an outbox entry at
 admission, even when the handle was committed in an earlier transition.
 The original deadline also applies to a queued action.
 
+## Queue worker command
+
+Build from the repository root and submit the order example to SQLite.
+Start a listener in the foreground. Stop it with Ctrl+C and repeat the
+`run` command to recover. Use another terminal for inspection.
+
+```bash
+./gradlew :relang-worker:installDist
+worker=./relang-worker/build/install/relang-worker/bin/relang-worker
+"$worker" start examples/order.re --id order-1 --database sqlite:orders.db
+"$worker" run examples/order.re --database sqlite:orders.db
+```
+
+```bash
+./relang-worker/build/install/relang-worker/bin/relang-worker inspect order-1 --database sqlite:orders.db
+```
+
+The result is `long_value: 42`. Inspection requires a committed revision
+or a retained rejection and never advances the execution. The listener scans deadlines and enqueues explicit
+`TimerFired` inputs. Use `--once` to poll once and exit on SQLite, PGMQ or RabbitMQ, even if execution
+is still pending. Kafka requires a continuous listener to join its consumer group. Repeating a start with the same ID retries that start.
+
+Use the same trusted program, database and queue settings for every
+process. Use `--root` and `--entry` for module selection. Keep a dedicated
+database and destinations per deployment. The default destination names
+are `relang_events` and `relang_commands`. Replace `relang` with
+`--prefix NAME` on both start and run. Use a lowercase letter followed
+by up to 37 lowercase letters, digits or underscores.
+
+| Database option | Queue option | Connection settings |
+| --- | --- | --- |
+| `--database sqlite:PATH` | `--queue sqlite` (default) | Local file |
+| `--database postgresql` | `--queue pgmq` (default) | Set `RELANG_POSTGRES_URL` to a JDBC URL with credentials and install PGMQ |
+| `--database postgresql` | `--queue kafka` | Also set `RELANG_KAFKA_BOOTSTRAP` and provision the topics. Each group uses its topic name. |
+| `--database postgresql` | `--queue rabbitmq` | Also set `RELANG_RABBITMQ_URI` |
+
+For unbound dispatch, only `echo` accepts direct completion events.
+An external handler can consume echo commands and publish replies, or
+add `--echo` to `run` for an echo-only queue. Linked HTTP and payment
+commands require the Java provider integration below. Never send their
+completions directly. Child creation stays local to the worker.
+
+An unsupported action rejects a start or stalls a later transition.
+The listener reports the input and reason on standard error. Use
+`relang-worker inspect ID --database DB` to see rejected inputs even
+before the first checkpoint or a stall alongside the last committed state.
+Admission failures without an inbox row appear on standard error by
+quarantine digest. Version 3 UUIDs are reserved for child IDs.
+
+A resource limit can also stop progress. Check the listener and `inspect`
+for a saved `ResourceLimit` blocker at start or an active limit with
+its kind, bound and disposition on a later input. The checkpoint stays
+at the last committed revision. This worker cannot raise the limit for
+a saved execution. To [cancel the execution](reference-worker.md#handling-a-stalled-execution),
+submit a cancellation through the Java API with `loop.control`, then
+call `advance`. The queue CLI has no cancellation command.
+
+To try again, check for earlier external effects before starting a new
+execution ID. A corrected program needs its own database and destinations
+because each deployment binds one module.
+
 ## Loading and validating
 
 Compile a script with `com.relang.bytecode.StepProgram.compile(source)`.

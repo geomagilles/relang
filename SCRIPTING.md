@@ -7,7 +7,7 @@
 ./gradlew :relang-runner:installDist
 
 # Define a shortcut to its launcher for this shell session
-relang() { ./relang-runner/build/install/relang-core/bin/relang-core "$@"; }
+relang() { ./relang-runner/build/install/relang/bin/relang "$@"; }
 ```
 
 Save the following as `hello.re` at the repository root.

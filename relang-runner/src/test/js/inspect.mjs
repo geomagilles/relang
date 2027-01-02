@@ -9,7 +9,7 @@ import { join } from "node:path";
 async function inspect(target, source) {
     const native = target === "native";
     const launcher = native ? "relang-native/build/native/nativeCompile/relang"
-        : "relang-runner/build/install/relang-core/bin/relang-core";
+        : "relang-runner/build/install/relang/bin/relang";
     const args = ["--inspect", "--inspect.port", "0", source];
     const child = spawn(launcher, args, { timeout: 15000 });
     let log = "", socket, id = 0, properties, locals;

@@ -1,5 +1,6 @@
 # 060 — Verify v0.1 end to end
 
+- [ ] Repeat the [local crash matrix](../098-local-recovery/README.md#acceptance) on the installed release candidate.
 - [ ] Include the 067 silent and warning groups, 068 arithmetic across a restart, 072–073 inspection of a retry and 074 offline replay with zero live sends. Validate these extensions alongside the pinned scenarios.
 - [ ] Require passing verification for all prerequisites and inspect subsequent changes. Reconcile the approved resolutions of 056–058 with the candidate specification, coverage register and exclusions.
 - [ ] Replay exact arithmetic, safe time overflow, huge selectors and counts, JSON rounding and insertion panics, and recoverable quota and policy suspension. Compare fresh-process restoration across supported codecs and verify version refusal and rollback against the reviewed RFC.

@@ -14,7 +14,7 @@ from standard error to find the timer registration.
 
 ```bash
 ./gradlew :relang-runner:installDist
-bin=./relang-runner/build/install/relang-core/bin/relang-core
+bin=./relang-runner/build/install/relang/bin/relang
 "$bin" order.re --trace --state-out run.json \
   --input '{"executionId":"order-1","eventId":"start","timestamp":1000,"type":"Start"}' 2>start.trace
 echo "$?"

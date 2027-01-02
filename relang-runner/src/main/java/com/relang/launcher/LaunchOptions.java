@@ -28,6 +28,14 @@ public final class LaunchOptions {
 
     /** Returns null for a help request. Compiled programs already have a fixed entry. */
     public static FileRunner.Config parse(String[] args, boolean embedded) {
+        return parse(args, embedded, "--step");
+    }
+
+    public static FileRunner.Config parseStep(String[] args) {
+        return parse(args, false, "--request");
+    }
+
+    private static FileRunner.Config parse(String[] args, boolean embedded, String stepOption) {
         String root = null;
         String entry = null;
         String arguments = null;
@@ -63,7 +71,10 @@ public final class LaunchOptions {
                         throw new IllegalArgumentException("Invalid port for --inspect.port: " + port);
                     }
                 }
-                case "--step" -> stepRequest = value(args, i++);
+                case "--step", "--request" -> {
+                    if (!args[i].equals(stepOption)) throw new IllegalArgumentException("Unknown option: " + args[i]);
+                    stepRequest = value(args, i++);
+                }
                 case "--input" -> start = value(args, i++);
                 case "--event" -> event = value(args, i++);
                 case "--state-in" -> stateIn = value(args, i++);
@@ -86,7 +97,7 @@ public final class LaunchOptions {
         if (trace && stateOut == null) throw new IllegalArgumentException("--trace requires --state-out");
         if (stepRequest != null && (stateIn != null || stateOut != null || stateFormat != null
                 || start != null || event != null || arguments != null || inspect || inspectPort != null)) {
-            throw new IllegalArgumentException("--step cannot be combined with state, arguments or inspector options");
+            throw new IllegalArgumentException(stepOption + " cannot be combined with state, arguments or inspector options");
         }
         if (stateIn != null) {
             if (start != null || event == null || stateOut == null) {
