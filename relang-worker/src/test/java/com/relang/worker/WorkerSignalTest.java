@@ -330,4 +330,43 @@ class WorkerSignalTest {
         assertTrue(loop.advance(id, 105).isEmpty());
         assertTrue(loop.signalReceipt(id, "a").isEmpty());
     }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"payment", ""})
+    void stalledMatchAllowsLaterOffers(String action, @TempDir Path work) throws Exception {
+        var db = sqlite(work);
+        var module = StepProgram.compile(CHANNEL + "await receive<Approval>(); await dispatch(\"" + action + "\", 1)");
+        var loop = new WorkerLoop(db, module);
+        accept(loop, "start", START);
+        var saved = accept(loop, "offer", signal("a", "Sam"));
+        assertTrue(loop.enqueueMatch("job", 102));
+        assertTrue(loop.advance("job", 103).isEmpty());
+        assertFalse(loop.prepare("job", 104));
+        var recovered = new WorkerLoop(db, module);
+        send(recovered, "second", signal("b", "Pat"));
+        send(recovered, "repeat", signal("a", "Sam"));
+        var next = recovered.advance("job", 105).orElseThrow();
+        assertEquals("b", next.getAcceptedSignalId());
+        assertTrue(next.getState().getSignals(0).getConsumedBy().isEmpty());
+        assertEquals(saved, recovered.advance("job", 106).orElseThrow());
+        assertEquals(1, new WorkerStore(db).pending("job").size());
+        var stop = StepRequest.newBuilder().setCancel(Continue.getDefaultInstance()).build();
+        recovered.control(WorkerLoop.event("job", "stop", stop), 107);
+        assertTrue(recovered.advance("job", 108).orElseThrow().getState().hasCanceled());
+    }
+
+    @Test
+    void oversizedContinuationCannotBlockReceipt(@TempDir Path work) throws Exception {
+        var module = StepProgram.compile(CHANNEL + "type Node { child: Node? }\nawait dispatch(\"echo\", 1); "
+                + "Node(".repeat(33) + "none" + ")".repeat(33));
+        var loop = new WorkerLoop(sqlite(work), module);
+        var command = accept(loop, "start", START).getCommands(0);
+        send(loop, "reply", StepRequest.newBuilder().setCompletion(com.relang.proto.StepProtos.Completion.newBuilder()
+                .setOperationId(command.getOperationId()).setValue(command.getArgument())).build());
+        assertTrue(loop.advance("job", 102).isEmpty());
+        assertFalse(loop.prepare("job", 103));
+        send(loop, "offer", signal("a", "Sam"));
+        assertEquals("a", loop.advance("job", 104).orElseThrow().getAcceptedSignalId());
+        assertFalse(loop.prepare("job", 105));
+    }
 }

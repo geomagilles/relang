@@ -35,6 +35,12 @@ final class WorkerSignals {
                 )
                 """.formatted(sqlite ? "BLOB" : "BYTEA"));
         sql.executeUpdate("""
+                CREATE TABLE worker_stalled (
+                    execution_id TEXT PRIMARY KEY, record_id TEXT NOT NULL, reason TEXT NOT NULL,
+                    FOREIGN KEY(execution_id,record_id) REFERENCES worker_inbox(execution_id,record_id) ON DELETE CASCADE
+                )
+                """);
+        sql.executeUpdate("""
                 CREATE TABLE worker_match_ready (
                     execution_id TEXT PRIMARY KEY REFERENCES worker_execution(execution_id)
                 )
@@ -44,7 +50,34 @@ final class WorkerSignals {
     static void verify(Statement sql) throws SQLException {
         sql.executeQuery("SELECT execution_id, signal_id, record_id, kind FROM worker_signal_receipt LIMIT 0").close();
         sql.executeQuery("SELECT execution_id, signal_id, record_id, payload FROM worker_signal_replay LIMIT 0").close();
+        sql.executeQuery("SELECT execution_id, record_id, reason FROM worker_stalled LIMIT 0").close();
         sql.executeQuery("SELECT execution_id FROM worker_match_ready LIMIT 0").close();
+    }
+
+    static Optional<StepResponse> park(Connection c, String execution, Entry input, String reason) throws SQLException {
+        try (var sql = c.prepareStatement("INSERT INTO worker_stalled VALUES(?,?,?)")) {
+            sql.setString(1, execution);
+            sql.setString(2, input.id());
+            sql.setString(3, reason);
+            sql.executeUpdate();
+        }
+        return Optional.empty();
+    }
+
+    static boolean stalled(Connection c, String execution) throws SQLException {
+        try (var sql = c.prepareStatement("SELECT 1 FROM worker_stalled WHERE execution_id=?")) {
+            sql.setString(1, execution);
+            try (var rows = sql.executeQuery()) {
+                return rows.next();
+            }
+        }
+    }
+
+    static void release(Connection c, String execution) throws SQLException {
+        try (var sql = c.prepareStatement("DELETE FROM worker_stalled WHERE execution_id=?")) {
+            sql.setString(1, execution);
+            sql.executeUpdate();
+        }
     }
 
     static Optional<StepResponse> receipt(Connection c, String execution, String signal) throws SQLException {
@@ -111,7 +144,7 @@ final class WorkerSignals {
     static boolean enqueue(Connection c, WorkerStore store, String execution, long now) throws SQLException {
         WorkerJournal.check(c);
         WorkerInbox.lock(c, execution);
-        if (WorkerPolicy.error(c, execution).isPresent() || WorkerJournal.limit(c, execution).isPresent()) return false;
+        if (stalled(c, execution) || WorkerPolicy.error(c, execution).isPresent() || WorkerJournal.limit(c, execution).isPresent()) return false;
         var snapshot = store.load(c, execution);
         if (snapshot.isEmpty()) return false;
         var next = StepProgram.nextSignal(snapshot.get().state());

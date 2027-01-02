@@ -37,3 +37,7 @@ verification pending.
 candidate to compare Core interpreter and compiled step recovery,
 the managed runner, shared library and Python hosts. The worker module
 targets the JVM.
+
+## 2027-01-02 UTC — PR #136 review
+
+Recorded stalled ordinary transitions in worker_stalled. Reproduced unsupported and failing matches and oversized continuation after a reply. Verified later acceptance, replay and cancellation. Focused WorkerSignalTest, independent recheck and verifyFast passed with 178 worker tests.

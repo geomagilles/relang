@@ -24,3 +24,8 @@ signals to a closed target. Broker confirmation means durable handoff or
 recorded rejection. Recheck buffered FIFO pairs under the execution lock
 for every explicit match. Verify duplicate delivery, competing workers,
 cancellation, admission limits and restart on both databases.
+
+Persist the record ID and reason in worker_stalled when ordinary
+evaluation cannot commit a supported command, exceeds transport size
+or fails permanently. Park the transition without consuming it. Preserve
+signal admission and replay while parked. Cancellation clears the mark.

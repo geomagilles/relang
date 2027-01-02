@@ -301,7 +301,7 @@ public final class WorkerLoop {
         var head = WorkerInbox.pending(c, execution, true);
         if (head.isEmpty()) return Optional.empty();
         var entry = head.getFirst().input();
-        boolean parked = WorkerPolicy.error(c, execution).isPresent() || WorkerJournal.limit(c, execution).isPresent();
+        boolean parked = WorkerSignals.stalled(c, execution) || WorkerPolicy.error(c, execution).isPresent() || WorkerJournal.limit(c, execution).isPresent();
         if (parked && selectCancellation(c, execution)) {
             return Optional.of(WorkerInbox.pending(c, execution, true).getFirst().input());
         }
@@ -374,14 +374,10 @@ public final class WorkerLoop {
                 }
                 return switch (invalid.kind()) {
                     case INVALID_REQUEST, REJECTED_COMPLETION -> reject(connection, execution, input, invalid.kind().name());
-                    case TOO_LARGE, TRANSPORT_LIMIT -> hostControl || request.hasStart()
-                            ? reject(connection, execution, input, invalid.kind().name()) : Optional.empty();
-                    case PROGRAM_FAILED -> {
-                        if (request.hasStart() || hostControl && request.hasResume()) {
-                            yield reject(connection, execution, input, invalid.kind().name());
-                        }
-                        throw invalid;
-                    }
+                    case TOO_LARGE, TRANSPORT_LIMIT, PROGRAM_FAILED -> hostControl || request.hasStart()
+                            || closed(builder.getState())
+                            ? reject(connection, execution, input, invalid.kind().name())
+                            : WorkerSignals.park(connection, execution, input, invalid.kind().name());
                     default -> throw invalid;
                 };
             }
@@ -430,7 +426,7 @@ public final class WorkerLoop {
                     return reject(connection, execution, input, "Control exceeds resource limit");
                 }
                 var prior = builder.getState();
-                boolean active = !prior.hasCanceled() && !prior.hasResult() && !prior.hasPanic();
+                boolean active = !closed(prior);
                 WorkerJournal.retain(connection, execution, input.id(), result.getResourceLimit(), active);
                 if (!active) return reject(connection, execution, input, "Closed owner retained oversized evidence");
                 return Optional.empty();
@@ -444,7 +440,9 @@ public final class WorkerLoop {
                     WorkerChildren.fault(connection, execution, input, request, "UNSUPPORTED_COMMAND");
                     return reject(connection, execution, input, "Unsupported worker command family");
                 }
-                if (!request.hasStart() && !(hostControl && request.hasResume())) throw new SQLException("Unsupported worker command family");
+                if (!request.hasStart() && !hostControl) {
+                    return WorkerSignals.park(connection, execution, input, "UNSUPPORTED_COMMAND");
+                }
                 return reject(connection, execution, input, "Unsupported worker command family");
             }
             var intents = new ArrayList<Entry>();
@@ -462,6 +460,7 @@ public final class WorkerLoop {
             if (!store.commit(connection, change, request.hasSignalAccepted())) return Optional.empty();
             if (state.hasCanceled() && request.hasCancel()) {
                 WorkerJournal.retireLimit(connection, execution);
+                WorkerSignals.release(connection, execution);
                 var remaining = WorkerInbox.pending(connection, execution, true);
                 if (!remaining.isEmpty()) {
                     var next = remaining.getFirst().input();
@@ -518,6 +517,10 @@ public final class WorkerLoop {
         return "cmd-" + WorkerJournal.digest(ByteString.copyFromUtf8(execution + "\0" + eventId + "\0" + index));
     }
 
+    private static boolean closed(StepState state) {
+        return state.hasCanceled() || state.hasPanic() || state.hasResult();
+    }
+
     private StepState position(StepRequest request, StepResponse result) {
         if (result.hasTerminalPanic()) {
             var previous = request.hasState() ? request.getState()
@@ -525,7 +528,7 @@ public final class WorkerLoop {
             return engine.closePanic(previous, result);
         }
         var previous = request.getState();
-        if (previous.hasCanceled() || previous.hasResult() || previous.hasPanic()) {
+        if (closed(previous)) {
             return engine.settleClosed(previous, result);
         }
         return result.getState();

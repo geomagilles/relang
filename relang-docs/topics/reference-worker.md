@@ -119,8 +119,12 @@ these controls. A blocked completion keeps its original position. A start
 that produces an unsupported command goes to quarantine before checkpoint
 creation. The loop also rejects a failing or unsupported resume, including
 the first evaluation of a deferred start. The host can still cancel
-the execution. An unsupported command during reply processing rolls
-back the transition and leaves the input pending.
+the execution. An unsupported command, permanent program failure or
+transport size breach while processing an ordinary reply or match
+leaves the input pending. Inspect `worker_stalled` for its record ID
+and reason. The worker suspends automatic attempts and continues
+accepting signal offers in order. Cancel the execution to close it
+without rerunning the failing continuation.
 
 ### Accepting an early signal
 
