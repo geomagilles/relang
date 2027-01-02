@@ -63,3 +63,21 @@ verification pending.
 candidate to compare Core interpreter and compiled step recovery,
 the managed runner, shared library and Python hosts. The worker module
 targets the JVM.
+
+## 2027-01-02 UTC — Integrated target
+
+Claude cleared 890c9f67. Its verifyAll passed including all 181 Writerside
+pages. The final-stage verifyNative run on that candidate passed the
+275 eligible interpreter cases, compiled programs, library, managed and
+external runners and 143 Python tests. The isolated test selection excluded
+045–047 pending 049. During that run, 048 merged on main. These results
+apply only to the earlier candidate.
+
+Integrated 12bc8bfe at 1cdb0383. Kept both worker README sections and
+both dashboard records. The specification pin still matches. All five
+review perspectives cleared again. Repeated :relang-worker:test
+verifyExecutionGraph and verifyFast using the commands above. Passed
+193 worker tests, including all 12 matrix cases, 289 JVM conformance
+cases, 2590 core, 948 runner, 19 compiler, 387 docs and 63 LSP tests.
+Repeat full and eligible native verification after review. Keep the
+separate 045–048 native deferral through 049.
