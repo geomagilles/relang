@@ -28,7 +28,7 @@ import java.util.Map;
 public class ResumableState implements Serializable {
     private static final long serialVersionUID = 4L;
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().serializeNulls().create();
-    static final int SNAPSHOT_VERSION = 8;
+    static final int SNAPSHOT_VERSION = 9;
     private static final String BACKEND = "bytecode";
     private static final String FRAME_LAYOUT = "named-sites-v2";
     public static final String DEFAULT_BINDINGS = "relang-builtins-v1";
@@ -84,6 +84,9 @@ public class ResumableState implements Serializable {
         sourceHash = sourceDigest;
         terminalResult = terminal;
         awaitableTable = table;
+        if (!table.managed() && table.nextOperation() < 0) {
+            table.commitDispatchLimits(awaitedHandleId);
+        }
         var time = table.now();
         var lifecycle = terminal instanceof ReLangFailure ? "FAILED" : terminal != null ? "COMPLETED"
                 : awaitedHandleId == null ? "RUNNING" : "WAITING";
@@ -120,6 +123,16 @@ public class ResumableState implements Serializable {
     public boolean starting() { return header.getLifecycle().equals("RUNNING"); }
     public boolean hostBlocked() { return header.getHostBlockersCount() != 0; }
 
+    // A ready but parked caller must be allowed to withdraw queued work first.
+    private boolean mayRefill() {
+        return closed() ? header.getLifecycle().equals("COMPLETED")
+                : awaitedHandleId != null && awaitableTable.get(awaitedHandleId).isPending();
+    }
+
+    void settleDispatch() {
+        awaitableTable.dispatchLimits().settle(mayRefill());
+    }
+
     void hostBlockers(List<String> blockers) {
         header = header.toBuilder().clearHostBlockers().addAllHostBlockers(blockers).build();
     }
@@ -150,6 +163,7 @@ public class ResumableState implements Serializable {
         frames.clear();
         awaitedHandleId = null;
         awaitableTable.close(true);
+        awaitableTable.dispatchLimits().settle(false);
         header = header.toBuilder().setLifecycle("PANICKED").setPanic(record)
                 .clearHostBlockers().setContinuationHash(continuationHash()).build();
     }
@@ -431,6 +445,14 @@ public class ResumableState implements Serializable {
         }
         // Worker snapshots retain every handle, so no committed position can disappear.
         require(resolutionOrders.size() == awaitableTable.resolutionCount(), "Missing resolution order");
+        try {
+            awaitableTable.dispatchLimits().validate(mayRefill());
+            for (var group : awaitableTable.dispatchLimits().groups()) {
+                IntegerLimits.checkValue(StateValueCodec.toProto(group.limit()), header.getIntegerProfile(), "limit", "reject");
+            }
+        } catch (IllegalArgumentException invalid) {
+            throw new SnapshotException(header, invalid.getMessage());
+        }
         var deliveries = new HashSet<String>();
         for (var signal : awaitableTable.signals()) {
             validateValue(signal.value(), graph);
@@ -454,6 +476,7 @@ public class ResumableState implements Serializable {
         awaitableTable.executionId(header.getExecutionId());
         if (header.hasParentExecutionId()) awaitableTable.parentId(header.getParentExecutionId());
         awaitableTable.createdAt(header.getCreatedAt());
+        awaitableTable.markCommitted(awaitedHandleId);
         validate(checkpointProjection);
         require(!checksum.isEmpty() && checksum.equals(toProto().getChecksum()), "Corrupt checkpoint checksum");
     }
@@ -463,6 +486,7 @@ public class ResumableState implements Serializable {
         if (sourceHash != null) root.addProperty("sourceHash", sourceHash);
         if (header != null) {
             root.add("header", SnapshotCodec.header(header));
+            root.add("dispatchLimits", SnapshotCodec.dispatchLimits(awaitableTable.dispatchLimits()));
             root.addProperty("checksum", HexFormat.of().formatHex(toProto().getChecksum().toByteArray()));
         }
         var stack = new JsonArray();
@@ -539,6 +563,10 @@ public class ResumableState implements Serializable {
                         obj.has("resolutionOrder") ? obj.get("resolutionOrder").getAsLong() : 0);
             }
         }
+        if (state.header != null) {
+            state.require(root.has("dispatchLimits") && root.get("dispatchLimits").isJsonArray(), "Missing dispatch limits");
+            SnapshotCodec.restoreDispatchLimits(table.dispatchLimits(), root.getAsJsonArray("dispatchLimits"));
+        }
         if (root.has("signals")) {
             for (var elem : root.getAsJsonArray("signals")) {
                 var s = elem.getAsJsonObject();
@@ -578,7 +606,10 @@ public class ResumableState implements Serializable {
     public ResumableStateProto toProto() {
         var builder = ResumableStateProto.newBuilder();
         if (sourceHash != null) builder.setSourceHash(sourceHash);
-        if (header != null) builder.setHeader(header);
+        if (header != null) {
+            builder.setHeader(header);
+            builder.setDispatchLimits(SnapshotCodec.proto(awaitableTable.dispatchLimits()));
+        }
         if (awaitedHandleId != null) builder.setAwaitedHandleId(awaitedHandleId);
         if (terminalResult != null) builder.setTerminalResult(StateValueCodec.toProto(terminalResult));
         for (var frame : frames) builder.addFrames(frame.toProto());
@@ -626,6 +657,13 @@ public class ResumableState implements Serializable {
             if (h.hasOperation()) table.attach(handle, h.getSequence(), SnapshotCodec.operation(h.getOperation(), table));
             if (h.hasResult()) handle.restoreResult(StateValueCodec.fromProto(h.getResult(), table), h.getResolvedAt(), h.getResolutionOrder());
         }
+        state.require(proto.hasHeader() == proto.hasDispatchLimits(), "Missing or unexpected dispatch limits");
+        for (var group : proto.getDispatchLimits().getGroupsList()) {
+            state.require(group.getLimit().hasLongValue() || group.getLimit().hasBigIntegerValue(), "Invalid dispatch limit");
+            table.dispatchLimits().restore(new DispatchLimits.Group(ManagedTransition.decode(group.getLimit()),
+                    group.getMembersList(), group.getOccupiedList()));
+        }
+        state.require(SnapshotCodec.proto(table.dispatchLimits()).equals(proto.getDispatchLimits()), "Invalid dispatch limits");
         for (var s : proto.getSignalsList()) table.restoreSignal(new AwaitableTable.Signal(s.getId(), s.getType(),
                 StateValueCodec.fromProto(s.getValue(), table), s.getConsumedBy()));
         state.awaitableTable = table;

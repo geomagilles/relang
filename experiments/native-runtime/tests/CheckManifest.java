@@ -170,6 +170,20 @@ final class CheckManifest {
         host.setDeadlines(java.util.List.of());
         host.start("closed", script("closed", "let h = dispatch(\"external\", 1); 42;"), 10);
         host.start("closed-late", script("closed-late", "let h = dispatch(\"external\", 1); 42;"), 10);
+        var limits = script("limited", """
+                [1, 2].map { dispatch("external", it) }.concurrency(1)
+                dispatch("external", 3)
+                42
+                """);
+        for (var id : java.util.List.of("limited", "limited-late")) {
+            var response = host.start(id, limits, 10).response();
+            check(response.getCommandsCount() == 2 && response.getState().getOperationsCount() == 3, response);
+            var waiting = response.getState().getOperations(1);
+            check(waiting.getQueued() && !host.deliveries(id).get(1).eligible(), waiting);
+            check(!host.publish(id, waiting.getCommand().getOperationId(), command -> {
+                throw new AssertionError("Sent queued action " + command);
+            }), waiting);
+        }
     }
 
     private void noResend(WorkflowRunner host, String id) throws Throwable {
@@ -188,6 +202,22 @@ final class CheckManifest {
     }
 
     private void replies(WorkflowRunner host) throws Throwable {
+        // Both archived evidence paths must refill after a successful closure.
+        // The newly admitted command precedes an outstanding unrelated action.
+        for (var id : java.util.List.of("limited", "limited-late")) {
+            var first = host.read(id).response().getCommands(0);
+            if (id.equals("limited")) {
+                host.complete(id, wide(first, 64), 22);
+            } else {
+                check(host.publish(id, first.getOperationId(), command -> {}), id);
+                var attempt = host.describe(id).outstanding().getFirst().attempts().getFirst();
+                host.confirm(id, attempt.id(), wide(first, 64), "verified", 22);
+            }
+            var refilled = host.read(id).response();
+            check(refilled.getState().getResult().getLongValue() == 42 && host.describe(id).archived().size() == 1, id);
+            check(refilled.getCommandsCount() == 3 && host.deliveries(id).get(1).eligible(), refilled);
+            for (int i = 0; i < 3; i++) check(refilled.getCommands(i).getArgument().getLongValue() == i + 1, refilled);
+        }
         var blocked = host.migrate("two-inputs", bits(65)).response();
         check(blocked.getState().getBlockersList().equals(java.util.List.of("ResourceLimit")), blocked);
         check(host.processNext("two-inputs").response().equals(blocked), blocked);

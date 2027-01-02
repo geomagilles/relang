@@ -9,6 +9,7 @@ import com.oracle.truffle.api.nodes.Node;
 import com.relang.nodes.AwaitableTable;
 import com.relang.nodes.DurableSession;
 import com.relang.nodes.GuestPanic;
+import com.relang.nodes.ReLangFailure;
 import com.relang.nodes.ResumableState;
 import com.relang.nodes.SuspendedResult;
 
@@ -88,6 +89,7 @@ public final class ReLangContext {
 
     public Object finish(Object result) {
         if (session != null) session.complete(result);
+        else if (!(result instanceof ReLangFailure)) awaitableTable.commitDispatchLimits(null);
         return result;
     }
 }

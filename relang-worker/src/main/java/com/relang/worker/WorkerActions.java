@@ -116,7 +116,7 @@ public final class WorkerActions {
         }
         var state = store.load(c, execution).orElseThrow().state();
         var op = operation(state, input.operationId());
-        if (!linked(op)) throw new WrongRoute();
+        if (op.getQueued() || !linked(op)) throw new WrongRoute();
         if (!op.getReplyDigest().isEmpty() || op.getCancellationRequested()) return false;
         return update(c, """
                 INSERT INTO worker_action(execution_id,operation_id,record_id,received,eligible,status)

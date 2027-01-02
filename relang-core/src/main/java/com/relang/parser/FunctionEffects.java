@@ -25,7 +25,7 @@ public final class FunctionEffects {
     public record Summary(boolean maySuspend, boolean pure, boolean readsSnapshot,
                           boolean conditionalSnapshotRead, boolean proven) {}
 
-    private enum Effect { SUSPEND, WORK, EXTERNAL, CANCEL, CLOCK, RANDOM, UNKNOWN, DYNAMIC_LOGICAL, READ, CONDITIONAL_READ }
+    private enum Effect { SUSPEND, WORK, EXTERNAL, CANCEL, DISPATCH_LIMIT, CLOCK, RANDOM, UNKNOWN, DYNAMIC_LOGICAL, READ, CONDITIONAL_READ }
 
     // Keep one finite witness per fact. Prepending a call shares the rest of the path.
     private record Path(Token site, Path next) {}
@@ -59,7 +59,8 @@ public final class FunctionEffects {
             boolean proven = !unknown && !facts.containsKey(Effect.DYNAMIC_LOGICAL);
             boolean suspend = facts.containsKey(Effect.SUSPEND);
             boolean pure = proven && !suspend && !facts.containsKey(Effect.WORK)
-                    && !facts.containsKey(Effect.CANCEL) && !facts.containsKey(Effect.CLOCK)
+                    && !facts.containsKey(Effect.CANCEL) && !facts.containsKey(Effect.DISPATCH_LIMIT)
+                    && !facts.containsKey(Effect.CLOCK)
                     && !facts.containsKey(Effect.RANDOM);
             boolean conditional = facts.containsKey(Effect.CONDITIONAL_READ);
             boolean definite = facts.containsKey(Effect.READ);
@@ -196,7 +197,7 @@ public final class FunctionEffects {
         var result = new Node();
         scan(expression, result, false, false);
         for (var effect : List.of(Effect.UNKNOWN, Effect.DYNAMIC_LOGICAL, Effect.SUSPEND, Effect.WORK,
-                Effect.CANCEL, Effect.CLOCK, Effect.RANDOM)) {
+                Effect.CANCEL, Effect.DISPATCH_LIMIT, Effect.CLOCK, Effect.RANDOM)) {
             var path = result.facts.get(effect);
             if (path == null) continue;
             var reason = switch (effect) {
@@ -204,6 +205,7 @@ public final class FunctionEffects {
                 case DYNAMIC_LOGICAL -> "this operator may create a composite handle";
                 case SUSPEND -> "evaluation may suspend";
                 case WORK -> "evaluation can create work";
+                case DISPATCH_LIMIT -> "evaluation can configure action dispatch";
                 case CANCEL -> "evaluation can cancel work";
                 case RANDOM -> "evaluation consumes a random draw";
                 case CLOCK -> "evaluation reads the clock";
@@ -272,6 +274,8 @@ public final class FunctionEffects {
                     default -> { }
                 }
             }
+            case ExprAppendContext call when call.method.getText().equals("concurrency") ->
+                    node.add(Effect.DISPATCH_LIMIT, call.method);
             case ExprHandleMethodContext method when method.ID().getText().equals("cancel") ->
                     node.add(Effect.CANCEL, method.ID().getSymbol());
             case ExprHandleMethodContext method when !method.ID().getText().equals("sorted") ->

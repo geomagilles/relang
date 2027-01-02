@@ -13,7 +13,7 @@ import java.util.regex.Pattern;
 public final class PanicRecords {
     private static final Set<String> CODES = Set.of("INTEGER_ZERO_DIVISOR", "TIME_ZERO_DIVISOR",
             "TIME_OVERFLOW", "INVALID_REQUEST", "NONFINITE_JSON", "INVALID_NUMERIC_CAST", "INVALID_RECORD_CAST", "LIST_BOUNDS",
-            "ABSENT_OPTIONAL");
+            "ABSENT_OPTIONAL", "INVALID_CONCURRENCY", "OVERLAPPING_LIMITS");
     public static final int MAX_RECORD_ERROR_BYTES = 512;
     private static final String ID = "[A-Za-z_][A-Za-z0-9_]*+";
     private static final Pattern PATH = Pattern.compile("\\$(?:\\." + ID + "|\\[(?:0|[1-9][0-9]*+)\\])*+");
@@ -68,6 +68,8 @@ public final class PanicRecords {
                 || record.getEndUtf16() <= record.getStartUtf16() || !record.getUnknownFields().asMap().isEmpty()
                 || (record.getCode().equals("LIST_BOUNDS") || record.getCode().equals("ABSENT_OPTIONAL"))
                 && record.getEndUtf16() - record.getStartUtf16() != 1
+                || (record.getCode().equals("INVALID_CONCURRENCY") || record.getCode().equals("OVERLAPPING_LIMITS"))
+                && record.getEndUtf16() - record.getStartUtf16() != "concurrency".length()
                 || recordCast != record.hasRecordError()
                 || recordCast && record.getEndUtf16() - record.getStartUtf16() != 2
                 || path.contains("\\") || path.contains(":") || path.indexOf(0) >= 0) {
@@ -93,7 +95,8 @@ public final class PanicRecords {
                             || record.getCode().equals("INTEGER_ZERO_DIVISOR") && (token.equals("%") || token.equals("%=")))
                     && ModuleLinker.strictOperatorAt(sources, record.getModule(),
                             source.codePointCount(0, record.getStartUtf16()), token);
-            case "ABSENT_OPTIONAL", "LIST_BOUNDS", "INVALID_NUMERIC_CAST", "INVALID_RECORD_CAST" -> token.equals(switch (record.getCode()) {
+            case "INVALID_CONCURRENCY", "OVERLAPPING_LIMITS", "ABSENT_OPTIONAL", "LIST_BOUNDS", "INVALID_NUMERIC_CAST", "INVALID_RECORD_CAST" -> token.equals(switch (record.getCode()) {
+                case "INVALID_CONCURRENCY", "OVERLAPPING_LIMITS" -> "concurrency";
                 case "ABSENT_OPTIONAL" -> "!";
                 case "LIST_BOUNDS" -> "[";
                 default -> "as";

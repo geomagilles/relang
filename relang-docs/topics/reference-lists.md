@@ -175,6 +175,10 @@ with `break`, use a [loop](reference-loops.md). Neither jump can cross
 the body boundary. Pass the body directly to `map`. You cannot store it
 in a variable or pass it to an ordinary function.
 
+To bound active requests after the map finishes, apply
+[`concurrency`](reference-operations.md#limiting-a-batch-of-actions)
+to the list of handles before awaiting it.
+
 ## Searching a list
 
 Use `filter` to keep every matching item in input order. For a list of

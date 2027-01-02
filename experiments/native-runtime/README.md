@@ -310,7 +310,7 @@ separate from [worker snapshots](../../relang-core/README.md#durable-execution).
 - A strict JSON record mismatch exposes `INVALID_RECORD_CAST` with
   `recordError` in the manifest. Reopening preserves the bounded field
   path, expected type and observed kind.
-- `ReLang-step/19` modules record the compiler's language identity. Loading fails
+- `ReLang-step/20` modules record the compiler's language identity. Loading fails
   before the first start if it differs from the runtime identity. Modules bind the entire imported source closure, selected module, function, argument and result contracts and linked declarations to the artifact digest. They include source references and structured loops for the instrumented bytecode. The loader
   rejects earlier module formats before reading the instructions. Recompile source for new runs.
 - [StepState](../../relang-core/src/main/proto/step.proto) binds the execution ID, operation counter, [random draw position](../../relang-docs/topics/reference-random.md)
@@ -323,7 +323,7 @@ separate from [worker snapshots](../../relang-core/README.md#durable-execution).
   For `await [a, a, b]`, the saved list and cursor preserve both positions
   for `a` without a second send. A reply for `b` can arrive first. The
   collection returns each success, failure or cancellation in input order.
-- [`ReLang-runner/7`](../../development/decisions/011-immutable-map-snapshots.md) uses snapshot format 6 for typed maps and ordered pairs and stores
+- [`ReLang-runner/7`](../../development/decisions/011-immutable-map-snapshots.md) uses snapshot format 7 for typed maps and ordered pairs and stores
   the execution ID, original and last-used runtime identities, module digest,
   snapshot format, language identity, action signatures, code version and
   checksummed journal containing the response, inbox, publication status,
@@ -399,3 +399,10 @@ The host compiles the selected function once. The start request carries
 positional `LocalValue` arguments. Numeric tags must match exactly. A
 rejected start publishes no execution or commands. Use `resume` or `next`
 without arguments. The runner reloads the committed artifact by digest.
+
+## Action admission
+
+The [dispatch limit example](../../relang-docs/examples/step/dispatch-limit.re)
+creates three handles and admits two actions. Publish only admitted work.
+A free slot can admit a queued action after restart or successful closure.
+An uncertain attempt still owns its slot. See the [recovery contract](../../development/decisions/039-dispatch-limits.md).

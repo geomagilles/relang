@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 2027-01-02 — Limit action dispatch
+
+[048](versions/048-dispatch-limit/verification.md) Set `concurrency(n)` before suspension to bound the number of outstanding actions. Restart retains the queue and reservations. Managed snapshot 9, step/20 and WorkflowRunner format 7 require matching hosts.
+
 ### 2027-01-02 — Deliver typed signals through a durable inbox
 
 [087](versions/087-worker-signals/verification.md) The JVM worker accepts typed signals durably, preserves original receipts and schedules explicit FIFO matches.

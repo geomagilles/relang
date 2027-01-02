@@ -101,6 +101,7 @@ record BytecodePlan(List<Function> functions, Map<String, UserTypeInfo> declarat
 
     record Invoke(Slot target, FunctionSignature function, List<Slot> arguments, Site site) implements Op {}
     record Await(Slot target, Slot handle, Site site, SourceSection location) implements Op {}
+    record LimitDispatch(Slot target, Slot receiver, Slot limit, SourceSection location) implements Op {}
     record CancelWork(Slot target, Slot receiver) implements Op {}
     record Receive(Slot target, String type) implements Op {}
     record Coordinate(Slot target, boolean all, List<Slot> children, SourceSection location) implements Op {}

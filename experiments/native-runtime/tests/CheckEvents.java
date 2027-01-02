@@ -58,6 +58,7 @@ public class CheckEvents {
 
     private static void exercise(Runner runner, Path directory) throws Throwable {
         check(runner.semantics().equals(RuntimeIdentity.VERSION));
+        dispatchLimit(runner);
         var path = directory.resolve("events.rbc");
         var program = StepProgram.load(Files.readAllBytes(path));
         var foreign = Files.readAllBytes(path);
@@ -119,6 +120,31 @@ public class CheckEvents {
         check(done.getState().getResult().equals(failure) && done.getCommandsCount() == 0);
         rejectedState(runner, handle, done.getState().toBuilder()
                 .setResult(LocalValue.getDefaultInstance()).build().toByteArray(), -2);
+        runner.unload(handle);
+    }
+
+    private static void dispatchLimit(Runner runner) throws Throwable {
+        var bytes = StepProgram.compile("""
+                let jobs = [1, 2].map { dispatch("echo", it) }.concurrency(1)
+                await jobs
+                """);
+        var program = StepProgram.load(bytes);
+        var handle = runner.load(bytes);
+        var first = step(runner, handle, program, StepRequest.newBuilder().setStart("limited").build());
+        check(first.getCommandsCount() == 1 && first.getState().getOperations(1).getQueued());
+        var invalid = first.getState().toBuilder();
+        invalid.getOperationsBuilder(1).clearQueued();
+        rejectedState(runner, handle, invalid.build().toByteArray(), -2);
+        runner.unload(handle);
+        handle = runner.load(bytes);
+        var a = first.getCommands(0);
+        var second = step(runner, handle, program, complete(first.getState(), a.getOperationId(), a.getArgument()));
+        check(second.getCommandsCount() == 1 && !second.getState().getOperations(1).getQueued());
+        var b = second.getCommands(0);
+        check(b.equals(first.getState().getOperations(1).getCommand()));
+        var done = step(runner, handle, program, complete(second.getState(), b.getOperationId(), b.getArgument()));
+        check(done.getState().getResult().getListValue().getElementsList()
+                .equals(java.util.List.of(a.getArgument(), b.getArgument())));
         runner.unload(handle);
     }
 

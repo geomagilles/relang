@@ -85,7 +85,7 @@ tasks.register('compiledProgramTest', Test) {
     ['typed-match', 'product-pattern', 'optional-navigation', 'list-access', 'map-access', 'equality',
      'record-decoding', 'transfer-boundary', 'bound-handler', 'optional-unwrap', 'transitive-calls', 'handle-identity',
      'wait-await', 'explicit-cancel', 'direct-join', 'direct-race', 'positional-await', 'optional-positions',
-     'suspended-predicates', 'fold-sort'].each { name ->
+     'suspended-predicates', 'fold-sort', 'dispatch-limit'].each { name ->
         def fixture = rootProject.file("conformance/durability/$name")
         inputs.dir(fixture)
         systemProperty "relang.$name", fixture

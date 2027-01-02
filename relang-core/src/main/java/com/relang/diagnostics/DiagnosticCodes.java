@@ -49,6 +49,9 @@ public final class DiagnosticCodes {
     public static final DiagnosticCode TYPE_SEQUENTIAL_REQUEST = new DiagnosticCode("RL2031", DiagnosticCategory.TYPE, "Sequential requests in traversal");
     public static final DiagnosticCode TYPE_NOT_TRANSFERABLE = new DiagnosticCode("RL2030", DiagnosticCategory.TYPE, "Non-transferable payload");
 
+    public static final DiagnosticCode TYPE_LATE_LIMIT = new DiagnosticCode("RL2032", DiagnosticCategory.TYPE, "Ineffective dispatch limit");
+    public static final DiagnosticCode TYPE_MAP_COMMIT = new DiagnosticCode("RL2033", DiagnosticCategory.TYPE, "Dispatch before limit");
+
     // RL3xxx: runtime diagnostics
     public static final DiagnosticCode RUNTIME_GENERIC = new DiagnosticCode("RL3000", DiagnosticCategory.RUNTIME, "Runtime error");
     public static final DiagnosticCode RUNTIME_INVALID_OPERATION = new DiagnosticCode("RL3001", DiagnosticCategory.RUNTIME, "Invalid runtime operation");
@@ -97,6 +100,8 @@ public final class DiagnosticCodes {
             TYPE_CATCH_ALL_BINDING,
             TYPE_NOT_TRANSFERABLE,
             TYPE_SEQUENTIAL_REQUEST,
+            TYPE_LATE_LIMIT,
+            TYPE_MAP_COMMIT,
             RUNTIME_GENERIC,
             RUNTIME_INVALID_OPERATION,
             RUNTIME_UNKNOWN_FUNCTION,

@@ -241,6 +241,7 @@ public final class ManagedTransition {
                 () -> {
                     if (trigger == Trigger.RESUME) return unchanged(before);
                     state.advanceRevision(event instanceof Cancel);
+                    state.settleDispatch();
                     state.validate();
                     return new Decision(ManagedProtocol.project(before, input, state.toProto()), null, false);
                 });
@@ -270,6 +271,7 @@ public final class ManagedTransition {
                 || input.event() instanceof Withdrawn;
         // Only the input's resolution graph may survive a panic. The guest mutates
         // its private continuation and may enqueue actions before the failing site.
+        table.dispatchLimits().settle(false);
         var evidence = state == null ? null : state.toProto();
         var session = new DurableSession(table, bindings);
         try (var context = builder.allowAllAccess(true).build()) {
@@ -292,6 +294,7 @@ public final class ManagedTransition {
                     next.capture(state.getSourceHash(), bindings, state.header(), table, null);
                 }
             }
+            next.settleDispatch();
             next.validate();
             payloads.validate(next);
             return new Decision(ManagedProtocol.project(before, input, next.toProto()), null, true);

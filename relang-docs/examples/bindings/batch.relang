@@ -1,0 +1,17 @@
+// Step module: batch.fetchBatch [["https://example.test/ok","https://example.test/missing","https://example.test/ok","https://example.test/ok"]]
+import * as http from http
+import HttpResponse from http
+
+fn fetchBatch(urls: [String]): [Int] {
+    let tasks = urls.map { http.get(it) }.concurrency(3)
+    let replies = await tasks
+    replies.map { match it {
+        response: HttpResponse -> response.status,
+        _ -> 0
+    } }
+}
+// Event: 100 start http.get(https://example.test/ok) http.get(https://example.test/missing) http.get(https://example.test/ok) wait=0
+// Event: 200 fixture=1 http.get(https://example.test/ok) wait=0
+// Event: 300 fixture=3 wait=0
+// Event: 400 fixture=0 wait=2
+// Event: 500 fixture=2 result=[200, 0, 200, 200]

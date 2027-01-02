@@ -92,6 +92,15 @@ class ReLangEditorTest : BasePlatformTestCase() {
         assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
     }
 
+    fun testDispatchLimitAndIncompleteArgumentList() {
+        val source = Path.of(System.getProperty("relang.grammar"), "test/dispatch-limit.re").readText().trim()
+        myFixture.configureByText("dispatch-limit.re", source.dropLast(1) + "<caret>")
+        assertScope(source.indexOf("concurrency"), "concurrency", "entity.name.function.call")
+        assertEquals("Missing closing delimiter ')'", myFixture.doHighlighting(HighlightSeverity.ERROR).single().description)
+        myFixture.type(")")
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+    }
+
     fun testFoldSortScopesAndIncompleteKey() {
         val source = Path.of(System.getProperty("relang.grammar"), "test/fold-sort.re").readText().trim()
         myFixture.configureByText("fold-sort.re", source.dropLast(1) + "<caret>")

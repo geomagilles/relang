@@ -840,6 +840,16 @@ class ModuleTest(unittest.TestCase):
         with self.assertRaises(core.LibraryError):
             read()
 
+    def test_dispatch_limit_panic_span(self):
+        for code in ("INVALID_CONCURRENCY", "OVERLAPPING_LIMITS"):
+            panic = PanicRecord(panic_id="p1.am9i", module="main.re", code=code, start_utf16=5, end_utf16=16)
+            message = step.StepResponse(terminal_panic=panic)
+            profile = core.IntegerProfile()
+            self.assertEqual(core._response(core._frame(message), profile, "job").panic.code, code)
+            message.terminal_panic.end_utf16 -= 1
+            with self.assertRaises(core.LibraryError):
+                core._response(core._frame(message), profile, "job")
+
     def test_absent_optional_points_at_one_operator(self):
         panic = PanicRecord(panic_id="p1.am9i", module="main.re", code="ABSENT_OPTIONAL",
                             start_utf16=5, end_utf16=6)

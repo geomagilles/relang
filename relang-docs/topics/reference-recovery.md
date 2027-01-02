@@ -187,6 +187,15 @@ operation ID, attempt ID, value and receipt for duplicate delivery.
 A verified late result can update the evidence after closure without
 restarting the owner.
 
+## Recovering a limited batch
+
+For a [limited batch](reference-operations.md#limiting-a-batch-of-actions),
+the managed journal registers every request at the original commit.
+An entry gives the operation a stable key. Only an admitted request can
+start an attempt. Poll the runner for eligible work after every transition,
+including late replies to a successfully closed owner. A retry uses the
+same slot and key. A withdrawn queued request never used a slot.
+
 ## Tracing provider attempts
 
 Use the JVM worker returned by `worker.withTrace(System.err::println)`

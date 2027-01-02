@@ -541,6 +541,7 @@ public final class DurableWorker {
                     handle.operation().reconcile(proof.attemptId(), Operation.Outcome.INVALIDATED, proof.evidence());
                 }
             }
+            state.settleDispatch();
         }
         var commands = ExecutionProtocol.commands(input, decision.result());
         if (after.equals(before)) {
@@ -873,6 +874,7 @@ public final class DurableWorker {
         }
         var op = handle.operation();
         if (op.kind() != Operation.Kind.REQUEST) throw new IllegalStateException("Expected a request");
+        if (!table.dispatchLimits().admitted(id)) throw new IllegalStateException("Waiting for dispatch capacity");
         var started = clock.getAsLong();
         table.beginManaged(loaded.revision().executionId(), started, loaded.revision().version());
         op.begin(started, UUID.randomUUID().toString());

@@ -35,6 +35,12 @@ message StepState {
   ChildOrigin child = 19;
   optional int64 random_counter = 20; // required next draw position, even at zero
   bool reconciliation_ready = 16; // awaited handle resolved while an outcome remains unknown
+  repeated StepDispatchLimit dispatch_limits = 21;
+}
+
+message StepDispatchLimit {
+  LocalValue limit = 1; // exact positive Int from the guest
+  repeated int64 ordinals = 2; // distinct external actions in creation order
 }
 
 message SignalAccepted {
@@ -102,6 +108,8 @@ message SetBlockers {
 }
 
 message StepOperation {
+  // Pending group members reserve a slot unless still queued. A terminal action holds none.
+  bool queued = 11;
   optional int64 child_timeout_at = 10; // observation time, only when FunctionTimedOut wins
   Dispatch command = 1;
   int64 ordinal = 2; // zero-based ID allocation within this execution
@@ -207,7 +215,8 @@ message Dispatch {
 
 message StepResponse {
   StepState state = 1;
-  // Only newly created actions that were not locally withdrawn, in evaluation order. Commit with state.
+  // Newly admitted operations, including refills from earlier commits, in creation order.
+  // Commit these commands atomically with the state.
   repeated Dispatch commands = 2;
   ResourceDiagnostic resource_limit = 3;
   PolicyError invalid_policy = 4;
