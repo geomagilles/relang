@@ -5,7 +5,7 @@ application owns the event loop for a compiled [step program](reference-step.md)
 The adapter takes typed protobuf messages. Your application supplies
 the clock, stores state and delivers each event. It also runs or routes
 the work requested by the program. For a database-backed event loop
-with durable timers and action providers, use [WorkerLoop](reference-worker.md#running-the-worker-loop).
+with child executions, timers and action providers, use [WorkerLoop](reference-worker.md#running-the-worker-loop).
 
 ## Loading and validating
 
@@ -70,7 +70,7 @@ updated ledger with the consumed event and keep the original outcome.
 
 Use `WorkerLoop(db, module)` after [migrating the database](reference-worker.md#storing-a-step-in-sqlite-or-postgresql).
 Supply the same trusted compiled module bytes to every worker in a
-deployment. The loop requires schema version 3. If the schema or
+deployment. The loop requires schema version 4. If the schema or
 deployment settings differ, drain and recreate the deployment or
 restore matching application and database backups. The application polls the queues and calls the loop methods.
 Loading a checkpoint or receiving a delivery alone never advances Core.
@@ -121,6 +121,76 @@ creation. The loop also rejects a failing or unsupported resume, including
 the first evaluation of a deferred start. The host can still cancel
 the execution. An unsupported command during reply processing rolls
 back the transition and leaves the input pending.
+
+### Running a child execution
+
+For [`spawn`](reference-spawn.md), the database worker coordinates the
+parent and child locally. Reserve version 3 UUIDs for child execution
+IDs. Use a different kind of ID for top-level starts. Keep both
+checkpoints and their inboxes in the same worker database.
+
+In the [argument capture example](reference-spawn.md), the parent calls
+`spawn double(count)` while `count` is 21. The parent then changes
+`count` to 30. The child still receives 21.
+
+1. Call `loop.advance(parent, nowMillis)` for the start. Read the
+   operation ID of the committed spawn command. This is the child ID.
+   The worker handles the spawn locally. Never publish it through the
+   command relay or send it to an action provider.
+2. Call `loop.children().create(parent, operationId, nowMillis)`.
+   Creation saves a deferred child checkpoint and queues a `Resume`
+   in the child's inbox. It leaves the function body for a later step.
+3. Call `loop.advance(operationId, nowMillis)` to run the child.
+   Here the child finishes with 42. A child that suspends receives
+   subsequent events under its own ID.
+4. Call `loop.children().report(parent, operationId, nowMillis)` to
+   queue a local `ChildReported` event from the committed child outcome.
+   Then call `loop.advance(parent, nowMillis)` to process the report.
+   The parent reads 42.
+
+Both `create` and `report` return `false` for duplicate or ineligible
+work. For example, a suspended child has no terminal outcome to report.
+To drive the same sequence without tracking individual operation IDs,
+call `loop.children().poll(parent, nowMillis)` for one creation or report
+at a time. Revisit `loop.pendingExecutions()` and advance executions
+with pending input. If the worker stops between steps 3 and 4, polling
+the parent recovers the report from the saved outcome.
+
+An omitted argument can [suspend in the parent](reference-spawn.md#which-arguments-reach-the-child).
+In that case, finish evaluating the argument before looking for a
+committed spawn. A successful parent can leave a child running. Keep
+polling after parent completion.
+
+### Canceling a child and setting a deadline
+
+If cancellation prevents creation, the worker prevents later starts
+and queues cancellation evidence for a still-pending handle. Call `advance` on
+the parent to process it. For an existing live child, the worker queues
+a priority cancellation marked `canceledByParent`. Advance the child
+to process it. Report the resulting outcome only if the parent's handle
+is still pending. If a deadline already won, no report or extra parent
+step is needed. A cancellation request alone cannot establish that
+the child stopped.
+
+If a child step or parent report exceeds the pinned resource profile,
+inspect `loop.resourceLimit(executionId)` on the receiving execution.
+The worker retains the diagnostic and original input without retrying
+on each poll. The host can cancel the execution. A child can also
+receive cancellation from its parent. Changing deployment defaults
+does not repair the saved profile.
+
+By default a child has no deployment timeout. To configure one, pass a
+list of `ChildTimeout` entries as the fifth argument to
+`WorkerLoop(db, module, 0, List.of(), childPolicies)`. Each entry names
+a function and a positive timeout in milliseconds. Core checks that
+the function is eligible for a deadline. Use the same configuration
+across restarts.
+
+Use [the timer scan](reference-worker.md#scheduling-timers) and advance
+the parent to process a due deadline. If the [deadline wins](reference-spawn.md#when-a-child-has-a-deadline),
+the parent records `FunctionTimedOut` and requests cancellation together.
+A late report cannot change that resolution. For a child that started,
+inspect its independent outcome with `store.load(operationId)`.
 
 ### Running linked actions
 
@@ -251,7 +321,7 @@ Use `WorkerLoop(db, module, echoTimeoutMillis)` to apply a deployment
 timeout to new `echo` commands. The database pins this configuration
 with the module. Keep it identical across workers and restarts. Zero
 disables the timeout. Poll `enqueueDue` even when no language timer is
-pending. The loop queues a local `Tick` for due action deadlines.
+pending. The loop queues a local `Tick` for due action or child deadlines.
 Only the local scheduler supplies this event. A tick cannot fire a
 timer, and a timer firing cannot double as a tick. Give each event
 its own call to `advance`.
@@ -267,7 +337,9 @@ again after repair. To repair,
 call `loop.resumePolicy(executionId, correctedEchoTimeoutMillis)` and
 then `advance`. For a linked policy, pass the complete corrected list
 as a third argument to `resumePolicy`. Omitting it preserves the current
-linked policies. The override applies only to new operations in that
+linked policies. For a child policy, supply the corrected list of
+`ChildTimeout` entries as the fourth argument to `resumePolicy`.
+The override applies only to new operations in that
 execution. Previously committed deadlines stay fixed. A trusted cancel
 can close the suspended execution without retrying the failed step.
 
@@ -302,6 +374,7 @@ Run [the timer scan](reference-worker.md#scheduling-timers) and check
 broker polling. For example, a host can acknowledge a start and crash
 before calling `advance`. Even if the event queue is empty, the scan
 returns the execution ID. Revisit `advance` and `relay` for each ID.
+For a parent, also [poll for child creation and reports](reference-worker.md#running-a-child-execution).
 For linked actions also revisit [provider work](reference-worker.md#running-linked-actions).
 Include other executions between attempts because blocked inputs and
 leased commands can remain in the scan without making progress.

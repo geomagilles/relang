@@ -1,6 +1,7 @@
 package com.relang.worker;
 
 import com.google.protobuf.ByteString;
+import com.relang.proto.StepProtos.ResourceDiagnostic;
 
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -44,24 +45,34 @@ final class WorkerJournal {
                                 digest TEXT PRIMARY KEY, frame %s NOT NULL, reason TEXT NOT NULL
                             )
                             """.formatted(sqlite ? "BLOB" : "BYTEA"));
+                    sql.executeUpdate("""
+                            CREATE TABLE worker_limit (
+                                execution_id TEXT NOT NULL REFERENCES worker_execution(execution_id),
+                                record_id TEXT NOT NULL, diagnostic %s NOT NULL, active INTEGER NOT NULL,
+                                PRIMARY KEY(execution_id, record_id)
+                            )
+                            """.formatted(sqlite ? "BLOB" : "BYTEA"));
                     WorkerOutbox.create(sql);
                     WorkerTimers.create(sql);
                     WorkerActions.create(sql);
+                    WorkerChildren.install(sql);
                     sql.executeUpdate("""
                             CREATE TABLE worker_policy (
-                                execution_id TEXT PRIMARY KEY, diagnostic %1$s, linked %1$s,
+                                execution_id TEXT PRIMARY KEY, diagnostic %1$s, linked %1$s, children %1$s,
                                 echo_timeout BIGINT NOT NULL CHECK (echo_timeout >= 0)
                             )
                             """.formatted(sqlite ? "BLOB" : "BYTEA"));
-                    sql.executeUpdate("INSERT INTO worker_loop_schema(singleton, version) VALUES (1, 3)");
+                    sql.executeUpdate("INSERT INTO worker_loop_schema(singleton, version) VALUES (1, 4)");
                 }
                 check(connection);
                 sql.executeQuery("SELECT execution_id, record_id, emitted_at, received_at, position, priority FROM worker_emission LIMIT 0").close();
                 sql.executeQuery("SELECT digest, frame, reason FROM worker_quarantine LIMIT 0").close();
+                sql.executeQuery("SELECT execution_id, record_id, diagnostic, active FROM worker_limit LIMIT 0").close();
                 WorkerOutbox.verify(sql);
                 WorkerTimers.verify(sql);
                 WorkerActions.verify(sql);
-                sql.executeQuery("SELECT execution_id, diagnostic, linked, echo_timeout FROM worker_policy LIMIT 0").close();
+                WorkerChildren.verify(sql);
+                sql.executeQuery("SELECT execution_id, diagnostic, linked, children, echo_timeout FROM worker_policy LIMIT 0").close();
             }
             return null;
         });
@@ -71,7 +82,7 @@ final class WorkerJournal {
         db.transaction(connection -> {
             try (var bind = connection.prepareStatement("""
                     UPDATE worker_loop_schema SET module_id = ?
-                    WHERE version = 3 AND (module_id IS NULL OR module_id = ?)
+                    WHERE version = 4 AND (module_id IS NULL OR module_id = ?)
                     """)) {
                 bind.setString(1, module);
                 bind.setString(2, module);
@@ -84,8 +95,37 @@ final class WorkerJournal {
     static void check(Connection connection) throws SQLException {
         try (var sql = connection.createStatement();
              var rows = sql.executeQuery("SELECT singleton, version FROM worker_loop_schema")) {
-            if (!rows.next() || !"1".equals(rows.getString(1)) || !"3".equals(rows.getString(2)) || rows.next()) {
+            if (!rows.next() || !"1".equals(rows.getString(1)) || !"4".equals(rows.getString(2)) || rows.next()) {
                 throw new SQLException("Unsupported worker loop schema");
+            }
+        }
+    }
+
+    static void retain(Connection c, String execution, String id, ResourceDiagnostic diagnostic, boolean active) throws SQLException {
+        try (var sql = c.prepareStatement("INSERT INTO worker_limit VALUES(?,?,?,?) ON CONFLICT DO NOTHING")) {
+            sql.setString(1, execution);
+            sql.setString(2, id);
+            sql.setBytes(3, diagnostic.toByteArray());
+            sql.setInt(4, active ? 1 : 0);
+            sql.executeUpdate();
+        }
+    }
+
+    static void retireLimit(Connection c, String execution) throws SQLException {
+        try (var sql = c.prepareStatement("UPDATE worker_limit SET active=0 WHERE execution_id=? AND active=1")) {
+            sql.setString(1, execution);
+            sql.executeUpdate();
+        }
+    }
+
+    static java.util.Optional<ResourceDiagnostic> limit(Connection c, String execution) throws SQLException {
+        try (var sql = c.prepareStatement("SELECT diagnostic FROM worker_limit WHERE execution_id=? AND active=1")) {
+            sql.setString(1, execution);
+            try (var row = sql.executeQuery()) {
+                return !row.next() ? java.util.Optional.empty()
+                        : java.util.Optional.of(ResourceDiagnostic.parseFrom(row.getBytes(1)));
+            } catch (com.google.protobuf.InvalidProtocolBufferException malformed) {
+                throw new SQLException("Malformed resource diagnostic", malformed);
             }
         }
     }

@@ -55,10 +55,14 @@ final class WorkerTimers {
                 add(insert, command.getOperationId(), command.getDeadlineMillis(), timer.getOrdinal(), "TIMER");
             }
             var reserved = WorkerActions.reserved(connection, state.getExecutionId());
+            var prevented = WorkerChildren.prevented(connection, state.getExecutionId());
+            boolean closed = state.hasCanceled() || state.hasPanic() || state.getResult().hasFailure();
             for (var operation : state.getOperationsList()) {
                 var command = operation.getCommand();
                 if (!command.hasDeadlineMillis() || !operation.getReplyDigest().isEmpty()
-                        || reserved.contains(command.getOperationId()) || operation.getCancellationRequested()) continue;
+                        || reserved.contains(command.getOperationId()) || closed) continue;
+                if (command.getIsSpawn() ? prevented.contains(command.getOperationId())
+                        : operation.getCancellationRequested()) continue;
                 add(insert, command.getOperationId(), command.getDeadlineMillis(), operation.getOrdinal(), "ACTION");
             }
             insert.executeBatch();
