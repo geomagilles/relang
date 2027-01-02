@@ -59,10 +59,7 @@ verification pending.
 
 ## Native qualification
 
-088 UNVERIFIED through 088. Run verifyNative on the combined reviewed
-candidate to compare Core interpreter and compiled step recovery,
-the managed runner, shared library and Python hosts. The worker module
-targets the JVM.
+[Combined qualification passed](#combined-native-results) for 076–088.
 
 ## 2027-01-02 UTC — Integrated target
 
@@ -81,3 +78,63 @@ verifyExecutionGraph and verifyFast using the commands above. Passed
 cases, 2590 core, 948 runner, 19 compiler, 387 docs and 63 LSP tests.
 Repeat full and eligible native verification after review. Keep the
 separate 045–048 native deferral through 049.
+
+## 2027-01-02 UTC — Standard verification
+
+Claude cleared `5aa993ada16a485155598b2c2724ca824a85181b`. Ran
+`./gradlew --no-daemon --continue verifyAll` on that revision in the
+environment above. All required checks passed including 289 JVM cases,
+packaged editors and Writerside. Optional Kotlin configuration and searchable
+options tasks skipped. TextMate and native default tests have no sources.
+Dedicated tokenization checks passed. Only development records changed after the combined checks.
+
+193 worker tests, 47 IntelliJ tests and 181 Writerside inspections passed. The worker module runs on the JVM.
+
+## Combined native results
+
+On 2027-01-02 UTC, `./gradlew --no-daemon --continue verifyNative`
+passed in 42m26s on macOS arm64 with GraalVM CE 25.6.5.1+2.1 and
+native-image 25.0.5.1. Production inputs matched reviewed revision
+`5aa993ada16a485155598b2c2724ca824a85181b`.
+
+This run covers 076–088. The independent 045–048 native deferral
+through 049 remains in effect. To reproduce the eligible selection,
+use an isolated copy. Exclude the 14 interpreter fixtures and four
+event directories added under conformance since e1182ca7. Use the
+test registrations from e1182ca7 in relang-compiler/build.gradle,
+CompiledProgramTest.java, recovery.py, CheckReference.java,
+CheckEvents.java, CheckManifest.java and relang-python/tests/test_core.py.
+The only differences are tests for the held increments. No changes
+to production inputs or the repository test selection. The unfiltered
+native aggregate remains due with 049.
+
+All 275 eligible interpreter cases passed. NativeInterpreterTest passed
+30 cases, compiledProgramTest 43 and nativeBytecodeTest 23 with zero
+errors, failures or skips. nativeCompilerTest passed. All 143 selected
+Python tests passed. The managed runner reproduced both queued traces.
+The external runner passed nine event scenarios and matched JVM steps
+in both orders across restart. Verified arm64 artifacts under
+`relang-native/build/native/nativeCompile/relang`,
+`relang-compiler/build/native/nativeCompile/relangc` and
+`relang-native/build/native/stepLibrary/librelang.dylib`.
+
+| Origin | Passed host regression on the revision above |
+| --- | --- |
+| 076 | Interpreter and standalone execution, compiled steps and shared library loading |
+| 077 | JVM and native checkpoint round trips and restored continuations |
+| 078 | Managed C queued traces and external runner command correlation |
+| 079 | Queued event replay across interpreter restarts |
+| 080 | Managed runner recovery after interrupted journal writes |
+| 081 | Reference runner comparison of both event orders |
+| 082 | External runner restart and duplicate handling |
+| 083 | One-event compiled and shared library transitions with queued replies |
+| 084 | TimerScenario and timer reopen with explicit inputs |
+| 085 | PaymentScenario, HttpScenario and provider reconciliation |
+| 086 | SpawnScenario and separate child recovery through raw steps |
+| 087 | ApprovalScenario and early signal receipt through the installed wheel |
+| 088 | Integrated interpreter, standalone, library, external runner and Python host checks |
+
+The [JVM matrix](#recovery-matrix) exercises the actual worker transports.
+The native checks cover the underlying host behavior. There is no native
+worker or native database adapter. Child creation still requires an
+external scheduler with raw steps. No release qualification was run.
