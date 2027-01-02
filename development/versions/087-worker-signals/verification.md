@@ -41,3 +41,7 @@ targets the JVM.
 ## 2027-01-02 UTC — PR #136 review
 
 Recorded stalled ordinary transitions in worker_stalled. Reproduced unsupported and failing matches and oversized continuation after a reply. Verified later acceptance, replay and cancellation. Focused WorkerSignalTest, independent recheck and verifyFast passed with 178 worker tests.
+
+## 2027-01-02 UTC — Integrated target
+
+WorkerActionTest.stalledReplyRefusesControlAndPreventsNewSends failed before the fix. At 9f06a4ea all 14 focused signal and stalled-payment cases and verifyFast passed. The previous 178-test run used the implementation at 8f73ce50. Integrated 047 (3d063a94) at e5065e96. Repeated verifyFast with 179 worker tests and 286 JVM conformance cases.
