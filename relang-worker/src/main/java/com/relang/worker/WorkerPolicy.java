@@ -2,6 +2,10 @@ package com.relang.worker;
 
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.relang.proto.StepProtos.PolicyError;
+import com.relang.proto.StepProtos.ActionTimeout;
+import com.relang.proto.StepProtos.StepRequest;
+
+import java.util.List;
 
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -53,6 +57,27 @@ final class WorkerPolicy {
             sql.setLong(1, timeout);
             sql.setString(2, execution);
             if (sql.executeUpdate() == 0) throw new SQLException("Execution has no policy blocker");
+        }
+    }
+
+    static void repair(Connection c, String execution, List<ActionTimeout> policies) throws SQLException {
+        try (var sql = c.prepareStatement("UPDATE worker_policy SET linked=? WHERE execution_id=?")) {
+            sql.setBytes(1, StepRequest.newBuilder().addAllActionTimeouts(policies).build().toByteArray());
+            sql.setString(2, execution);
+            sql.executeUpdate();
+        }
+    }
+
+    static List<ActionTimeout> linked(Connection c, String execution, List<ActionTimeout> defaults) throws SQLException {
+        try (var sql = c.prepareStatement("SELECT linked FROM worker_policy WHERE execution_id=?")) {
+            sql.setString(1, execution);
+            try (var row = sql.executeQuery()) {
+                if (!row.next()) return defaults;
+                var bytes = row.getBytes(1);
+                return bytes == null ? defaults : StepRequest.parseFrom(bytes).getActionTimeoutsList();
+            } catch (InvalidProtocolBufferException invalid) {
+                throw new SQLException("Malformed action policy", invalid);
+            }
         }
     }
 }

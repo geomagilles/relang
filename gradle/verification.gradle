@@ -36,9 +36,9 @@ tasks.register('conformanceNative', Exec) {
 }
 
 def requiredSuites = [
-    ':relang-worker:test': ['WorkerEngineTest', 'WorkerStoreTest', 'EnvelopeTest', 'HandoffTest', 'MemoryTransportTest', 'SqliteTransportTest', 'PgmqTransportTest', 'KafkaTransportTest', 'RabbitTransportTest', 'WorkerLoopTest', 'WorkerOutboxTest', 'WorkerTransitionTest', 'WorkerTimerTest'],
+    ':relang-worker:test': ['WorkerEngineTest', 'WorkerStoreTest', 'EnvelopeTest', 'HandoffTest', 'MemoryTransportTest', 'SqliteTransportTest', 'PgmqTransportTest', 'KafkaTransportTest', 'RabbitTransportTest', 'WorkerLoopTest', 'WorkerOutboxTest', 'WorkerTransitionTest', 'WorkerTimerTest', 'WorkerActionTest'],
     ':relang-core:test': ['LocatedDiagnosticTest', 'WarningPipelineTest', 'StringInterpolationTest', 'ScalarTypeTest', 'StepProgramTest', 'CoreIsolationTest'],
-    ':relang-runner:test': ['ScalarLiteralTest', 'DurationLiteralTest', 'GoldenRecoveryTest', 'DurableWorkerTest',
+    ':relang-runner:test': ['ActionRunnerTest', 'ScalarLiteralTest', 'DurationLiteralTest', 'GoldenRecoveryTest', 'DurableWorkerTest',
                             'LauncherProcessTest', 'WorkerLifecycleTest', 'ManagedTransitionTest',
                             'CheckpointJournalTest', 'JournalCodecTest', 'InboxCrashTest', 'QueuedWorkerRecoveryTest',
                             'RejectedInputRecoveryTest', 'RunnerSessionTest'],
@@ -102,7 +102,7 @@ tasks.register('verifyExecutionGraph') {
         }
         ['compileClasspath', 'runtimeClasspath', 'testCompileClasspath', 'testRuntimeClasspath'].each { scope ->
             check(':relang-core', scope, false)
-            check(':relang-worker', scope, false)
+            check(':relang-worker', scope, true)
             check(':relang-lsp', scope, false)
             check(':relang-runner', scope, true)
             check(':relang-compiler', scope, true)

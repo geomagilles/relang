@@ -5,7 +5,7 @@ application owns the event loop for a compiled [step program](reference-step.md)
 The adapter takes typed protobuf messages. Your application supplies
 the clock, stores state and delivers each event. It also runs or routes
 the work requested by the program. For a database-backed event loop
-with durable timers and a deterministic echo handler, use [WorkerLoop](reference-worker.md#running-the-worker-loop).
+with durable timers and action providers, use [WorkerLoop](reference-worker.md#running-the-worker-loop).
 
 ## Loading and validating
 
@@ -70,7 +70,9 @@ updated ledger with the consumed event and keep the original outcome.
 
 Use `WorkerLoop(db, module)` after [migrating the database](reference-worker.md#storing-a-step-in-sqlite-or-postgresql).
 Supply the same trusted compiled module bytes to every worker in a
-deployment. The application polls the queues and calls the loop methods.
+deployment. The loop requires schema version 3. If the schema or
+deployment settings differ, drain and recreate the deployment or
+restore matching application and database backups. The application polls the queues and calls the loop methods.
 Loading a checkpoint or receiving a delivery alone never advances Core.
 
 Choose separate event and command destinations. Use [SQLite](reference-worker.md#running-a-local-sqlite-queue)
@@ -83,7 +85,9 @@ for an embedded deployment. With PostgreSQL, choose
 
 The loop supports an explicit start and replies to `echo` commands.
 Use this deterministic handler to exercise delivery and recovery.
-Other action providers require their own integration.
+For linked payments and HTTP GET, follow the
+[provider protocol](reference-worker.md#running-linked-actions) instead.
+The worker refuses direct completion events for those commands.
 
 1. For the [byte count example](reference-step.md), build a `StepRequest`
    with start ID `job`. Omit the state and clock. Call
@@ -117,6 +121,96 @@ creation. The loop also rejects a failing or unsupported resume, including
 the first evaluation of a deferred start. The host can still cancel
 the execution. An unsupported command during reply processing rolls
 back the transition and leaves the input pending.
+
+### Running linked actions
+
+For a [payment](reference-step.md#payment-commands) or an
+[HTTP GET](reference-step.md#http-commands), supply an
+`com.relang.nodes.ActionRunner.Provider` from the JVM application. The runner invokes
+your provider. The worker keeps the attempt history, schedules eligible
+work and delivers verified outcomes to Core.
+
+Implement `send(request)` to issue the authorized operation and
+`reconcile(request)` to look it up without issuing another request
+for the effect. Each request carries the execution ID, command key,
+attempt ID and dispatch. For HTTP, `ActionRunner.http(transport)`
+adapts an application-supplied `HttpGet`. A final 404 produces a
+typed `ActionFailed`. A lost response leaves the attempt uncertain.
+Supply a reconciliation implementation to recover it. The default
+HTTP lookup returns `Unknown`.
+
+Return an `ActionRunner.HttpResponse` from `HttpGet.send` with these fields.
+
+| Field | Required value |
+| --- | --- |
+| `status` | HTTP status from 100 through 599. Only 200 through 299 indicate success. |
+| `statusText` | A non-null string. Use an empty string if no reason phrase is available. |
+| `headersJson` | A JSON object with strings or arrays of strings as values. Use `{}` for no headers. |
+| `body` | Bytes. Return an empty byte array for a 204 or any other empty success. Only a non-2xx response permits `null`. |
+| `observedAt` | UTC milliseconds when the response arrived. This sets the failure time. |
+| `evidence` | Nonblank receipt text without NUL characters. |
+
+Malformed response fields such as missing success bytes or invalid
+headers produce a final `ActionFailed` with `InvalidResponse`. Throwing
+`IOException` or failing to provide valid evidence after a send leaves
+the attempt uncertain and requires reconciliation.
+
+Use `WorkerLoop(db, module)` for the default action policies. To override
+them, pass a list of `ActionTimeout` entries as the fourth argument of
+`WorkerLoop(db, module, echoTimeoutMillis, policies)`. The third argument
+controls only the echo fixture. Keep the module and policies identical
+on every worker. Each committed command retains its effective timeout,
+maximum number of attempts and retry delay.
+
+1. Publish a committed dispatch with `loop.relay`. Poll the command
+   destination and inspect `Dispatch.action` in the envelope payload.
+   Route `echo` to [the echo handler](reference-worker.md#following-an-echo-request).
+   For linked commands call `loop.actions().receive(delivery, nowMillis)`.
+   Passing a committed echo here requests redelivery and throws `IOException`.
+   The worker checks the delivery against the committed command and
+   records admission before acknowledging it. Receiving a command
+   alone never calls the provider.
+2. Call `loop.actions().run(executionId, provider, System::currentTimeMillis)` to
+   perform at most one send or reconciliation. Before sending, the
+   worker commits a fresh attempt ID and marks the outcome uncertain.
+   It releases the database lock before invoking the provider.
+3. When the worker records a verified outcome, it queues the event in
+   the execution's local inbox. Call `loop.advance(executionId, nowMillis)`
+   to process the next input. Do not send a second completion over
+   the public event transport.
+
+### Recovering an uncertain request
+
+Suppose a provider accepts a charge and the connection fails before
+the reply arrives. The provider call can propagate `IOException`.
+After restart, call `run` again for that execution even if the command
+queue is empty. The worker asks about the outstanding attempt. Pass
+the stable command key to a provider that deduplicates requests and
+can recover their original outcomes. Retain the attempt ID as well.
+
+| Provider result | What the worker can do |
+| --- | --- |
+| `Confirmed` | Validate the typed result or failure and retain the evidence. |
+| `Unknown` | Keep the attempt outstanding and reconcile again later. |
+| `Fenced` | Consider a new attempt only after the provider proves no effect occurred and prevents every delayed sender for that attempt from acting. |
+
+A lookup that finds no payment cannot by itself justify `Fenced`.
+An earlier sender might still reach the provider. Pass nonblank evidence for both `Confirmed` and `Fenced`.
+A broker redelivery or an expired relay lease never grants another attempt.
+
+For example, set a budget of two attempts, a delay of 5 ms and a
+deadline at 200 ms. If the provider fences the first attempt at 122 ms,
+the earliest eligible retry is at 127 ms. The worker samples the
+supplied UTC clock again after the provider returns. The command key stays the
+same and the attempt ID changes. If the second attempt is also fenced
+before cancellation or expiry, the budget is exhausted and the action
+fails with `ActionFailed`. If the first attempt remains uncertain at
+200 ms, keep reconciling. A later fence allows the worker to report
+`ActionTimedOut`.
+
+Continue reconciling uncertain work after cancellation, timeout or
+closure. Retain late evidence without reopening a terminal execution.
+See [lost replies](reference-step.md#reconciling-lost-replies).
 
 ### Scheduling timers
 
@@ -171,7 +265,9 @@ raises `SQLException` with the message `Repair the policy or cancel`.
 The worker discards that control without quarantining it. Submit it
 again after repair. To repair,
 call `loop.resumePolicy(executionId, correctedEchoTimeoutMillis)` and
-then `advance`. The override applies only to new operations in that
+then `advance`. For a linked policy, pass the complete corrected list
+as a third argument to `resumePolicy`. Omitting it preserves the current
+linked policies. The override applies only to new operations in that
 execution. Previously committed deadlines stay fixed. A trusted cancel
 can close the suspended execution without retrying the failed step.
 
@@ -206,6 +302,7 @@ Run [the timer scan](reference-worker.md#scheduling-timers) and check
 broker polling. For example, a host can acknowledge a start and crash
 before calling `advance`. Even if the event queue is empty, the scan
 returns the execution ID. Revisit `advance` and `relay` for each ID.
+For linked actions also revisit [provider work](reference-worker.md#running-linked-actions).
 Include other executions between attempts because blocked inputs and
 leased commands can remain in the scan without making progress.
 

@@ -30,7 +30,7 @@ for the full environment.
 ```
 relang/
 ├── relang-worker/      # JVM step adapter and JDBC execution store
-├── relang-runner/      # Managed JVM worker, file journal and CLI
+├── relang-runner/      # Action runner, managed file worker and CLI
 ├── relang-core/        # Language implementation (Truffle Bytecode DSL, parser, runtime)
 ├── relang-lsp/         # Standalone LSP server launcher
 ├── relang-python/      # Direct steps and async managed execution
@@ -115,7 +115,9 @@ Source Code (.re)
 The [worker adapter](relang-worker/README.md) accepts compiled modules and
 typed step requests. Core evaluates one event. The host persists the response
 and arranges external work. Keep database and broker dependencies outside
-Core. The [managed runner](relang-runner/README.md) still owns the file
+Core. The worker depends on [the runner](relang-runner/README.md#database-worker-providers)
+for external action calls. Commit an attempt before invoking the provider
+outside the database transaction. The runner also owns the managed file
 journal and launcher.
 
 ### Resumability

@@ -54,10 +54,11 @@ final class WorkerTimers {
                 var command = timer.getCommand();
                 add(insert, command.getOperationId(), command.getDeadlineMillis(), timer.getOrdinal(), "TIMER");
             }
+            var reserved = WorkerActions.reserved(connection, state.getExecutionId());
             for (var operation : state.getOperationsList()) {
                 var command = operation.getCommand();
                 if (!command.hasDeadlineMillis() || !operation.getReplyDigest().isEmpty()
-                        || operation.getCancellationRequested()) continue;
+                        || reserved.contains(command.getOperationId()) || operation.getCancellationRequested()) continue;
                 add(insert, command.getOperationId(), command.getDeadlineMillis(), operation.getOrdinal(), "ACTION");
             }
             insert.executeBatch();

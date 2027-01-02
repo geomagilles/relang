@@ -304,7 +304,7 @@ class WorkerTransitionTest {
         var module = StepProgram.compile("42");
         loop = new WorkerLoop(db, module);
         assertThrows(SQLException.class, () -> new WorkerLoop(db, StepProgram.compile("43")));
-        for (int version : new int[]{1, 3}) {
+        for (int version : new int[]{2, 4}) {
             db.transaction(connection -> {
                 try (var sql = connection.createStatement()) {
                     sql.execute("UPDATE worker_loop_schema SET version = " + version);
