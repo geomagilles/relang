@@ -1,3 +1,39 @@
 # 087 — Verification
 
-Not run. Record dated results for the [plan](plan.md), including the tested revision, environment, Lemline reuse decisions, commands, recovery traces, skips and remaining limits.
+## 2027-01-02 UTC — Focused and fast verification
+
+Implementation `4f744042b35d27abbe251cd8c86cc04dc87c8bc0` from `4152d41fce89618c6d5bb1b34813e42f83d4a1df`.
+The [pinned scope](README.md) matches the target specification tree.
+
+WorkerSignalTest covers early approval, process loss, replay, typed refusal,
+budget limits, competing matchers, cancellation and closed targets.
+The initial focused build lacked internal envelope decoding. After integration
+:relang-worker:test --tests '*WorkerSignal*' verifyExecutionGraph passed.
+A full worker run exposed non-deterministic field order in a cross-JVM
+test fixture. Sorted the fixture fields and repeated the suite. Review
+added durable rejection before target creation, admission past parked
+inputs and an independent message ID for internal child creation.
+Backend fixtures used SQLite JDBC 3.54.1.0, PostgreSQL 17, PGMQ 1.8.1, Kafka 4.1.1 and RabbitMQ 4.2.3.
+
+Compared Lemline ListenerRepository correlation to ApprovalScenario
+and SignalBudgetTest. Retained Core selection and admission rules per
+RFC 038. See [early approval](../../../relang-docs/topics/reference-worker.md#accepting-an-early-signal)
+and [worker guide](../../../relang-worker/README.md). Host-only change.
+No new guest syntax, diagnostic surface in editors, lowering, Core
+snapshot changes or action provider execution.
+
+Ran `./gradlew --no-daemon --continue :relang-worker:test verifyExecutionGraph`
+and `./gradlew --no-daemon --continue verifyFast` on macOS arm64 with the Java 21
+toolchain, Node 24 and Python 3.13. Aggregate checks used an isolated copy
+of indexed inputs excluding unrelated untracked delivery examples.
+175 worker tests and 282 JVM conformance cases passed.
+All five independent review perspectives cleared. Skill, roadmap,
+automation and specification checks passed. Claude review and full
+verification pending.
+
+## Native qualification
+
+087 UNVERIFIED through 088. Run verifyNative on the combined reviewed
+candidate to compare Core interpreter and compiled step recovery,
+the managed runner, shared library and Python hosts. The worker module
+targets the JVM.
