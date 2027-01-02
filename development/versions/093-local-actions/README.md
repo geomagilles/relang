@@ -16,6 +16,8 @@ Connect committed local commands to the echo handler and configured linked actio
 
 Bind local providers to the shared in-process action path. See [increment 105](../105-runtime-activities/README.md).
 
+Use the extracted activity adapter and the same SmallRye completion channel contract as the distributed worker. Follow the shared [extraction plan](../099-runtime-boundary/extraction.md).
+
 ## Acceptance
 
 Run an echo of 41 followed by a timer and return 42 without manually delivering events. Then kill a payment fixture after the effect and before receipt commit. Resume by ID and reconcile the same attempt with exactly one observed payment.

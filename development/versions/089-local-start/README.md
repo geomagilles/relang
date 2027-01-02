@@ -16,6 +16,8 @@ Offer an opt-in local start for simple scripts. Reserve the ID, immutable compil
 
 Commit the catalog entry, immutable module reference and root-scoped SQLite start message together. See [increment 101](../101-runtime-sqlite/README.md).
 
+Register the local catalog through the extracted database and SQLite queue modules. Follow the shared [extraction plan](../099-runtime-boundary/extraction.md).
+
 ## Acceptance
 
 Run the same script twice without an ID and observe distinct UUIDv7 roots. Race two starts with `--id order-123` and accept exactly one. Reject reuse even after closure. Crash before and after registration and before output. Discover every committed start and no partial rows.

@@ -86,6 +86,8 @@ The newer grammar tests on the target branch cover syntax separately from the pr
 | Additional delivery rules | Check exact build and semantics, required source IDs, reservation and compensation state, diagnostics and suggestions. Approved ADRs through 15.3 are integrated in the pin. Require explicit numeric conversions, call syntax for constructors and whole-record match arms. Retain the historical fixtures in 000. Test the successor sources and diagnostics on every host. |
 | Unresolved boundaries | [056–058](ROADMAP.md#decisions-needed-for-full-compensation) cover overlapping registrations, protection inside a winning selection and late child effects. No test expectation substitutes for a missing decision. |
 
+The [planned infrastructure extraction](versions/099-runtime-boundary/extraction.md) applies to WORK and HOST in 099–110 and 089–098. Require connector and repository integration evidence alongside the linked recovery cases. Current coverage remains based on the delivered worker.
+
 ### Language and failure model
 
 The first column links to the normative sections. Each of the 74 validated

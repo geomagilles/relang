@@ -16,6 +16,8 @@ Drive the local scheduler until completion or an external wait. Persist absolute
 
 Use the shared scheduler for timers and retries. The foreground host handles sleeping and waking. See [increment 106](../106-runtime-scheduling/README.md).
 
+Use the extracted wait and retry repositories with the embedded SmallRye SQLite channel. Follow the shared [extraction plan](../099-runtime-boundary/extraction.md).
+
 ## Acceptance
 
 Start [the order script](../../../examples/order.re), kill the process during its one-second wait and resume after expiry. Obtain 42 once without another second of waiting. Resume early and wait only for the remaining duration.

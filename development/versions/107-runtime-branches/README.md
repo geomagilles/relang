@@ -1,4 +1,4 @@
-# 107 — Coordinate fan-out, joins and shared dispatch limits
+# 107 — Reuse Lemline fork repositories for distributed joins and limits
 
 [Roadmap](../../ROADMAP.md#shared-message-driven-runtime) · [Plan](plan.md) · [Evidence](verification.md)
 
@@ -14,6 +14,8 @@
 
 Split independent work into correlated branch messages when distribution is justified. Retain a single authoritative owner of the suspended graph, shared slots and winner decisions.
 
+Extract fork and branch persistence and adapt it to ReLang winner and limit semantics. Reuse shared transactions and SmallRye fan-out delivery.
+
 ## Acceptance
 
 Deliver two branches out of order under an overlapping limit. Replay the winning reply, crash the join owner and restore. Verify a single parent continuation, correct input order and no over-admission.
@@ -22,5 +24,8 @@ Deliver two branches out of order under an overlapping limit. Replay the winning
 
 Exercise the shared runtime through the worker and embedded harness. Extend
 [WorkerCompetitionTest](../../../relang-worker/src/test/java/com/relang/worker/WorkerCompetitionTest.java).
-Compare with Lemline's [ForkRepository](https://github.com/lemline/lemline/blob/5164144630c6494f16c072b6743a430a709db23e/lemline-runner-forks/src/main/kotlin/com/lemline/runner/forks/ForkRepository.kt) under the
-[reuse guidance](../076-worker-boundary/reuse.md).
+
+Use the [extraction plan](../099-runtime-boundary/extraction.md) and these pinned Lemline sources and fixtures.
+
+- [ForkRepository](https://github.com/lemline/lemline/blob/5164144630c6494f16c072b6743a430a709db23e/lemline-runner-forks/src/main/kotlin/com/lemline/runner/forks/ForkRepository.kt)
+- [ForkBranchRepository](https://github.com/lemline/lemline/blob/5164144630c6494f16c072b6743a430a709db23e/lemline-runner-forks/src/main/kotlin/com/lemline/runner/forks/ForkBranchRepository.kt)

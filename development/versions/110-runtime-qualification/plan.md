@@ -1,8 +1,9 @@
-# 110 — Qualify crash recovery and coordination costs on four transports
+# 110 — Qualify reused infrastructure across four transports and both hosts
 
-- [ ] Turn the [acceptance case](README.md#acceptance) into a failing test. Compare the linked Lemline implementation with current worker behavior.
+- [ ] Turn the [acceptance case](README.md#acceptance) into a failing test. Record upstream paths, adaptations, notices and test provenance under the [extraction plan](../099-runtime-boundary/extraction.md).
 - [ ] Check producer loss, broker restart, stale ownership, SQL outage and transition between local work and synchronization. Assert no missing intent, double admission, lost terminal result or repeated confirmed effect.
 - [ ] For a sequential echo chain with a cached module and no external controls, assert zero coordination reads and writes wherever the queue supplies durable ownership and deduplication. Report per-profile queue traffic, queue SQL, coordination reads and writes, provider evidence and optional telemetry separately. Fail unexpected per-step checkpoint writes on eligible paths. Document every required fallback and measured cost.
+- [ ] Run all four real SmallRye connectors. Compare SQLite with the embedded harness. Exercise database contention and connector shutdown. Record component versions, source revisions, exceptions and measured coordination costs.
 - [ ] Compare uninterrupted and fresh-process traces for the same event order. Check recovery, rejection and ownership at each affected handoff.
 - [ ] Update affected examples, fixtures, help and Writerside references. Follow the [RFC procedure](../../decisions/README.md#snapshot-and-runtime-compatibility-rfcs) before persistence or compatibility changes.
 - [ ] Run focused tests, `verifyFast` and `verifyAll`. Apply [Every increment](../../ROADMAP.md#every-increment) and the [Definition of Done](../../../AGENTS.md#definition-of-done), including applicable native checks under the delivery timing rules. Explain exclusions and record [results](verification.md).

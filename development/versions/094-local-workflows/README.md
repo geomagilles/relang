@@ -16,6 +16,8 @@ Drive child creation, reports and signal matching within the selected root. Pers
 
 Drive shared branch, child and signal coordination within the selected root. See [increment 108](../108-runtime-correlations/README.md).
 
+Use shared fork, parent and listener repositories with root-scoped SQLite delivery. Follow the shared [extraction plan](../099-runtime-boundary/extraction.md).
+
 ## Acceptance
 
 Spawn a child, accept approval before the receive, then kill the host after child completion. Resume the parent with no source. Apply one report and one matching event, keeping the original approval receipt.

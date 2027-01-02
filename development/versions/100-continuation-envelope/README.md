@@ -1,4 +1,4 @@
-# 100 — Carry committed state in trusted continuation messages
+# 100 — Extract SmallRye messaging and encode trusted continuations
 
 [Roadmap](../../ROADMAP.md#shared-message-driven-runtime) · [Plan](plan.md) · [Evidence](verification.md)
 
@@ -14,6 +14,8 @@
 
 Specify and implement a bounded, versioned internal continuation codec with the exact portable position, next input or durable work intent, execution and operation IDs, predecessor revision, module digest, captured policy and stable message identity.
 
+Extract Lemline’s subscriber, emitter, settlement and outbox logic behind SmallRye Reactive Messaging channels. Decouple Lemline workflow payloads, shutdown hooks and metrics. Keep ReLang envelope validation at the boundary.
+
 ## Acceptance
 
 Move a suspended expression to a fresh JVM with the matching module and no prior execution row. Replay the same input and compare commands. Refuse wrong versions, forged external state, mismatched identities and truncated frames before dispatch.
@@ -22,5 +24,11 @@ Move a suspended expression to a fresh JVM with the matching module and no prior
 
 Exercise the shared runtime through the worker and embedded harness. Extend
 [EnvelopeTest](../../../relang-worker/src/test/java/com/relang/worker/EnvelopeTest.java).
-Compare with Lemline's [InstanceMessage](https://github.com/lemline/lemline/blob/5164144630c6494f16c072b6743a430a709db23e/lemline-runner-common/src/main/kotlin/com/lemline/runner/common/messaging/InstanceMessage.kt) under the
-[reuse guidance](../076-worker-boundary/reuse.md).
+
+Use the [extraction plan](../099-runtime-boundary/extraction.md) and these pinned Lemline sources and fixtures.
+
+- [MessageSubscriber](https://github.com/lemline/lemline/blob/5164144630c6494f16c072b6743a430a709db23e/lemline-runner-common/src/main/kotlin/com/lemline/runner/common/messaging/MessageSubscriber.kt)
+- [MessageEmitter](https://github.com/lemline/lemline/blob/5164144630c6494f16c072b6743a430a709db23e/lemline-runner/src/main/kotlin/com/lemline/runner/messaging/MessageEmitter.kt)
+- [MessageHandler](https://github.com/lemline/lemline/blob/5164144630c6494f16c072b6743a430a709db23e/lemline-runner-common/src/main/kotlin/com/lemline/runner/common/messaging/MessageHandler.kt)
+- [AbstractOutbox](https://github.com/lemline/lemline/blob/5164144630c6494f16c072b6743a430a709db23e/lemline-runner-common/src/main/kotlin/com/lemline/runner/common/outbox/AbstractOutbox.kt)
+- [WithOutboxRepository](https://github.com/lemline/lemline/blob/5164144630c6494f16c072b6743a430a709db23e/lemline-runner-common/src/main/kotlin/com/lemline/runner/common/repositories/with/WithOutboxRepository.kt)

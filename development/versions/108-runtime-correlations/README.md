@@ -1,4 +1,4 @@
-# 108 — Coordinate children, signals and cancellation across workers
+# 108 — Reuse parent and listener repositories for child and signal coordination
 
 [Roadmap](../../ROADMAP.md#shared-message-driven-runtime) · [Plan](plan.md) · [Evidence](verification.md)
 
@@ -14,6 +14,8 @@
 
 Connect parent reports, buffered signals and trusted controls to the shared loop. Establish a single ordering point for external input versus active, in-flight and parked execution positions.
 
+Extract parent correlation, listener lookup and buffered event operations. Order controls and reports via shared transactions and SmallRye channels. Keep matching and cancellation semantics in Core.
+
 ## Acceptance
 
 Deliver approval early, lose a child report acknowledgment, cancel concurrently with resumption and redeliver all messages. Reproduce the committed winner with one receipt and no resurrection.
@@ -22,5 +24,9 @@ Deliver approval early, lose a child report acknowledgment, cancel concurrently 
 
 Exercise the shared runtime through the worker and embedded harness. Extend
 [WorkerChildTest](../../../relang-worker/src/test/java/com/relang/worker/WorkerChildTest.java).
-Compare with Lemline's [ParentRepository](https://github.com/lemline/lemline/blob/5164144630c6494f16c072b6743a430a709db23e/lemline-runner-parents/src/main/kotlin/com/lemline/runner/parents/ParentRepository.kt) and [ListenerRepository](https://github.com/lemline/lemline/blob/5164144630c6494f16c072b6743a430a709db23e/lemline-runner-listeners/src/main/kotlin/com/lemline/runner/listeners/ListenerRepository.kt) under the
-[reuse guidance](../076-worker-boundary/reuse.md).
+
+Use the [extraction plan](../099-runtime-boundary/extraction.md) and these pinned Lemline sources and fixtures.
+
+- [ParentRepository](https://github.com/lemline/lemline/blob/5164144630c6494f16c072b6743a430a709db23e/lemline-runner-parents/src/main/kotlin/com/lemline/runner/parents/ParentRepository.kt)
+- [ListenerRepository](https://github.com/lemline/lemline/blob/5164144630c6494f16c072b6743a430a709db23e/lemline-runner-listeners/src/main/kotlin/com/lemline/runner/listeners/ListenerRepository.kt)
+- [ListenerEventRepository](https://github.com/lemline/lemline/blob/5164144630c6494f16c072b6743a430a709db23e/lemline-runner-listeners/src/main/kotlin/com/lemline/runner/listeners/ListenerEventRepository.kt)

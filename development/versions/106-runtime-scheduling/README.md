@@ -1,4 +1,4 @@
-# 106 — Park waits and delayed retries in coordination storage
+# 106 — Reuse Lemline scheduling for parked waits and delayed retries
 
 [Roadmap](../../ROADMAP.md#shared-message-driven-runtime) · [Plan](plan.md) · [Evidence](verification.md)
 
@@ -12,7 +12,9 @@
 
 ## Scope
 
-Adapt WorkerTimers and retry scheduling to park the authoritative continuation only when waiting requires it. Dispatch already eligible work through the normal message cycle.
+Move timer and retry scheduling onto the extracted components to park the authoritative continuation only when waiting requires it. Dispatch already eligible work through the normal message cycle.
+
+Extract due-work polling and repository queries over the shared database abstraction. Use the shared outbox for independent resources and SmallRye delivery for wakeups.
 
 ## Acceptance
 
@@ -22,5 +24,9 @@ A due timer emits one explicit TimerFired without inserting a future wait. A del
 
 Exercise the shared runtime through the worker and embedded harness. Extend
 [WorkerTimerTest](../../../relang-worker/src/test/java/com/relang/worker/WorkerTimerTest.java).
-Compare with Lemline's [WaitRepository](https://github.com/lemline/lemline/blob/5164144630c6494f16c072b6743a430a709db23e/lemline-runner-waits/src/main/kotlin/com/lemline/runner/waits/WaitRepository.kt) and [RetryRepository](https://github.com/lemline/lemline/blob/5164144630c6494f16c072b6743a430a709db23e/lemline-runner-retries/src/main/kotlin/com/lemline/runner/retries/RetryRepository.kt) under the
-[reuse guidance](../076-worker-boundary/reuse.md).
+
+Use the [extraction plan](../099-runtime-boundary/extraction.md) and these pinned Lemline sources and fixtures.
+
+- [AbstractScheduledTask](https://github.com/lemline/lemline/blob/5164144630c6494f16c072b6743a430a709db23e/lemline-runner-common/src/main/kotlin/com/lemline/runner/common/scheduled/AbstractScheduledTask.kt)
+- [WaitRepository](https://github.com/lemline/lemline/blob/5164144630c6494f16c072b6743a430a709db23e/lemline-runner-waits/src/main/kotlin/com/lemline/runner/waits/WaitRepository.kt)
+- [RetryRepository](https://github.com/lemline/lemline/blob/5164144630c6494f16c072b6743a430a709db23e/lemline-runner-retries/src/main/kotlin/com/lemline/runner/retries/RetryRepository.kt)

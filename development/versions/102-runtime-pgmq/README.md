@@ -1,4 +1,4 @@
-# 102 — Transfer continuations atomically through PGMQ
+# 102 — Adapt Lemline’s SmallRye PGMQ connector for atomic handoff
 
 [Roadmap](../../ROADMAP.md#shared-message-driven-runtime) · [Plan](plan.md) · [Evidence](verification.md)
 
@@ -14,6 +14,8 @@
 
 Implement the same delivery contract with PostgreSQL and PGMQ. Keep queue storage and coordination independently configurable even when both share one transaction.
 
+Extract the connector and PGMQ client. Add transaction-bound SQL on the shared PostgreSQL connection for atomic handoff. Fence stale settlements by delivery attempt. Keep reactive pool work outside that transaction.
+
 ## Acceptance
 
 Race two processes across visibility expiry. Roll back successor enqueue and verify the predecessor is recoverable. Lose commit confirmation, redeliver and observe one winning successor.
@@ -22,5 +24,9 @@ Race two processes across visibility expiry. Roll back successor enqueue and ver
 
 Exercise the shared runtime through the worker and embedded harness. Extend
 [PgmqTransportTest](../../../relang-worker/src/test/java/com/relang/worker/PgmqTransportTest.java).
-Compare with Lemline's [PgmqClient](https://github.com/lemline/lemline/blob/5164144630c6494f16c072b6743a430a709db23e/lemline-runner-messaging-pgmq/src/main/kotlin/com/lemline/runner/messaging/pgmq/PgmqClient.kt) under the
-[reuse guidance](../076-worker-boundary/reuse.md).
+
+Use the [extraction plan](../099-runtime-boundary/extraction.md) and these pinned Lemline sources and fixtures.
+
+- [PgmqConnector](https://github.com/lemline/lemline/blob/5164144630c6494f16c072b6743a430a709db23e/lemline-runner-messaging-pgmq/src/main/kotlin/com/lemline/runner/messaging/pgmq/connector/PgmqConnector.kt)
+- [PgmqClient](https://github.com/lemline/lemline/blob/5164144630c6494f16c072b6743a430a709db23e/lemline-runner-messaging-pgmq/src/main/kotlin/com/lemline/runner/messaging/pgmq/PgmqClient.kt)
+- [PgmqClientTest](https://github.com/lemline/lemline/blob/5164144630c6494f16c072b6743a430a709db23e/lemline-runner-messaging-pgmq/src/test/kotlin/com/lemline/runner/messaging/pgmq/PgmqClientTest.kt)

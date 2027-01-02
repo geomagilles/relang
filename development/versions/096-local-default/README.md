@@ -16,6 +16,8 @@ Make `relang program.re` create a new durable run and drive it automatically. Ac
 
 Run one foreground tree through the embedded worker. Keep `relang-worker` listening for multiple roots. See [increment 109](../109-runtime-worker/README.md).
 
+Bootstrap the SQLite-only SmallRye profile and shared database manager for foreground execution. Follow the shared [extraction plan](../099-runtime-boundary/extraction.md).
+
 ## Acceptance
 
 Run a script twice from the same directory while the first run is suspended. Verify separate IDs and outputs. Resume the first by ID after renaming its file. A new invocation never guesses which run to resume.

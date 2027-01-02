@@ -16,6 +16,8 @@ Implement `relang cancel ID` through durable host control. A concurrent caller c
 
 Submit cancellation through the same ordering mechanism as distributed controls. See [increment 108](../108-runtime-correlations/README.md).
 
+Route cancellation through shared database admission and SmallRye control delivery. Follow the shared [extraction plan](../099-runtime-boundary/extraction.md).
+
 ## Acceptance
 
 Cancel while the owner sleeps, then repeat against a crashed owner. Kill the process between durable request and application. Recover a single cancellation and distinguish accepted, pending and terminal outcomes in inspection.

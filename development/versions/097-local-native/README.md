@@ -16,6 +16,8 @@ Bring the same default and management commands to the native `relang` executable
 
 Package the embedded loop, runner and SQLite adapters independently of broker clients. See [increment 101](../101-runtime-sqlite/README.md).
 
+Include the extracted SQLite database layer, connector and SmallRye runtime in the local image. Follow the shared [extraction plan](../099-runtime-boundary/extraction.md).
+
 ## Acceptance
 
 Install the native distribution in a clean directory. Run a timer and configured action, kill the process, remove the source and resume by ID. Compare output, events, list, inspect and cancellation with the JVM.

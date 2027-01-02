@@ -1,4 +1,4 @@
-# 110 — Qualify crash recovery and coordination costs on four transports
+# 110 — Qualify reused infrastructure across four transports and both hosts
 
 [Roadmap](../../ROADMAP.md#shared-message-driven-runtime) · [Plan](plan.md) · [Evidence](verification.md)
 
@@ -14,6 +14,8 @@
 
 Publish a reproducible recovery matrix for the shared loop. Use an embedded SQLite harness and independent distributed workers. Compare direct Core traces for identical committed event order.
 
+Audit the extraction manifest and compare adapted Lemline contract tests with ReLang traces. Verify the shared module graph, MIT notices, dependency isolation and removal of duplicate infrastructure.
+
 ## Acceptance
 
 Run the 088 parent, approval and timed provider case, fourth map reply and a sequential chain. Kill consumers at each durable boundary. Compare result, command IDs, attempts, receipts, outstanding work and coordination counts.
@@ -22,5 +24,8 @@ Run the 088 parent, approval and timed provider case, fourth map reply and a seq
 
 Exercise the shared runtime through the worker and embedded harness. Extend
 [WorkerRecoveryTest](../../../relang-worker/src/test/java/com/relang/worker/WorkerRecoveryTest.java).
-Compare with Lemline's [MessageHandler](https://github.com/lemline/lemline/blob/5164144630c6494f16c072b6743a430a709db23e/lemline-runner-common/src/main/kotlin/com/lemline/runner/common/messaging/MessageHandler.kt) and [WithOutboxRepository](https://github.com/lemline/lemline/blob/5164144630c6494f16c072b6743a430a709db23e/lemline-runner-common/src/main/kotlin/com/lemline/runner/common/repositories/with/WithOutboxRepository.kt) under the
-[reuse guidance](../076-worker-boundary/reuse.md).
+
+Use the [extraction plan](../099-runtime-boundary/extraction.md) and these pinned Lemline sources and fixtures.
+
+- [MessageHandler](https://github.com/lemline/lemline/blob/5164144630c6494f16c072b6743a430a709db23e/lemline-runner-common/src/main/kotlin/com/lemline/runner/common/messaging/MessageHandler.kt)
+- [WithOutboxRepository](https://github.com/lemline/lemline/blob/5164144630c6494f16c072b6743a430a709db23e/lemline-runner-common/src/main/kotlin/com/lemline/runner/common/repositories/with/WithOutboxRepository.kt)

@@ -16,6 +16,8 @@ Implement `relang resume ID` against the stored module and entry, including a co
 
 Resume the selected tree from its eligible continuation or parked wait. The catalog locates the run without maintaining a parallel checkpoint. See [increment 100](../100-continuation-envelope/README.md).
 
+Acquire root ownership through the shared SQLite repository before enabling the SmallRye subscription. Follow the shared [extraction plan](../099-runtime-boundary/extraction.md).
+
 ## Acceptance
 
 Delete the source and imports after suspension. Restart from another process by ID, preserving arguments and partially evaluated operands. Race two resumes. Only one can drive the execution. Kill the owner and recover with no lost or repeated transition.
