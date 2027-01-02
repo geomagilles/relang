@@ -383,6 +383,7 @@ if __name__ == "__main__":
     assert not (OUT / "unsupported").exists()
     replay_orders(QUEUED.with_name("immediate-map"), 4, 20)
     replay_orders(QUEUED.with_name("nested-predicates"), 5, 5)
+    replay_orders(QUEUED.with_name("fold-sort"), 6, 46)
     replay_orders(QUEUED, 3, 705)
     replay_orders(QUEUED.with_name("handle-identity"), 2, 42)
     replay_orders(QUEUED.with_name("wait-await"), 2, 42)

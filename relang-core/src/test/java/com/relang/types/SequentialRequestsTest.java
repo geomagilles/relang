@@ -333,4 +333,42 @@ class SequentialRequestsTest {
         warnings(1, "[1,2].map { await [start(it)].filter { true }.find { true }! }");
         warnings(2, "[1,2].filter { [it].any { (fetch(it) catch 0) > 0 } }");
     }
+
+    @Test
+    void tracesFreshRequestsInReducersAndKeySelectors() {
+        warnings(1, "[1,2].reduce(0) { a, x -> a + (fetch(x) catch 0) }");
+        warnings(1, "[1,2].sortedBy { fetch(it) catch 0 }");
+        warnings(0, "[1,2].map { start(it) }.reduce(0) { a, h -> a + (await h catch 0) }");
+        warnings(0, "[1,2].map { start(it) }.sortedBy { await it catch 0 }");
+        warnings(0, "[1,2].reduce(start(0)) { h, x -> await h; h }");
+        warnings(1, "[1,2].reduce(prior) { h, x -> await h; start(x) }");
+        warnings(0, "[1].reduce(prior) { h, x -> await h; start(x) }");
+    }
+
+    @Test
+    void nestedReductionSkipsItsSeedForAbsentInputs() {
+        warnings(0, "fn f(xs: [Int]?) { if xs == none { xs?.reduce(0) { a, x -> await start(x); a } } }");
+        warnings(0, "[1,2].map { let absent: [Int]? = none; absent?.sortedBy { await start(it) catch 0 }; await prior }");
+        warnings(1, "let xs: [Int]? = [1]; xs?.sortedBy { await start(it) catch 0 }");
+        warnings(0, "let xs: [Int]? = none; xs?.sorted()?.sortedBy { await start(it) catch 0 }");
+        warnings(0, "let xs: [Int]? = none; xs?.sortedBy { it }?.reduce(0) { a, x -> await start(x); a }");
+        warnings(0, "[1,2].map { let xs: [Int]? = none; xs?.sorted()?.reduce(await start(it)) {a, n -> a}; await prior }");
+        warnings(1, "var xs: [Int]? = none; xs = [1]; xs?.sorted()?.sortedBy { await start(it) catch 0 }");
+        var call = "[1,2].map { let absent: [Int]? = none; absent?.reduce(";
+        warnings(1, call + "if true { return 0 } else { return 0 }) { a, x -> a }; await start(it) }");
+        warnings(0, call + "await start(it)) { a, x -> a }; await prior }");
+        warnings(1, "[1,2].map { let present: [Int]? = [it]; present?.reduce(await start(it)) { a, x -> a }; await prior }");
+    }
+
+    @Test
+    void tracksHandlesReturnedByNestedReductionsAndStableTies() {
+        warnings(0, "[1,2].map { await [start(it), prior].reduce(prior) { h, x -> x } }");
+        warnings(1, "[1,2].map { await [prior, start(it)].reduce(prior) { h, x -> x } }");
+        warnings(1, "[1,2].map { await [it].reduce(prior) { h, x -> start(x) } }");
+        warnings(0, "[1,2].map { await [it].reduce(start(it)) { h, x -> prior } }");
+        warnings(1, "[1,2].map { await [it].reduce(start(it)) { h, x -> h } }");
+        var sorted = "[1,2].map { let jobs = [prior, start(it)].sortedBy { 0 }; await jobs";
+        warnings(0, sorted + "[0] }");
+        warnings(1, sorted + "[1] }");
+    }
 }

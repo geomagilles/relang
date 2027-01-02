@@ -107,6 +107,11 @@ that traversal machinery. A [nested filter](../conformance/events/nested-predica
 resumes an inner search without repeating earlier calls. `find`, `any` and
 `all` stop at the decisive input.
 
+A [reduction and key sort](../conformance/durability/fold-sort/program.re)
+keeps the accumulator or completed keys in ordinary checkpoint locals.
+Once all keys are available, the runtime stably sorts input positions
+without invoking the selector again.
+
 A [typed map](../conformance/collections/map-access/program.re) has integer or
 string keys. A lookup returns an optional value. An absent receiver skips
 the key in `m?[key]` and both arguments of `m?.put(key, value)`. The
