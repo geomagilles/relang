@@ -10,10 +10,7 @@ public final class StepLauncher {
 
     public static void main(String[] args) {
         try {
-            for (int i = 0; i < args.length; i++) {
-                if (args[i].equals("--request")) args[i] = "--step";
-            }
-            var config = LaunchOptions.parse(args, false);
+            var config = LaunchOptions.parseStep(args);
             if (config == null) {
                 System.out.println("Usage: relang-step FILE --request PATH [--root DIR] [--entry NAME]");
                 return;

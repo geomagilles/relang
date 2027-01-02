@@ -30,9 +30,9 @@ worker=./relang-worker/build/install/relang-worker/bin/relang-worker
 ```
 
 The result is `long_value: 42`. Inspection requires a committed revision
-and never advances it. The listener scans deadlines and enqueues explicit
-`TimerFired` inputs. Use `--once` to poll once and exit, even if execution
-is still pending. Repeating a start with the same ID retries that start.
+or a retained rejection and never advances the execution. The listener scans deadlines and enqueues explicit
+`TimerFired` inputs. Use `--once` to poll once and exit on SQLite, PGMQ or RabbitMQ, even if execution
+is still pending. Kafka requires a continuous listener to join its consumer group. Repeating a start with the same ID retries that start.
 
 Use the same trusted program, database and queue settings for every
 process. Use `--root` and `--entry` for module selection. Keep a dedicated
@@ -48,10 +48,18 @@ by up to 37 lowercase letters, digits or underscores.
 | `--database postgresql` | `--queue kafka` | Also set `RELANG_KAFKA_BOOTSTRAP` and provision the topics. Each group uses its topic name. |
 | `--database postgresql` | `--queue rabbitmq` | Also set `RELANG_RABBITMQ_URI` |
 
-By default an external action handler consumes commands and publishes
-correlated events. For an echo-only demonstration add `--echo` to
-`run`. It consumes the command queue itself. Do not mix this option with
-other action types. Linked providers require the Java integration below.
+For unbound dispatch, only `echo` accepts direct completion events.
+An external handler can consume echo commands and publish replies, or
+add `--echo` to `run` for an echo-only queue. Linked HTTP and payment
+commands require the Java provider integration below. Never send their
+completions directly. Child creation stays local to the worker.
+
+An unsupported action rejects a start or stalls a later transition.
+The listener reports the input and reason on standard error. Use
+`relang-worker inspect ID --database DB` to see rejected inputs even
+before the first checkpoint or a stall alongside the last committed state.
+Admission failures without an inbox row appear on standard error by
+quarantine digest. Version 3 UUIDs are reserved for child IDs.
 
 ## Loading and validating
 

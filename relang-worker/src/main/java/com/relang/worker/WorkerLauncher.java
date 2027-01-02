@@ -7,6 +7,8 @@ import org.sqlite.SQLiteDataSource;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Set;
@@ -24,7 +26,7 @@ public final class WorkerLauncher {
             start/run: [--queue sqlite|pgmq|kafka|rabbitmq] [--prefix NAME] [--entry NAME] [--root DIR]
             Kafka uses RELANG_KAFKA_BOOTSTRAP. RabbitMQ uses RELANG_RABBITMQ_URI.
             --echo consumes commands locally for echo-only demonstrations.
-            --once performs one polling cycle and exits.""";
+            --once performs one polling cycle and exits (unavailable with Kafka).""";
 
     private WorkerLauncher() {}
 
@@ -97,13 +99,24 @@ public final class WorkerLauncher {
         }
         var url = options.getOrDefault("--database", "");
         boolean inspect = args[0].equals("inspect");
-        var db = database(url, inspect);
         if (inspect) {
-            var saved = new WorkerStore(db).load(args[1]).orElseThrow(() ->
-                    new IllegalArgumentException("No committed execution for this ID"));
-            var state = saved.state();
-            System.out.printf("%s revision=%d status=%s%n", args[1], saved.revision(), state.getPositionCase());
-            if (state.hasResult()) System.out.print(state.getResult());
+            var db = database(url, true);
+            var report = db.transaction(connection -> {
+                var text = new StringBuilder();
+                WorkerJournal.check(connection);
+                var saved = new WorkerStore(db).load(connection, args[1]);
+                if (saved.isPresent()) {
+                    var state = saved.get().state();
+                    text.append("%s revision=%d status=%s%n".formatted(args[1], saved.get().revision(), state.getPositionCase()));
+                    if (state.hasResult()) text.append(state.getResult());
+                }
+                text.append(diagnose(connection, args[1], null));
+                if (text.isEmpty()) {
+                    throw new IllegalArgumentException("No committed execution for this ID");
+                }
+                return text;
+            });
+            System.out.print(report);
             return;
         }
         boolean sqlite = url.startsWith("sqlite:");
@@ -111,10 +124,17 @@ public final class WorkerLauncher {
         var prefix = options.getOrDefault("--prefix", "relang");
         if (!(sqlite ? type.equals("sqlite") : Set.of("pgmq", "kafka", "rabbitmq").contains(type))
                 || !prefix.matches("[a-z][a-z0-9_]{0,37}")) throw new IllegalArgumentException(HELP);
+        if (type.equals("kafka") && options.containsKey("--once")) {
+            throw new IllegalArgumentException("Kafka requires a continuous listener. Remove --once.");
+        }
         var id = options.get("--id");
         if (args[0].equals("start") && id == null) throw new IllegalArgumentException(HELP);
+        if (id != null && WorkerChildren.reservedId(id)) {
+            throw new IllegalArgumentException("Reserved child execution identity");
+        }
         var file = Path.of(args[1]);
         var module = LaunchTarget.resolve(file, options.get("--root"), options.get("--entry")).compileStep(file);
+        var db = database(url, false);
         db.migrate();
         var loop = new WorkerLoop(db, module);
         var queues = new Queues(db, type, prefix);
@@ -127,18 +147,60 @@ public final class WorkerLauncher {
             }
             try (var commands = queues.open("commands")) {
                 do {
-                    cycle(loop, events, commands, options.containsKey("--echo"));
+                    cycle(db, loop, events, commands, options.containsKey("--echo"));
                 } while (!options.containsKey("--once") && !Thread.currentThread().isInterrupted());
             }
         }
     }
 
-    private static void cycle(WorkerLoop loop, Transport events, Transport commands, boolean echo) throws Exception {
+    /** Report a selected input once, or all retained refusals during inspection. */
+    private static String diagnose(Connection connection, String id, String record)
+            throws SQLException {
+        var query = """
+                SELECT i.record_id, 'REJECTED', q.reason
+                FROM worker_inbox i JOIN worker_quarantine q ON i.payload = q.frame
+                WHERE i.execution_id = ? AND i.rejected = 1
+                UNION ALL
+                SELECT record_id, 'STALLED', reason FROM worker_stalled WHERE execution_id = ?
+                """;
+        var text = new StringBuilder();
+        try (var sql = connection.prepareStatement(query)) {
+            sql.setString(1, id);
+            sql.setString(2, id);
+            try (var rows = sql.executeQuery()) {
+                while (rows.next()) {
+                    if (record != null && !record.equals(rows.getString(1))) continue;
+                    text.append("%s input=%s %s %s%n".formatted(
+                            id, rows.getString(1), rows.getString(2), rows.getString(3)));
+                }
+            }
+        }
+        return text.toString();
+    }
+
+    private static void cycle(WorkerDatabase db, WorkerLoop loop, Transport events, Transport commands, boolean echo) throws Exception {
         var delivery = events.poll(Duration.ofMillis(100));
-        if (delivery.isPresent()) loop.receive(delivery.get(), currentTimeMillis());
+        if (delivery.isPresent()) {
+            var digest = WorkerJournal.digest(delivery.get().frame());
+            loop.receive(delivery.get(), currentTimeMillis());
+            // Admission can quarantine malformed frames before they have an execution or inbox row.
+            String reason = db.transaction(c -> {
+                try (var sql = c.prepareStatement("SELECT reason FROM worker_quarantine WHERE digest = ?")) {
+                    sql.setString(1, digest);
+                    try (var rows = sql.executeQuery()) {
+                        return rows.next() ? rows.getString(1) : null;
+                    }
+                }
+            });
+            if (reason != null) System.err.printf("Quarantined frame %s: %s%n", digest, reason);
+        }
         loop.enqueueDue(currentTimeMillis(), 100);
         for (var id : loop.pendingExecutions()) {
-            loop.advance(id, currentTimeMillis());
+            var selected = loop.select(id, currentTimeMillis());
+            if (selected.isPresent() && loop.advanceSelected(id, selected.get()).isEmpty()) {
+                String report = db.transaction(c -> diagnose(c, id, selected.get().id()));
+                System.err.print(report);
+            }
             loop.children().poll(id, currentTimeMillis());
             loop.enqueueMatch(id, currentTimeMillis());
             loop.relay(id, commands, currentTimeMillis());

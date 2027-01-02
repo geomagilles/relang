@@ -373,6 +373,17 @@ class LauncherProcessTest {
     }
 
     @Test
+    void stepOptionErrorsUseThePublicName() {
+        for (var args : List.of(new String[]{"a.re", "--request"},
+                new String[]{"a.re", "--request", "r", "--args", "[]"},
+                new String[]{"a.re", "--request", "r", "--request", "s"})) {
+            var failure = assertThrows(IllegalArgumentException.class, () -> LaunchOptions.parseStep(args));
+            assertTrue(failure.getMessage().contains("--request"));
+            assertFalse(failure.getMessage().contains("--step"));
+        }
+    }
+
+    @Test
     void installedStepLauncherRequiresOneEventAndWritesOnlyTheFrame() throws Exception {
         var launcher = Path.of(System.getProperty("relang.install"), "bin", "relang-step");
         var file = Files.writeString(temp.resolve("echo.re"), "await dispatch(\"echo\", 41)");

@@ -316,7 +316,7 @@ public final class WorkerLoop {
                 .filter(item -> decode(Envelope.decode(item.payload())).hasSignalAccepted()).findFirst();
     }
 
-    private Optional<Entry> select(String execution, long nowMillis) throws SQLException {
+    Optional<Entry> select(String execution, long nowMillis) throws SQLException {
         WorkerStore.checkId(execution);
         return db.transaction(connection -> {
             WorkerJournal.check(connection);

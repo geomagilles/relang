@@ -33,6 +33,50 @@ class WorkerLauncherTest {
         return Files.readString(output);
     }
 
+    @Test
+    void rejectsSingleKafkaPollBeforeOpeningConnections() {
+        var failure = assertThrows(IllegalArgumentException.class, () -> WorkerLauncher.execute(new String[]{
+                "run", "program.re", "--database", "postgresql", "--queue", "kafka", "--once"}));
+        assertTrue(failure.getMessage().contains("Kafka requires a continuous listener"));
+    }
+
+    @Test
+    void refusesChildIdsAndReportsMalformedFrames() throws Exception {
+        Files.writeString(work.resolve("ok.re"), "42");
+        launch(1, "start", "ok.re", "--id", "00000000-0000-3000-8000-000000000001");
+        assertTrue(Files.readString(work.resolve("stderr")).contains("Reserved child execution identity"));
+        assertFalse(Files.exists(work.resolve("run.db")));
+        launch(0, "run", "ok.re", "--once");
+        var db = new WorkerDatabase(DatabaseFixture.source("jdbc:sqlite:" + work.resolve("run.db"), ""));
+        try (var events = new SqliteTransport(db, "relang_events", java.time.Duration.ofSeconds(30), 1)) {
+            events.publish("job", com.google.protobuf.ByteString.copyFromUtf8("bad frame"));
+        }
+        launch(0, "run", "ok.re", "--once");
+        assertTrue(Files.readString(work.resolve("stderr")).contains("Quarantined frame"));
+    }
+
+    @Test
+    void showsRejectedStartEvenWithoutCheckpoint() throws Exception {
+        Files.writeString(work.resolve("bad.re"), "await dispatch(\"price\", 1)");
+        launch(0, "start", "bad.re", "--id", "job");
+        launch(0, "run", "bad.re", "--once");
+        var expected = "job input=start REJECTED Unsupported worker command family";
+        assertTrue(Files.readString(work.resolve("stderr")).contains(expected));
+        assertTrue(launch(0, "inspect", "job").contains(expected));
+    }
+
+    @Test
+    void showsStalledInputAlongsideLastCheckpoint() throws Exception {
+        Files.writeString(work.resolve("bad.re"), "await timer(1ms); await dispatch(\"price\", 1)");
+        launch(0, "start", "bad.re", "--id", "job");
+        launch(0, "run", "bad.re", "--once");
+        launch(0, "run", "bad.re", "--once");
+        assertTrue(Files.readString(work.resolve("stderr")).contains("STALLED UNSUPPORTED_COMMAND"));
+        var inspected = launch(0, "inspect", "job");
+        assertTrue(inspected.contains("revision=1 status=CHECKPOINT"));
+        assertTrue(inspected.contains("STALLED UNSUPPORTED_COMMAND"));
+    }
+
     @ParameterizedTest
     @EnumSource(value = WorkerProfile.class, names = {"PGMQ", "KAFKA", "RABBIT"})
     void listensAcrossProcesses(WorkerProfile profile) throws Exception {
