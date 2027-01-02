@@ -45,3 +45,15 @@ Recorded stalled ordinary transitions in worker_stalled. Reproduced unsupported 
 ## 2027-01-02 UTC — Integrated target
 
 WorkerActionTest.stalledReplyRefusesControlAndPreventsNewSends failed before the fix. At 9f06a4ea all 14 focused signal and stalled-payment cases and verifyFast passed. The previous 178-test run used the implementation at 8f73ce50. Integrated 047 (3d063a94) at e5065e96. Repeated verifyFast with 179 worker tests and 286 JVM conformance cases.
+
+## 2027-01-02 UTC — Standard verification
+
+Claude cleared `b0d9020044d22c07f38ac33acf809c7d5f524638`. Ran
+`./gradlew --no-daemon --continue verifyAll` on that revision in the
+environment above. All required checks passed including 286 JVM cases,
+packaged editors and Writerside. Optional Kotlin configuration and searchable
+options tasks skipped. TextMate and native default tests have no sources.
+Dedicated tokenization checks passed. Native execution remains deferred
+to 088. Only development records changed afterward.
+
+179 worker tests, 46 IntelliJ tests and 181 Writerside pages passed.
