@@ -1,0 +1,13 @@
+{
+  "initial": [11],
+  "orders": [
+    [
+      { "deliver": 11, "pending": [12] },
+      { "deliver": 12, "pending": [23] },
+      { "deliver": 23, "pending": [111] },
+      { "deliver": 111, "pending": [112] },
+      { "deliver": 112, "pending": [123] },
+      { "deliver": 123, "pending": [], "result": 46 }
+    ]
+  ]
+}

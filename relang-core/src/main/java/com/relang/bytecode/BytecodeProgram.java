@@ -391,7 +391,9 @@ public final class BytecodeProgram {
         for (int i = 0; i < slots.size(); i++) {
             var slot = slots.get(i);
             var value = frame.getLocals().get(slot.key());
-            if (slot.key().startsWith(BytecodePlan.MAP_PREFIX)) validateMapProgress(slots, i, frame.getLocals());
+            if (slot.key().startsWith(BytecodePlan.MAP_PREFIX) || slot.key().startsWith(BytecodePlan.SORT_KEYS)) {
+                validateCompletedPrefix(slots, i, frame.getLocals());
+            }
             if (slot.key().startsWith(BytecodePlan.PREDICATE_CURSOR)) validatePredicateProgress(slots, i, frame.getLocals());
             // A missing parameter holds a sentinel while its own or an earlier default is suspended.
             boolean omitted = value == ReLangNone.SINGLETON
@@ -403,7 +405,7 @@ public final class BytecodeProgram {
         }
     }
 
-    private static void validateMapProgress(List<BytecodePlan.Slot> slots, int start, Map<String, Object> locals) {
+    private static void validateCompletedPrefix(List<BytecodePlan.Slot> slots, int start, Map<String, Object> locals) {
         // Consult the module's ordered operands, never the serialized map's iteration order.
         if (start + 3 >= slots.size()
                 || !(locals.get(slots.get(start).key()) instanceof ReLangList prefix)
@@ -411,7 +413,7 @@ public final class BytecodeProgram {
                 || !(locals.get(slots.get(start + 2).key()) instanceof Long cursor)
                 || !(locals.get(slots.get(start + 3).key()) instanceof Long size)
                 || size != input.elements().size() || cursor != prefix.elements().size() || cursor >= size) {
-            throw new IllegalArgumentException("Invalid map progress");
+            throw new IllegalArgumentException("Invalid traversal prefix");
         }
     }
 

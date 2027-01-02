@@ -258,3 +258,99 @@ Observing [existing handles](reference-list-await.md) alone gives no such
 warning. Stopping a search leaves already queued work under the same
 [ownership rules](reference-cancellation.md#when-the-execution-ends). An external
 action can still run after the execution finishes successfully.
+
+## Reducing a list
+
+Use `reduce(initial)` to combine the items into one value.
+The signature is `[T].reduce(A) { A, T -> A } -> A`. The accumulator
+type `A` is also the result type. Name both
+parameters, with the accumulator first and the current item second.
+The body runs from left to right. Its final expression replaces the
+accumulator. Here the same list of integers produces a sum and a string.
+
+<code-block lang="text" src="../examples/lists/reduce.re"/>
+
+The initial value sets the accumulator type unless you supply a type
+on the first parameter. Each replacement must fit that type. Returning
+text for an integer accumulator produces `RL2001`. To collect text,
+start with an empty string as in the second reduction above.
+
+<code-block lang="text" src="../examples/lists/reduce-invalid.re"/>
+
+To build a list from `[]`, annotate the accumulator parameter.
+A type on the result variable alone cannot supply the element type
+of the initial list. Here `out: [Int]` lets the body append each doubled
+value to the list built so far.
+
+<code-block lang="text" src="../examples/lists/reduce-list.re"/>
+
+The receiver runs first, then the initial expression runs once, even
+for an empty list. An empty list skips the body and gives back the
+initial value. Use safe indexing to read the first and last items
+when the list might be empty.
+
+<code-block lang="text" src="../examples/lists/reduce-empty.re"/>
+
+The body may suspend. During the second wait below, the saved total
+is 3 and the current amount is 5. After a restart, the worker finishes
+that addition once and continues with 2.
+
+<code-block lang="text" src="../examples/lists/reduce-resume.re"/>
+
+## Sorting a copy
+
+Use `sorted()` for ascending values. Its signature is `[T].sorted() -> [T]`.
+The result is a new list.
+The original order remains available.
+
+<code-block lang="text" src="../examples/lists/sorted.re"/>
+
+Use `sortedBy` when you need a key for each item. Its signature is
+`[T].sortedBy { T -> K } -> [T]`, where `K` is the key type. It evaluates the
+selector once per position in input order, even for an already sorted
+list. It then compares the saved keys. Equal keys retain input order.
+Here the keys are computed in order A, B, C. B comes first in the
+result, and A stays ahead of C because they share priority 2.
+
+<code-block lang="text" src="../examples/lists/sorted-by.re"/>
+
+If the worker restarts during the second wait, it keeps the first key
+and the current selector’s progress. It does not append B to the log
+again. A panic or an explicit `return` stops later visits. As with
+[map](#leaving-a-traversal), the return exits the enclosing function.
+The same rule applies to `reduce`. A `break` or `continue` cannot
+cross either body boundary.
+
+Choose a single ordering type for the elements of `sorted()` or the
+keys of `sortedBy`.
+
+- `Int` uses exact integer order.
+- `Float` treats positive and negative zero as equal and puts NaNs
+  last in their original order.
+- `String` uses Unicode scalar order, independent of the host locale.
+  This ordering applies to sorting. The
+  [comparison operators](reference-operators.md#comparing-values) still
+  require numbers for ordering.
+
+An optional, a mixture of numeric types or a Boolean key produces
+`RL2001`. To sort by the score itself, use `sorted()` as above.
+Use [filter](#searching-a-list) to keep only passing scores.
+
+<code-block lang="text" src="../examples/lists/sort-invalid.re"/>
+
+Both sorts return an empty list for a typed empty input. A singleton
+still runs its selector once. With an absent optional receiver, `?.`
+skips the initial expression and body of a reduction or the selector
+of a sort and returns `none`.
+
+### Requests during a traversal
+
+`RL2031` warns when a reduction or key selector waits for a new request,
+including one made by a helper. Here the [example worker](reference-recovery.md)
+echoes 3, 1 and 2 in sequence. A failed request would supply a key of zero.
+
+<code-block lang="text" src="../examples/lists/sort-request.re"/>
+
+When the requests are independent and every input needs one, you can
+create the handles with [map](#mapping-each-item) first. Waiting for
+those existing handles alone does not produce the warning.

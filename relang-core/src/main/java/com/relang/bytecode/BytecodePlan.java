@@ -25,6 +25,7 @@ record BytecodePlan(List<Function> functions, Map<String, UserTypeInfo> declarat
     static final String POSITION = com.relang.nodes.FrameState.POSITION;
     static final String FILTER_PREFIX = "$filterPrefix";
     static final String PREDICATE_CURSOR = "$cursor:";
+    static final String SORT_KEYS = "$sortKeys";
     static final String MAP_PREFIX = "$mapPrefix";
     static final String SELECTION = "$selection";
 
@@ -58,7 +59,7 @@ record BytecodePlan(List<Function> functions, Map<String, UserTypeInfo> declarat
         SAFE_ADD(ADD), SAFE_SUB(SUB), SAFE_MUL(MUL), SAFE_DIV(DIV), SAFE_MOD(MOD),
         LT("<"), LE("<="), GT(">"), GE(">="), EQ("=="), NE("!="),
         CURSOR_NEXT("cursorNext"), ELEMENT("element"), MATCHES("matches"), AND("and"), OR("or"), PRODUCT("&"),
-        PUT("put"), APPEND("append"), INDEX("index"), SAFE_INDEX(INDEX), SLICE("slice"), SAFE_SLICE(SLICE),
+        PUT("put"), APPEND("append"), STABLE_SORT("stableSort"), INDEX("index"), SAFE_INDEX(INDEX), SLICE("slice"), SAFE_SLICE(SLICE),
         SLICE_INCLUSIVE("sliceInclusive"), SAFE_SLICE_INCLUSIVE(SLICE_INCLUSIVE),
         IS_TYPE("is"), CHECK_BINDING("checkBinding"), DECODE_RECORD("decode"), SAFE_DECODE_RECORD("decode?");
 

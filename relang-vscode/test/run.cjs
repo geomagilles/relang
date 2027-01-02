@@ -627,6 +627,34 @@ exports.run = async () => {
         const text = await executionHover(predicates.indexOf(name));
         assert.ok(text.some(value => value.includes('let ' + name + ': ' + type)), JSON.stringify(text));
     }
+    const foldSort = syntaxFixture('fold-sort.re');
+    await replace(foldSort.slice(0, -1));
+    await expectDiagnostics(/^RL1/);
+    for (const method of ['reduce', 'sortedBy']) {
+        const fold = method === 'reduce';
+        const invalid = fold ? '[1].reduce(0) { a, x -> false }' : '[1].sortedBy { false }';
+        await replace(invalid);
+        const start = invalid.indexOf('false');
+        await expectDiagnostics(/^RL2001$/, new vscode.Range(0, start, 0, start + 5));
+        await replace('fn fetch(n: Int): Int { let reply: Int = await request("echo", n, 1, 10s) catch 0; reply }\n' +
+            '[1, 2].' + (fold ? 'reduce(0) { a, x -> a + fetch(x) }' : 'sortedBy { fetch(it) }'));
+        const warning = await expectDiagnostics(/^RL2031$/, new vscode.Range(1, 7, 1, 7 + method.length));
+        assert.equal(warning.severity, vscode.DiagnosticSeverity.Warning);
+        assert.ok(!(await actionsAt(warning)).some(action => action.edit || action.isPreferred));
+        const text = await executionHover(doc.getText().lastIndexOf('fetch'));
+        assert.ok(text.some(value => value.includes('may suspend')), JSON.stringify(text));
+        await replace('[1, 2].map { request("echo", it, 1, 10s) }.' +
+            (fold ? 'reduce(0) { a, x -> let n: Int = await x catch 0; a + n }'
+                : 'sortedBy { let n: Int = await it catch 0; n }'));
+        await expectDiagnostics(null);
+    }
+    await checkScopes('fold-sort.re', {
+        'meta.function.call.relang entity.name.function.call': ['reduce', 'sorted', 'sortedBy'],
+    });
+    for (const [name, type] of [['total', 'Int'], ['names', '[String]'], ['ranked', '[Float]']]) {
+        const text = await executionHover(foldSort.indexOf(name));
+        assert.ok(text.some(value => value.includes('let ' + name + ': ' + type)), JSON.stringify(text));
+    }
     const updates = syntaxFixture('compound-assignment.re');
     await replace(prefix + 'var total = 10; total +=');
     await expectDiagnostics(/^RL1/);

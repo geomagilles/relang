@@ -27,21 +27,24 @@ final class SequentialRequests {
     private final Map<CallArgContext, Integer> indices;
     private final Map<ExprStringContext, List<Literals.Part>> templates;
     private final Map<ParserRuleContext, ReLangType> types;
+    private final Set<ExprIdContext> absentReads;
     private final Map<String, FunctionContext> functions = new HashMap<>();
 
     private SequentialRequests(SourceContext tree, Map<ExprCallContext, ReLangTypeChecker.FunctionSignature> signatures,
-                               Map<CallArgContext, Integer> indices, Map<ExprStringContext, List<Literals.Part>> templates, Map<ParserRuleContext, ReLangType> types) {
+                               Map<CallArgContext, Integer> indices, Map<ExprStringContext, List<Literals.Part>> templates,
+                               Map<ParserRuleContext, ReLangType> types, Set<ExprIdContext> absentReads) {
         this.signatures = signatures;
         this.indices = indices;
         this.templates = templates;
         this.types = types;
+        this.absentReads = absentReads;
         for (var fn : tree.function()) functions.put(fn.getToken(ID, 0).getText(), fn);
     }
 
     static void check(SourceContext tree, Map<ExprCallContext, ReLangTypeChecker.FunctionSignature> signatures,
                       Map<CallArgContext, Integer> indices, Map<ExprStringContext, List<Literals.Part>> templates,
-                      Map<ParserRuleContext, ReLangType> types, Consumer<ReLangDiagnostic> warn) {
-        var analysis = new SequentialRequests(tree, signatures, indices, templates, types);
+                      Map<ParserRuleContext, ReLangType> types, Set<ExprIdContext> absentReads, Consumer<ReLangDiagnostic> warn) {
+        var analysis = new SequentialRequests(tree, signatures, indices, templates, types, absentReads);
         new ReLangBaseVisitor<Void>() {
             @Override public Void visitExprString(ExprStringContext string) {
                 for (var part : templates.getOrDefault(string, List.of())) {
@@ -51,10 +54,13 @@ final class SequentialRequests {
             }
 
             @Override public Void visitExprTraversal(ExprTraversalContext traversal) {
+                if (!types.containsKey(traversal.trailingLambda()) || analysis.absent(traversal)) return visit(traversal.receiver);
                 if (analysis.waitsForRequest(traversal.trailingLambda())) {
                     var site = traversal.method;
+                    var detail = site.getText().equals("sortedBy")
+                            ? " Each key is computed once in input order." : "";
                     warn.accept(new ReLangDiagnostic(DiagnosticCodes.TYPE_SEQUENTIAL_REQUEST, DiagnosticSeverity.WARNING,
-                            "This " + site.getText() + " waits for a new request before starting the next item",
+                            "This " + site.getText() + " waits for a new request before starting the next item." + detail,
                             SourceRange.fromSnippet(site.getLine(), site.getCharPositionInLine(), site.getText()),
                             List.of(), "If all requests must run and are independent, create the handles first and await them in a second traversal.",
                             List.of()));
@@ -62,6 +68,21 @@ final class SequentialRequests {
                 return visitChildren(traversal);
             }
         }.visit(tree);
+    }
+
+    private boolean absent(ExprTraversalContext traversal) {
+        if (!traversal.op.getText().equals("?.")) return false;
+        var receiver = traversal.receiver;
+        while (receiver != null) {
+            if (types.get(receiver) instanceof ReLangType.NoneType || absentReads.contains(receiver)) return true;
+            receiver = switch (receiver) {
+                case ExprParenContext group -> group.expr();
+                case ExprTraversalContext inner when inner.op.getText().equals("?.") -> inner.receiver;
+                case ExprHandleMethodContext method when method.op.getText().equals("?.") -> method.expr();
+                default -> null;
+            };
+        }
+        return false;
     }
 
     // Numeric keys identify product/list positions. Field names identify record members.
@@ -90,6 +111,7 @@ final class SequentialRequests {
         static final int UNKNOWN_LENGTH = -2;
         static final Origin UNKNOWN_LIST = new Origin(false, Map.of(), UNKNOWN_LENGTH);
         static final Origin OLD = new Origin(false, Map.of());
+        static final Origin ABSENT = new Origin(false, Map.of(), -3);
         static final Origin FRESH = new Origin(true, Map.of());
 
         static Origin group(List<Origin> parts) {
@@ -101,6 +123,8 @@ final class SequentialRequests {
         }
 
         Origin join(Origin other) {
+            if (this == ABSENT) return other;
+            if (other == ABSENT) return this;
             if (this == other || this == OLD) return other;
             if (other == OLD) return this;
             if (length != other.length && (length >= 0 || other.length >= 0)) {
@@ -208,7 +232,14 @@ final class SequentialRequests {
         void evaluate(TrailingLambdaContext lambda) {
             var flow = new Flow(this);
             if (function == null) {
-                flow.scan(lambda);
+                // The seed and input handles predate the reduction. A request
+                // created by the body can reach a wait in the next iteration.
+                if (lambda.getParent() instanceof ExprTraversalContext traversal && traversal.initial != null
+                        && lambda.lambdaParameter().size() == 2) {
+                    var input = traversal.receiver instanceof ExprListContext list && list.expr().size() == 1
+                            ? Origin.list(List.of(Origin.OLD)) : Origin.UNKNOWN_LIST;
+                    flow.reduce(lambda, input, Origin.OLD);
+                } else flow.scan(lambda);
             } else {
                 var params = function.getRuleContext(TypedParametersContext.class, 0);
                 if (params != null) {
@@ -279,6 +310,8 @@ final class SequentialRequests {
         private boolean waited;
         private boolean exited;
         private boolean blocked;
+        // Bound expansion across nested literal reductions in one analysis pass.
+        private int remainingItems = MAX_TRACKED_LENGTH * MAX_TRACKED_LENGTH;
         private Origin returned;
 
         private void complete(Origin value) {
@@ -446,6 +479,7 @@ final class SequentialRequests {
             return switch (node) {
                 case null -> Origin.OLD;
                 case ExprIdContext id -> locals.getOrDefault(id.getText(), Origin.OLD);
+                case ExprNoneContext ignored -> Origin.ABSENT;
                 case ExprCallContext call -> call(call);
                 case ExprFieldAccessContext field -> scan(field.expr()).member(field.ID().getText());
                 case ExprStringContext string -> {
@@ -549,7 +583,19 @@ final class SequentialRequests {
                 case ExprTraversalContext traversal -> {
                     var input = scan(traversal.receiver);
                     var body = traversal.trailingLambda();
+                    if (absent(traversal) || input == Origin.ABSENT && traversal.op.getText().equals("?.")) yield Origin.ABSENT;
+                    if (!types.containsKey(body)) yield Origin.OLD;
                     var method = traversal.method.getText();
+                    if (traversal.initial != null && body.lambdaParameter().size() == 2) {
+                        if (traversal.op.getText().equals("?.")) {
+                            var receiver = types.get(traversal.receiver);
+                            if (receiver instanceof ReLangType.OptionalType) {
+                                yield alternatives(List.of(traversal.initial), true,
+                                        seed -> reduce(body, input, scan(seed)));
+                            }
+                        }
+                        yield reduce(body, input, scan(traversal.initial));
+                    }
                     var predicate = body.last instanceof StatementExprContext last ? last.expr() : null;
                     while (predicate instanceof ExprParenContext group) predicate = group.expr();
                     boolean firstOnly = input.length() == 1 || switch (method) {
@@ -570,6 +616,11 @@ final class SequentialRequests {
                     // A literal predicate also preserves precise input positions.
                     yield switch (method) {
                         case "map" -> Origin.mapped(result);
+                        case "sortedBy" -> input.length() == 1 || predicate instanceof ExprIntContext
+                                || predicate instanceof ExprFloatContext
+                                || predicate instanceof ExprStringContext string && templates.getOrDefault(string, List.of())
+                                        .stream().noneMatch(Literals.Embedded.class::isInstance)
+                                ? input : Origin.mapped(input.element());
                         case "filter" -> switch (predicate) {
                             case ExprTrueContext ignored -> input;
                             case ExprFalseContext ignored -> Origin.list(List.of());
@@ -585,6 +636,33 @@ final class SequentialRequests {
                 }
                 default -> children(node);
             };
+        }
+
+        private Origin reduce(TrailingLambdaContext body, Origin input, Origin seed) {
+            if (exited || input.length() == 0) return seed;
+            var accumulator = body.lambdaParameter(0).ID().getText();
+            var element = body.lambdaParameter(1).ID().getText();
+            // The accumulator is local to this reduction. Reuse loop flow
+            // analysis for captures and for values carried to the next item.
+            return scoped(() -> {
+                declare(accumulator, seed);
+                Function<Origin, Origin> visit = item -> {
+                    var value = scoped(() -> {
+                        declare(element, item);
+                        return scan(body);
+                    });
+                    if (!exited) locals.put(accumulator, value);
+                    return value;
+                };
+                if (input.length() > 0 && input.length() <= remainingItems) {
+                    remainingItems -= input.length();
+                    var result = seed;
+                    for (int i = 0; i < input.length() && !exited; i++) result = visit.apply(input.component(i));
+                    return result;
+                }
+                var result = repeat(() -> visit.apply(input.element()));
+                return input.length() < 0 ? seed.join(result) : result;
+            });
         }
 
         private String mapKey(ExprContext key) {

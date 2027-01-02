@@ -61,10 +61,12 @@ package com.relang.parser;
         }
     }
 
-    static final java.util.Set<String> LIST_TRAVERSALS = java.util.Set.of("any", "all", "find", "filter", "map");
+    static final java.util.Set<String> LIST_TRAVERSALS = java.util.Set.of("any", "all", "find", "filter", "map", "reduce", "sortedBy");
 
     private boolean allowsTraversal() {
-        if (!LIST_TRAVERSALS.contains(_input.LT(2).getText())) return false;
+        var method = _input.LT(2).getText();
+        if (!LIST_TRAVERSALS.contains(method)) return false;
+        if ("(".equals(_input.LT(3).getText())) return method.equals("reduce") && sameLine(2, 3);
         if (!"{".equals(_input.LT(3).getText()) || allowsTrailingLambda()) return true;
         // A field can share a traversal name. In an ungrouped header, a
         // top-level jump followed by a separate empty object belongs to the
@@ -98,10 +100,15 @@ package com.relang.parser;
     private boolean allowsTrailingLambda() {
         // A folded path can still be a local traversal until ModuleLinker resolves shadowing.
         // Let the first parse recognize its predicate before the control body.
-        if (_input.LA(1) == ID && "{".equals(_input.LT(2).getText())) {
+        if (_input.LA(1) == ID) {
             var name = _input.LT(1).getText();
             int dot = name.lastIndexOf('.');
-            if (dot >= 0 && LIST_TRAVERSALS.contains(name.substring(dot + 1))) return true;
+            if (dot >= 0) {
+                var method = name.substring(dot + 1);
+                var next = _input.LT(2).getText();
+                if (method.equals("reduce") && "(".equals(next)
+                        || LIST_TRAVERSALS.contains(method) && "{".equals(next)) return true;
+            }
         }
         for (var parent = _ctx.getParent(); parent != null; parent = parent.getParent()) {
             if (parent instanceof StatementIfNoParensContext || parent instanceof StatementWhileNoParensContext
@@ -293,7 +300,7 @@ prefixMember
 expr
 @after {checkTestOperand($ctx); checkAwaitOperand($ctx);}
     : receiver=expr {allowsTraversal()}?
-        op=('.'|'?.') method=ID trailingLambda                    # ExprTraversal
+        op=('.'|'?.') method=ID ('(' initial=expr ')')? trailingLambda # ExprTraversal
     | '{' (entry (',' entry)*)? '}'                              # ExprObject
     | '[' (expr (',' expr)* (comma=',' {notifyErrorListeners($comma, TRAILING_LIST_COMMA, null);})?)? ']'
                                                                 # ExprList

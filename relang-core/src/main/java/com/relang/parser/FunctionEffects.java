@@ -243,6 +243,10 @@ public final class FunctionEffects {
 
     // A nonlocal exit in an earlier operand can skip every following sibling.
     private boolean scan(ParserRuleContext tree, Node node, boolean conditional, boolean building) {
+        // A terminating receiver can leave both the seed and the body unchecked.
+        if (tree instanceof ExprTraversalContext traversal && !checked.types().containsKey(traversal.trailingLambda())) {
+            return scan(traversal.receiver, node, conditional, building);
+        }
         boolean exits = false;
         for (int i = 0; i < tree.getChildCount(); i++) {
             if (tree.getChild(i) instanceof ParserRuleContext child) {
@@ -270,7 +274,7 @@ public final class FunctionEffects {
             }
             case ExprHandleMethodContext method when method.ID().getText().equals("cancel") ->
                     node.add(Effect.CANCEL, method.ID().getSymbol());
-            case ExprHandleMethodContext method ->
+            case ExprHandleMethodContext method when !method.ID().getText().equals("sorted") ->
                     node.add(conditional || exits || method.op.getText().equals("?.") ? Effect.CONDITIONAL_READ : Effect.READ,
                             method.ID().getSymbol());
             case ExprFieldAccessContext field when checked.executionFields().contains(field) ->
@@ -295,7 +299,8 @@ public final class FunctionEffects {
             case ExprCoalesceContext c -> child == c.right;
             case ExprAndContext c -> child == c.right && !(checked.types().get(c) instanceof ReLangType.AwaitableType);
             case ExprOrContext c -> child == c.right && !(checked.types().get(c) instanceof ReLangType.AwaitableType);
-            case ExprTraversalContext c -> child == c.trailingLambda();
+            case ExprTraversalContext c -> child == c.trailingLambda()
+                    || child == c.initial && c.op.getText().equals("?.");
             case ExprIndexContext c -> child != c.receiver && c.op.getText().equals("?[");
             case ExprAppendContext c -> child != c.receiver && c.op.getText().equals("?.");
             case ExprPutContext c -> child != c.receiver && c.op.getText().equals("?.");

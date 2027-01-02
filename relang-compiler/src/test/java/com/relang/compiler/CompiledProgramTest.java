@@ -250,7 +250,7 @@ public class CompiledProgramTest {
             "sealed-variants", "typed-match", "product-pattern", "optional-navigation", "list-access", "map-access",
             "equality", "record-decoding", "transfer-boundary", "bound-handler", "optional-unwrap", "transitive-calls",
             "handle-identity", "wait-await", "explicit-cancel", "direct-join", "direct-race", "positional-await",
-            "optional-positions", "suspended-predicates"})
+            "optional-positions", "suspended-predicates", "fold-sort"})
     void resumesAcrossProcesses(String name) throws Exception {
         var fixture = Path.of(System.getProperty("relang." + name));
         var expected = JsonParser.parseString(Files.readString(fixture.resolve("expected.json"))).getAsJsonObject();

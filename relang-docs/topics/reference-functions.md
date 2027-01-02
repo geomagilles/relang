@@ -180,4 +180,6 @@ A [map body](reference-lists.md#mapping-each-item) shares the enclosing function
 Use a named helper when you want a separate return boundary for each item.
 
 Use [list predicates](reference-lists.md#searching-a-list) for `filter`, `find`,
-`any` and `all`. Ordinary function calls do not accept a trailing block.
+`any` and `all`. For two parameters, see [reduce](reference-lists.md#reducing-a-list).
+A [sort selector](reference-lists.md#sorting-a-copy) takes one item.
+Ordinary function calls do not accept a trailing block.

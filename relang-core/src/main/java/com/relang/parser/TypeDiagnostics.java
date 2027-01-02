@@ -232,7 +232,26 @@ final class TypeDiagnostics {
         );
     }
 
+    static Spec missingReducerInitial() {
+        return new Spec(DiagnosticCodes.TYPE_ARITY_MISMATCH, "A reduction needs an initial value",
+                "Use `reduce(initial) { accumulator, item -> ... }`.");
+    }
+
+    static Spec accumulatorMismatch(ReLangType expected, ReLangType actual) {
+        return collection("Expected an accumulator of type " + expected.displayName() + ", got " + actual.displayName(),
+                "The initial value and body result must both fit the accumulator parameter.").types(expected, actual);
+    }
+
+    static Spec invalidSortKey(ReLangType actual) {
+        return collection("Expected a single ordering type (Int, Float or String), got " + actual.displayName(),
+                "Use sortedBy with a selector that returns the same ordering type for every element.");
+    }
+
     static Spec traversalParameterCount(String method) {
+        if (method.equals("reduce")) {
+            return new Spec(DiagnosticCodes.TYPE_ARITY_MISMATCH, "The reduce body requires two parameters",
+                    "Name the accumulator first and the list element second.");
+        }
         return new Spec(DiagnosticCodes.TYPE_ARITY_MISMATCH, "The " + method + " body accepts one parameter",
                 "Name the list element once or use the implicit parameter `it`.");
     }

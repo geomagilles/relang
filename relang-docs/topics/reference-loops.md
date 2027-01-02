@@ -62,7 +62,9 @@ The loop below visits both rows, including the empty one.
 
 Use `continue` to skip the rest of the current iteration or `break` to
 leave the innermost loop. Both produce `RL2017` outside a loop or
-when used inside a [map body](reference-lists.md#mapping-each-item) or a `filter`, `find`, `any` or `all` predicate to reach an outer
+when used inside a [map body](reference-lists.md#mapping-each-item), a [reducer](reference-lists.md#reducing-a-list),
+a [sort selector](reference-lists.md#sorting-a-copy) or a `filter`,
+`find`, `any` or `all` predicate to reach an outer
 loop. This example attempts to break out of the loop from inside `any`.
 
 <code-block lang="text" src="../examples/loops/invalid-break.re"/>
