@@ -38,6 +38,18 @@ or cancellation stays at its position, including both positions if
 [positional example](../conformance/events/positional-await/worker.re)
 checks the same result with either reply arriving first.
 
+## Database worker providers
+
+For the [JVM database worker](../relang-worker/README.md#linked-actions),
+implement `com.relang.nodes.ActionRunner.Provider` for payments or HTTP GET. Use the
+stable command key for idempotency and track each attempt separately.
+Use `send` for the authorized call and `reconcile` for a lookup only.
+Return `Confirmed` with the original typed outcome and evidence, or
+`Unknown` when you cannot determine what happened. Return
+`Fenced` only with proof that no effect occurred and that even a delayed
+sender can no longer apply the original attempt. See
+[recovering an uncertain request](../relang-docs/topics/reference-worker.md#recovering-an-uncertain-request).
+
 ## Tracing a live worker
 
 Add [`--trace`](../relang-docs/topics/reference-cli.md#tracing-a-saved-execution)

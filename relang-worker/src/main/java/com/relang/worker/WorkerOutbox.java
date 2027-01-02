@@ -75,7 +75,7 @@ final class WorkerOutbox {
                 update.setString(2, operation.getCommand().getOperationId());
                 // A claimed command may already be in flight. Recover its original
                 // delivery for reconciliation until a definitive outcome arrives.
-                update.setInt(3, operation.getReplyDigest().isEmpty() ? 0 : 1);
+                update.setInt(3, operation.getReplyDigest().isEmpty() && !WorkerActions.linked(operation) ? 0 : 1);
                 update.addBatch();
             }
             update.executeBatch();

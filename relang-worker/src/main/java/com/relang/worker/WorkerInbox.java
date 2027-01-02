@@ -85,6 +85,19 @@ final class WorkerInbox {
         }
     }
 
+    static boolean priority(Connection connection, String execution, Entry input) throws SQLException {
+        try (var sql = connection.prepareStatement("""
+                SELECT priority FROM worker_inbox WHERE execution_id = ? AND record_id = ?
+                """)) {
+            sql.setString(1, execution);
+            sql.setString(2, input.id());
+            try (var row = sql.executeQuery()) {
+                if (!row.next()) throw new SQLException("Missing pending input");
+                return row.getInt(1) == 1;
+            }
+        }
+    }
+
     static boolean reject(Connection connection, String execution, Entry input) throws SQLException {
         lock(connection, execution);
         var head = pending(connection, execution, true);
