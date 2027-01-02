@@ -21,6 +21,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -512,7 +513,7 @@ public class ReLangResumabilityTest {
         // Verify we got some bytes (should be compact)
         assertTrue(protoBytes.length > 0, "Protobuf bytes should not be empty");
         var proto = original.toProto();
-        assertEquals(8, proto.getHeader().getSnapshotVersion());
+        assertEquals(9, proto.getHeader().getSnapshotVersion());
         assertEquals(32, proto.getChecksum().size());
         assertTrue(proto.toBuilder().clearHeader().clearChecksum().clearAwaitables().clearAwaitedHandleId()
                 .build().getSerializedSize() < 200,
@@ -894,6 +895,63 @@ public class ReLangResumabilityTest {
         context.getPolyglotBindings().putMember("resumeState", suspended);
         Value result2 = context.eval("relang", src);
         assertEquals(52, result2.asLong()); // 10 + 42
+    }
+
+    @Test
+    void testDispatchLimitContinuesAfterStandaloneSuccess() {
+        var src = """
+                let jobs = [1, 2, 3].map { request("echo", it, 1, 1h) }.concurrency(1)
+                let first: Int = await jobs[0] catch return
+                first
+                """;
+        SuspendedResult first = context.eval("relang", src).asHostObject();
+        var table = first.state().getAwaitableTable();
+        var ids = table.dispatchLimits().groups().getFirst().members();
+        table.get(ids.getFirst()).resolve(1L);
+        context.getPolyglotBindings().putMember("resumeState", first);
+        assertEquals(1L, context.eval("relang", src).asLong());
+        assertTrue(table.dispatchLimits().admitted(ids.get(1)));
+        assertFalse(table.dispatchLimits().admitted(ids.get(2)));
+        table.get(ids.get(1)).resolve(2L);
+        assertTrue(table.dispatchLimits().admitted(ids.get(2)));
+        table.get(ids.get(2)).resolve(3L);
+        assertTrue(table.dispatchLimits().groups().getFirst().occupied().isEmpty());
+    }
+
+    @Test
+    void testDispatchLimitRestoresBeforeAReadyCallerWithdraws() throws Exception {
+        var src = """
+                let jobs = [1, 2, 3].map { request("echo", it, 1, 1h) }.concurrency(1)
+                let second: Int = await jobs[1] catch return
+                jobs.concurrency(2)
+                jobs[2].cancel()
+                second
+                """;
+        SuspendedResult first = context.eval("relang", src).asHostObject();
+        context.getPolyglotBindings().putMember("resumeState", SuspendedResult.fromJson(first.toJson()));
+        // An idle poll must preserve the awaited position for subsequent sibling replies.
+        SuspendedResult initial = context.eval("relang", src).asHostObject();
+        var table = initial.state().getAwaitableTable();
+        var group = table.dispatchLimits().groups().getFirst();
+        var ids = group.members();
+        assertEquals(List.of(ids.getFirst()), group.occupied());
+        var queued = table.get(ids.get(1));
+        assertThrows(IllegalStateException.class, () -> queued.resolve(2L));
+        table.get(ids.getFirst()).resolve(1L);
+        initial = SuspendedResult.fromJson(initial.toJson());
+        initial = SuspendedResult.fromProtoBytes(initial.toProtoBytes());
+        assertTrue(initial.state().getAwaitableTable().dispatchLimits().admitted(ids.get(1)));
+        context.getPolyglotBindings().putMember("resumeState", initial);
+        SuspendedResult next = context.eval("relang", src).asHostObject();
+        var restored = SuspendedResult.fromProtoBytes(next.toProtoBytes());
+        table = restored.state().getAwaitableTable();
+        assertEquals(List.of(ids.get(1)), table.dispatchLimits().groups().getFirst().occupied());
+        table.get(ids.get(1)).resolve(2L);
+        assertFalse(table.dispatchLimits().admitted(ids.get(2)));
+        context.getPolyglotBindings().putMember("resumeState", restored);
+        assertEquals(2L, context.eval("relang", src).asLong());
+        assertTrue(table.get(ids.get(2)).isFailed());
+        assertEquals(1, table.dispatchLimits().groups().size());
     }
 
     @Test

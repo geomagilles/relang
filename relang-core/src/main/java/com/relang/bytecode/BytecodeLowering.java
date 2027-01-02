@@ -547,7 +547,9 @@ final class BytecodeLowering {
                 var input = saveCollection(value, a.receiver);
                 var item = listOperand(a.value);
                 operands.removeLast();
-                body.add(new Binary(result, new BinaryOperator(BinaryKind.APPEND, operatorLocation(a.method)), input, item));
+                var location = operatorLocation(a.method);
+                if (a.method.getText().equals("concurrency")) body.add(new LimitDispatch(result, input, item, location));
+                else body.add(new Binary(result, new BinaryOperator(BinaryKind.APPEND, location), input, item));
             });
             case ExprCatchContext c -> {
                 var value = expression(c.left);

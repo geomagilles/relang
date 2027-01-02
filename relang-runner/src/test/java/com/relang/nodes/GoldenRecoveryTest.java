@@ -107,7 +107,6 @@ class GoldenRecoveryTest {
                 var namespace = ManagedInbox.decode(Files.readAllBytes(dir.resolve("state.inbox"))).getNamespace();
                 var keys = new HashMap<String, String>();
                 var sent = new java.util.ArrayList<String>();
-                var created = new java.util.ArrayList<String>();
                 for (var step : trace) {
                     var request = step.request();
                     if (request.hasCompletion()) {
@@ -125,7 +124,8 @@ class GoldenRecoveryTest {
                     var table = state.getAwaitableTable();
                     var handles = table.getAll().values().stream()
                             .filter(h -> h.operation().kind() == Operation.Kind.REQUEST).toList();
-                    for (var command : step.response().getCommandsList()) created.add(command.getOperationId());
+                    var created = step.response().getState().getOperationsList().stream()
+                            .map(op -> op.getCommand().getOperationId()).toList();
                     var inbox = ManagedInbox.decode(Files.readAllBytes(dir.resolve("state.inbox")));
                     assertEquals(namespace, inbox.getNamespace());
                     var dispatches = new java.util.ArrayList<String>();
@@ -144,10 +144,12 @@ class GoldenRecoveryTest {
                     assertEquals(created, dispatches);
                     assertEquals(created.size(), new HashSet<>(keys.values()).size());
                     assertEquals(created, handles.stream().map(AwaitableHandle::getId).toList());
+                    var admitted = handles.stream().filter(AwaitableHandle::isPending)
+                            .filter(handle -> table.dispatchLimits().admitted(handle.getId())).toList();
                     assertEquals(step.pending().stream().map(command -> command.getOperationId()).toList(),
-                            handles.stream().filter(AwaitableHandle::isPending).map(AwaitableHandle::getId).toList());
+                            admitted.stream().map(AwaitableHandle::getId).toList());
                     assertEquals(step.pending().stream().map(command -> command.getArgument().getLongValue()).toList(),
-                            handles.stream().filter(AwaitableHandle::isPending).map(h -> h.operation().argument()).toList());
+                            admitted.stream().map(h -> h.operation().argument()).toList());
                     for (int i = 0; i < handles.size(); i++) {
                         var handle = handles.get(i);
                         assertEquals(i + 1, handle.sequence());

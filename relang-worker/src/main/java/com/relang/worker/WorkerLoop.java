@@ -438,7 +438,10 @@ public final class WorkerLoop {
                 return reject(connection, execution, input, "Refused worker event");
             }
             var state = position(builder.build(), result);
-            if (result.getCommandsList().stream().anyMatch(command -> !supported(command))) {
+            // Validate queued actions now so an unsupported refill cannot strand a committed batch.
+            if (result.getCommandsList().stream().anyMatch(command -> !supported(command))
+                    || state.getOperationsList().stream().anyMatch(op -> op.getQueued() && !op.getCancellationRequested()
+                    && !supported(op.getCommand()))) {
                 if (childInput) {
                     WorkerChildren.fault(connection, execution, input, request, "UNSUPPORTED_COMMAND");
                     return reject(connection, execution, input, "Unsupported worker command family");
@@ -493,7 +496,7 @@ public final class WorkerLoop {
         var ids = WorkerOutbox.unsent(connection, execution);
         var reserved = WorkerActions.reserved(connection, execution);
         for (var op : state.getOperationsList()) {
-            if (WorkerActions.linked(op)) ids.add(op.getCommand().getOperationId());
+            if (!op.getQueued() && WorkerActions.linked(op)) ids.add(op.getCommand().getOperationId());
             if (!op.getReplyDigest().isEmpty()) reserved.remove(op.getCommand().getOperationId());
         }
         ids.removeAll(reserved);

@@ -168,6 +168,13 @@ queue separately from the durable quarantine for malformed envelopes.
 See [RabbitMQ setup and recovery](../relang-docs/topics/reference-worker.md#delivering-through-rabbitmq)
 and [RFC 033](../development/decisions/033-rabbit-delivery.md).
 
+## Action admission
+
+The [dispatch limit example](../relang-docs/examples/step/dispatch-limit.re)
+creates three handles and admits two actions. Publish only admitted work.
+A free slot can admit a queued action after restart or successful closure.
+An uncertain attempt still owns its slot. See the [recovery contract](../development/decisions/039-dispatch-limits.md).
+
 ## Reproducing worker recovery
 
 Run from the repository root with a working Docker CLI and daemon.

@@ -178,7 +178,7 @@ After successful closure, keep delivering eligible external requests under
 their recorded IDs. Failed, canceled and panicked owners prevent new sends.
 A late receipt never restarts closed workflow code. Check
 `handle.cancellationReason()` for the effective request reason. An empty string
-means no request. The [version 8 snapshot](../development/decisions/027-replay-random.md)
+means no request. The [version 9 snapshot](../development/decisions/039-dispatch-limits.md)
 and journal retain the evidence together. Keep the two files paired with the same build.
 
 The worker commits the next [random draw](../relang-docs/topics/reference-random.md)
@@ -256,3 +256,10 @@ the ledger history. Disk use can grow quadratically with the number of commits.
 Monitor free space and preserve the complete store while readers or copies may
 still reference earlier revisions. [060](../development/versions/060-v01-readiness/plan.md)
 owns storage qualification and safe reclamation across readers, interrupted copies and restarts.
+
+## Action admission
+
+The [dispatch limit example](../relang-docs/examples/step/dispatch-limit.re)
+creates three handles and admits two actions. Publish only admitted work.
+A free slot can admit a queued action after restart or successful closure.
+An uncertain attempt still owns its slot. See the [recovery contract](../development/decisions/039-dispatch-limits.md).

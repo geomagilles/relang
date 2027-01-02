@@ -83,6 +83,26 @@ class RunnerSessionTest {
         return map;
     }
 
+    @Test
+    void dispatchLimitOnlyOffersReservedOperationsAfterReopen() throws Exception {
+        var config = bytes(options("""
+                [1, 2].map { request("echo", it, 1, 1h) }.concurrency(1)
+                42
+                """));
+        var state = call(RunnerSession.open(config), op("start", null));
+        assertEquals(List.of(1L), List.copyOf(pending(state).keySet()));
+        var loaded = new CheckpointStore(temp.resolve("state"), "protobuf").read();
+        var members = loaded.state().getAwaitableTable().dispatchLimits().groups().getFirst().members();
+        var early = poll(state, 0);
+        early.addProperty("operationId", members.getLast());
+        fault(-4, () -> call(RunnerSession.open(config), early));
+        var sent = call(RunnerSession.open(config), poll(state, 0));
+        var next = call(RunnerSession.open(config), reply("success", sent));
+        assertEquals(List.of(2L), List.copyOf(pending(next).keySet()));
+        assertEquals(next, call(RunnerSession.open(config), op("status", null)));
+        assertEquals(RunnerJson.encode(42L), next.get("result").getAsString());
+    }
+
     @ParameterizedTest
     @ValueSource(ints = {0, 1})
     void replaysSharedEchoTraceAfterEachReply(int order) throws Exception {

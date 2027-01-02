@@ -748,7 +748,10 @@ final class WorkflowStore {
             boolean compact = publication == Publication.LOCAL && operation.getFailed()
                     && (operation.getCancellationReason().equals("requested") || ActionBinding.supports(command.getAction()))
                     && !command.hasArgument();
-            check(compact ? operation.getCommand().equals(command) : StepProgram.matchesCommand(operation, command));
+            // Queued commands have their full body in the manifest but no
+            // publishable scheduler command until a later refill.
+            check(compact || operation.getQueued() ? operation.getCommand().equals(command)
+                    : StepProgram.matchesCommand(operation, command));
             var body = blob(command.toByteArray());
             var item = new JsonObject();
             item.addProperty("ordinal", Integer.toString(index));

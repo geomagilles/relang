@@ -151,13 +151,14 @@ public final class StepProtocol {
                 next = program.closePanic(prior, response);
             }
             var commands = new ArrayList<Command>();
-            // The raw response lists even work withdrawn by a same-step failure.
-            // Compare the append-only table so only previously live work needs cancellation.
+            // A previously queued action may be admitted for the first time.
+            // Withdrawing it locally never requires a host cancellation.
             int existing = previous == null ? 0 : previous.getOperationsCount();
             for (int i = 0; i < next.getOperationsCount(); i++) {
                 var operation = next.getOperations(i);
                 var dispatch = operation.getCommand();
-                if (i < existing) {
+                if (operation.getQueued()) continue;
+                if (i < existing && !previous.getOperations(i).getQueued()) {
                     if (operation.getCancellationRequested() && !previous.getOperations(i).getCancellationRequested()) {
                         commands.add(new RequestCancellation(dispatch.getOperationId()));
                     }

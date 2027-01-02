@@ -47,7 +47,7 @@ produce different values.
    can replay the firing from the saved checkpoint. The second draw
    uses position one again and the result stays the same.
 
-Keep the [counter and continuation](reference-state-format.md#worker-snapshot-version-8)
+Keep the [counter and continuation](reference-state-format.md#worker-snapshot-version-9)
 together. Adding a draw earlier in the program changes which positions
 later calls use. Anyone who knows the ID and position can reproduce a
 draw. Never use these values for passwords or access tokens.

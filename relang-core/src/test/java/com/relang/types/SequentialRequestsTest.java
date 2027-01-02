@@ -346,6 +346,14 @@ class SequentialRequestsTest {
     }
 
     @Test
+    void skippedLimitArgumentsDoNotSerializeOuterWork() {
+        var body = "[1,2].map { xs?.concurrency(await start(it) catch 1); it }";
+        warnings(0, "let xs: [*Int]? = none; " + body);
+        warnings(0, "fn f(xs: [*Int]?) { if xs == none { " + body + " } }");
+        warnings(1, "let xs: [*Int]? = [prior]; " + body);
+    }
+
+    @Test
     void nestedReductionSkipsItsSeedForAbsentInputs() {
         warnings(0, "fn f(xs: [Int]?) { if xs == none { xs?.reduce(0) { a, x -> await start(x); a } } }");
         warnings(0, "[1,2].map { let absent: [Int]? = none; absent?.sortedBy { await start(it) catch 0 }; await prior }");

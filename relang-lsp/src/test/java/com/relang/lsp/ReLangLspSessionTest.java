@@ -317,6 +317,7 @@ class ReLangLspSessionTest {
             checkImmediateMap();
             checkImmediatePredicates();
             checkFoldSort();
+            checkDispatchLimits();
             send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", URI)));
             assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
             assertTrue(actions(current).isEmpty());
@@ -383,6 +384,32 @@ class ReLangLspSessionTest {
             assertEquals("let " + entry.getKey() + ": " + entry.getValue(), hover(source.indexOf(entry.getKey()))
                     .getAsJsonObject().getAsJsonObject("contents").get("value").getAsString());
         }
+    }
+
+    private void checkDispatchLimits() throws IOException {
+        var source = Files.readString(Path.of("../relang-textmate/test/dispatch-limit.re")).strip();
+        int version = 190;
+        change(version, source.substring(0, source.length() - 1));
+        assertTrue(diagnostics(version++).getFirst().get("code").getAsString().startsWith("RL1"));
+        change(version, source.replace("concurrency(1)", "concurrency(false)"));
+        assertError(version++, "RL2001", source.lastIndexOf('1'), 5);
+        var late = "let tasks = [request(\"echo\", 1, 1, 1h)]\nawait timer(1s)\ntasks.concurrency(1)";
+        var helper = "fn start(x: Int) { let h = request(\"echo\", x, 1, 1h); await timer(1s); h }";
+        for (var code : java.util.List.of("RL2032", "RL2033")) {
+            boolean committed = code.equals("RL2032");
+            change(version, committed ? late : helper + "\n[1, 2].map { start(it) }.concurrency(1)");
+            var issues = diagnostics(version++);
+            assertEquals(1, issues.size(), issues.toString());
+            var warning = issues.getFirst();
+            assertEquals(code, warning.get("code").getAsString());
+            assertEquals(2, warning.get("severity").getAsInt());
+            assertEquals(committed ? range(2, 6, 11) : range(0, helper.indexOf("await"), 5), warning.get("range"));
+            assertTrue(actions(warning).isEmpty());
+        }
+        change(version, source);
+        assertTrue(diagnostics(version).isEmpty());
+        assertEquals("let limited: [*Int]", hover(source.indexOf("limited")).getAsJsonObject()
+                .getAsJsonObject("contents").get("value").getAsString());
     }
 
     private void checkFoldSort() throws IOException {

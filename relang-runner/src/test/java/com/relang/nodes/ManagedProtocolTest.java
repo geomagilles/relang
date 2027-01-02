@@ -55,9 +55,14 @@ class ManagedProtocolTest {
                 var state = snapshot(worker(code, store).run(null));
                 var execution = state.getHeader().getExecutionId();
                 Confirmed previous = null;
+                int registered = 0;
                 for (var step : scenario.trace(i, execution)) {
-                    var commands = step.response().getCommandsList().stream().map(d ->
+                    // The managed journal registers even queued work at creation.
+                    // Step dispatches are emitted only when a slot is reserved.
+                    var operations = step.response().getState().getOperationsList();
+                    var commands = operations.stream().skip(registered).map(op -> op.getCommand()).map(d ->
                             new Dispatch(d.getOperationId(), d.getAction(), d.getArgument(), new Managed("v1", 1, 10100))).toList();
+                    registered = operations.size();
                     var reply = step.request().getCompletion();
                     var host = worker(code, store);
                     if (step.request().hasStart()) {

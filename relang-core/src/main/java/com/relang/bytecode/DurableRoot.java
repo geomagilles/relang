@@ -80,6 +80,13 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
     }
 
     @Operation
+    public static final class LimitDispatch {
+        @Specialization static Object run(BytecodeProgram program, Object targets, Object limit, SourceSection location) {
+            return program.handles().concurrency(targets, limit, location);
+        }
+    }
+
+    @Operation
     public static final class CancelWork {
         @Specialization static Object run(BytecodeProgram program, Object targets) {
             program.handles().cancel(targets);

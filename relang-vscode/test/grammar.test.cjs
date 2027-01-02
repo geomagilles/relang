@@ -243,6 +243,10 @@ test('TextMate assigns scopes for ReLang tokens in context', async () => {
         expect('items.' + method, method, 'variable.other');
         expect('if ' + method + ' { 1 }', method, 'variable.other');
     }
+    const limits = fs.readFileSync(path.join(shared, 'test/dispatch-limit.re'), 'utf8').trim();
+    expect(limits, 'concurrency', 'entity.name.function.call');
+    expect('tasks?.concurrency(2)', 'concurrency', 'entity.name.function.call');
+    expect('tasks.concurrency', 'concurrency', 'variable.other');
     const foldSort = fs.readFileSync(path.join(shared, 'test/fold-sort.re'), 'utf8').trim();
     for (const method of ['reduce', 'sorted', 'sortedBy']) {
         expect(foldSort, method, 'entity.name.function.call');

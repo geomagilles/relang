@@ -13,6 +13,20 @@ returns 3 for that command, so the program finishes with 6. A transition
 can emit several commands. Commit the state and the entire batch before
 running effects. Deliver one completion at a time.
 
+## Dispatch admission
+
+With a [batch limit](reference-operations.md#limiting-a-batch-of-actions),
+publish only the commands returned by each step. A queued operation already
+has an ID in the state. Wait for its command before delivering it.
+
+<code-block lang="text" src="../examples/step/dispatch-limit.re"/>
+
+At 150 ms the reply for 3 admits the request for 5. Both finish before
+the reply for 7. The result still starts with 7. Commit the new commands
+even when a late settlement refills a successfully closed owner.
+
+## Selecting a command
+
 Use [`wait`](reference-awaitables.md#selecting-a-handle-or-reading-its-result)
 to select the original dispatch handle. The host below delivers one
 reply to command 0. Reading the selected handle with `await` returns

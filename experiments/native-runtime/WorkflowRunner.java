@@ -50,7 +50,7 @@ import java.util.function.Consumer;
  * No native handle or deployment path is persisted.
  */
 public final class WorkflowRunner implements AutoCloseable {
-    static final int SNAPSHOT_FORMAT = 6;
+    static final int SNAPSHOT_FORMAT = 7;
     private static final String DEFAULT_BINDINGS = "echo(T):T@1;fail(String):Failure@1;external(String,T):T@1;"
             + ActionBinding.version("payments.charge") + ";" + ActionBinding.version("http.get");
 
@@ -313,6 +313,7 @@ public final class WorkflowRunner implements AutoCloseable {
         var saved = admitted.saved();
         var previous = admitted.response();
         var operation = operation(previous, completion.getOperationId());
+        if (operation.getQueued()) throw new IllegalArgumentException("Action has not been admitted");
         if (local && !locallyEligible(id, completion.getOperationId(), nowMillis)) {
             throw new IllegalStateException("Local command is no longer available");
         }
@@ -614,7 +615,7 @@ public final class WorkflowRunner implements AutoCloseable {
         var builder = control.toBuilder();
         uncertain(state, journal).forEach(builder::addUncertainOperationIds);
         state.getOperationsList().stream()
-                .filter(op -> op.getReplyDigest().isEmpty() && !op.getCancellationRequested())
+                .filter(op -> !op.getQueued() && op.getReplyDigest().isEmpty() && !op.getCancellationRequested())
                 .map(StepOperation::getCommand)
                 // The current tick settles due actions before guest code can cancel them.
                 .filter(cmd -> tick == null || !cmd.hasDeadlineMillis() || cmd.getDeadlineMillis() > tick.getFiredAt())
@@ -759,7 +760,7 @@ public final class WorkflowRunner implements AutoCloseable {
         var key = op.getCommand().getOperationId();
         var status = journal.getPublicationOrDefault(key, Publication.UNSENT);
         var resolved = !op.getReplyDigest().isEmpty();
-        var eligible = !admitted.response().getState().getReconciliationReady()
+        var eligible = !op.getQueued() && !admitted.response().getState().getReconciliationReady()
                 && status == Publication.UNSENT && !resolved && retryReady(journal, op.getCommand(), now) && (!op.getCommand().hasDeadlineMillis()
                 || op.getCommand().getDeadlineMillis() > now)
                 && journal.getFault().isEmpty() && !admitted.response().getState().hasPanic()
@@ -931,6 +932,9 @@ public final class WorkflowRunner implements AutoCloseable {
             var key = op.getCommand().getOperationId();
             var attempt = latest.get(key);
             var publication = journal.getPublicationOrDefault(key, Publication.UNSENT);
+            if (op.getQueued() && (attempt != null || publication != Publication.UNSENT)) {
+                throw new IOException("Queued action has publication evidence");
+            }
             if ((publication == Publication.SENDING || publication == Publication.SENT) && attempt == null
                     || attempt != null && !attempt.hasFencedAt() && (publication == Publication.UNSENT || publication == Publication.LOCAL)
                     || attempt != null && attempt.hasFencedAt() && !receipts.contains(key)
@@ -957,7 +961,7 @@ public final class WorkflowRunner implements AutoCloseable {
                     publication == Publication.LOCAL && op.getReplyDigest().isEmpty()) {
                 throw new IOException("Invalid publication status");
             }
-            if (publication != Publication.ACKNOWLEDGED && publication != Publication.LOCAL
+            if (!op.getQueued() && publication != Publication.ACKNOWLEDGED && publication != Publication.LOCAL
                     && !(response.getState().hasPanic() && publication == Publication.UNSENT
                     && op.getCancellationRequested())) {
                 if (outstanding >= response.getCommandsCount()
@@ -985,6 +989,7 @@ public final class WorkflowRunner implements AutoCloseable {
                 continue;
             }
             var reply = queued.getCompletion();
+            if (operation(response, reply.getOperationId()).getQueued()) throw new IOException("Reply for queued action");
             if (!queued.getCorrectable().isEmpty()) {
                 var op = operation(response, reply.getOperationId());
                 if (queued != journal.getInbox(0) || !queued.getLocal() || !queued.getCorrectable().equals("INVALID_VALUE")
@@ -1298,7 +1303,7 @@ public final class WorkflowRunner implements AutoCloseable {
                     }
                     journal.addConsumed(item).removeInbox(0);
                     var evidence = StepResponse.newBuilder().setState(state).addSettledActions(reply).build();
-                    var result = previous.toBuilder().setState(moduleValidator(saved.moduleId()).settleClosed(state, evidence)).build();
+                    var result = settleArchived(saved.moduleId(), previous, evidence);
                     return () -> save(id, saved.startedWith(), admitted.pin(), saved.moduleId(), result, journal);
                 }
                 journal.addDiagnostics(next.getResourceLimit()).addBlockers("ResourceLimit");
@@ -1351,7 +1356,8 @@ public final class WorkflowRunner implements AutoCloseable {
                     && ActionBinding.supports(op.getCommand().getAction());
             boolean withdrawn = op.getCancellationReason().equals("requested")
                     && (i >= state.getOperationsCount() || !state.getOperations(i).getCancellationRequested());
-            if ((localError || withdrawn) && !op.getReplyDigest().isEmpty()) {
+            boolean expiredInQueue = i < state.getOperationsCount() && state.getOperations(i).getQueued();
+            if ((localError || withdrawn || expiredInQueue) && !op.getReplyDigest().isEmpty()) {
                 var key = op.getCommand().getOperationId();
                 if (journal.getPublicationOrDefault(key, Publication.UNSENT) != Publication.UNSENT || !op.getFailed()) {
                     throw new IOException("Invalid withdrawal");
@@ -1395,10 +1401,10 @@ public final class WorkflowRunner implements AutoCloseable {
                 withdrawn.add(state.getTimers(i).getCommand().getOperationId());
             }
         }
-        var batch = next.toBuilder().clearSettledActions().clearSettledTimer().clearSettledSignal()
+        var batch = mergeCommands(next.toBuilder().clearSettledActions().clearSettledTimer().clearSettledSignal()
                 .clearWithdrawnTimerIds().addAllWithdrawnTimerIds(withdrawn)
-                .clearTimers().addAllTimers(timers).clearCommands().addAllCommands(outstanding)
-                .addAllCommands(next.getCommandsList()).build();
+                .clearTimers().addAllTimers(timers).clearCommands().addAllCommands(outstanding),
+                next.getCommandsList());
         return () -> {
             checkOpen();
             var current = store.read(id).journal();
@@ -1408,6 +1414,22 @@ public final class WorkflowRunner implements AutoCloseable {
             }
             return save(id, saved.startedWith(), admitted.pin(), saved.moduleId(), batch, journal);
         };
+    }
+
+    // A refill can admit an older action than one still in the outbox. Keep
+    // original command arguments for settled actions until their acknowledgement.
+    private static StepResponse mergeCommands(StepResponse.Builder batch, List<Dispatch> delta) {
+        if (batch.getCommandsCount() == 0 || delta.isEmpty()) return batch.addAllCommands(delta).build();
+        var order = new HashMap<String, Long>();
+        for (var op : batch.getState().getOperationsList()) order.put(op.getCommand().getOperationId(), op.getOrdinal());
+        var commands = batch.addAllCommands(delta).getCommandsList().stream()
+                .sorted(java.util.Comparator.comparingLong(c -> order.get(c.getOperationId()))).toList();
+        return batch.clearCommands().addAllCommands(commands).build();
+    }
+
+    private StepResponse settleArchived(String moduleId, StepResponse previous, StepResponse evidence) throws IOException {
+        var state = moduleValidator(moduleId).settleClosed(previous.getState(), evidence);
+        return mergeCommands(previous.toBuilder().setState(state), StepProgram.newCommands(previous.getState(), state));
     }
 
     private Execution save(String id, RuntimeId origin, RuntimeId pin, String moduleId, StepResponse response,
@@ -1432,9 +1454,9 @@ public final class WorkflowRunner implements AutoCloseable {
                     }
                 }
                 var ledger = StepResponse.newBuilder().setState(state).addSettledActions(item.getCompletion()).build();
-                state = moduleValidator(moduleId).settleClosed(state, ledger);
+                response = settleArchived(moduleId, response, ledger);
+                state = response.getState();
                 journal.addConsumed(item.toBuilder().clearRetained());
-                response = response.toBuilder().setState(state).build();
             }
         }
         journal.setResponse(response.toByteString()).setWriter(writer)

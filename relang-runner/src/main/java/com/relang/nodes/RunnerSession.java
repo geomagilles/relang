@@ -168,7 +168,10 @@ public final class RunnerSession {
             case "cancel" -> result = worker.submit(current, event);
             case "poll" -> {
                 var handle = request(view, input.operation());
-                if (!handle.isPending() || handle.cancellationRequested()) throw conflict("Request unavailable");
+                if (!handle.isPending() || handle.cancellationRequested()
+                        || !current.state().getAwaitableTable().dispatchLimits().admitted(input.operation())) {
+                    throw conflict("Request unavailable");
+                }
                 if (handle.operation().uncertain()) throw conflict("Reconcile the uncertain attempt before polling");
                 result = worker.beginPoll(current, input.operation());
                 work = input.operation();
@@ -280,7 +283,8 @@ public final class RunnerSession {
         for (var handle : state.getAwaitableTable().getAll().values()) {
             var op = handle.operation();
             if (op.kind() != Operation.Kind.REQUEST || !handle.isPending()) continue;
-            if (!op.uncertain() && (handle.cancellationRequested() || !ManagedTransition.eligible(state, handle))) continue;
+            if (!op.uncertain() && (handle.cancellationRequested() || !ManagedTransition.eligible(state, handle)
+                    || !state.getAwaitableTable().dispatchLimits().admitted(handle.getId()))) continue;
             var key = view.dispatchKeys().get(handle.getId());
             if (key == null) throw storage();
             var item = new JsonObject();

@@ -256,6 +256,7 @@ public final class ModuleLinker {
             case ReLangParser.ExprBinaryContext binary -> binary.op;
             case ReLangParser.AssignmentOperatorContext update -> update.start;
             case ReLangParser.ExprIndexContext access -> access.op;
+            case ReLangParser.ExprAppendContext call when call.method.getText().equals("concurrency") -> call.method;
             case ReLangParser.ExprCastContext cast -> cast.op;
             case ReLangParser.ExprUnwrapContext unwrap -> unwrap.stop;
             default -> null;
