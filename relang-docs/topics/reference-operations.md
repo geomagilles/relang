@@ -180,6 +180,13 @@ the fourth while the first is still pending. The caller collects replies
 in input order and replaces each failure with zero. Two requests to the
 same URL count separately. Repeating a handle counts once.
 
+Does time in the queue count toward the timeout? Yes. Each request's
+timeout starts when you create it. For example, create two requests
+together with a timeout of 5 ms each and a limit of one. If the first
+is still running when both deadlines pass, the second fails with
+`ActionTimedOut` without a provider attempt. Allow enough time for
+both the expected queue wait and the call.
+
 A positive integer larger than the batch is valid. An empty list produces
 no requests and collecting it returns an empty list.
 

@@ -64,3 +64,9 @@ signal handling and queued action validation. The affected checks
 `./gradlew --continue :relang-worker:test verifyExecutionGraph :relang-docs:test :relang-docs:checkExamples` passed with
 181 worker tests and 387 documentation tests. An unsupported queued
 member prevents the first intent from reaching the outbox.
+
+[Claude review](https://github.com/geomagilles/relang/pull/138#discussion_r5120378517)
+identified missing queue timeout guidance. The guide now explains the two
+5 ms deadlines. Independent recheck and
+`./gradlew --continue :relang-docs:test :relang-docs:checkExamples :relang-core:test --tests '*.StepDispatchLimitTest.clockCanExpireAQueuedActionWithoutEverAdmittingIt'`
+passed.
