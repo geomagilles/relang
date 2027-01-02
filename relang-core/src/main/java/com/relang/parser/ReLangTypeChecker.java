@@ -2932,8 +2932,18 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             types.put(first, accumulator);
             var accumulatorSite = sourceRangeFromToken(id, id.getText());
             currentScope.defineParameter(id.getText(), accumulator, accumulatorSite);
-            if (first.typeRef() == null) inheritBindingOrigins(accumulatorSite, ctx.initial);
-            expectObjects(body.statement().getLast(), accumulator);
+            var last = body.statement().getLast();
+            if (first.typeRef() == null) {
+                inheritBindingOrigins(accumulatorSite, ctx.initial);
+                // The next iteration reads the previous result. Only literal
+                // resets prove that an empty component stays empty.
+                if (mixedBindings.containsKey(accumulatorSite)) {
+                    var written = branchResults(last).stream().map(this::resetOrigins)
+                            .reduce(EmptyParts::common).orElse(EmptyParts.Leaf.REPEATED);
+                    mixedBindings.merge(accumulatorSite, written, EmptyParts::common);
+                }
+            }
+            expectObjects(last, accumulator);
         }
         currentScope.defineParameter(name, element, declaration);
         if (hasUnknownValue(element)) {
@@ -2961,6 +2971,15 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 }
                 var result = navigationResult(ctx.op, accumulator);
                 inheritLegacyDynamic(ctx, result, List.of(ctx.initial, body));
+                listSource(ctx, ctx.initial);
+                if (!nonCompleting.contains(body)) {
+                    listSource(ctx, value);
+                    // A concrete body result can fill a component that was
+                    // empty in the seed, even when the result has no unknowns.
+                    if (mixedValues.containsKey(ctx)) {
+                        mixedValues.merge(ctx, assignedContext(accumulator, mapped), EmptyParts::common);
+                    }
+                }
                 return result;
             }
             if (!nonCompleting.contains(body)) {

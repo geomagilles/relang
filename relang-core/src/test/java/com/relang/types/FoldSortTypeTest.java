@@ -66,6 +66,32 @@ class FoldSortTypeTest {
     }
 
     @Test
+    void populatedAccumulatorComponentsCannotRecoverAHiddenHandleSource() {
+        var prelude = """
+                type Clock = Awaitable<Timestamp, *Timestamp>
+                let hidden: *Timestamp = timer(1s)
+                let seed = ([] & (await request("echo", 0, 1, 10s) catch 0))
+                let typed: [Clock] & Int = seed
+                """;
+        rejects("RL2001", "xs", prelude + """
+                [1, 2].reduce(seed) { a, x ->
+                    let (xs & n) = a
+                    let restored: [Clock] = xs
+                    ([hidden] & n)
+                }
+                """);
+        var filled = "[1].reduce(seed) { a, x -> ([hidden] & 0) }";
+        rejects("RL2001", filled, prelude + "let out: [Clock] & Int = " + filled);
+        check(prelude + """
+                let out: [Clock] & Int = [1, 2].reduce(seed) { a, x ->
+                    let (xs & n) = a
+                    let restored: [Clock] = xs
+                    ([] & 0)
+                }
+                """);
+    }
+
+    @Test
     void missingSeedDoesNotCascadeIntoAccumulatorDiagnostics() {
         var failure = assertThrows(ReLangTypeCheckException.class, () ->
                 check("[1].reduce(missing) { a, x -> let n: Int = a; n + x }"));
