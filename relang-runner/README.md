@@ -8,7 +8,7 @@ a separate managed API. The step entry points still use core directly.
 
 ```sh
 ./gradlew :relang-runner:installDist
-bin=./relang-runner/build/install/relang-core/bin/relang-core
+bin=./relang-runner/build/install/relang/bin/relang
 "$bin" examples/order.re --state-out run.pb --state-format protobuf --trace \
   --input '{"executionId":"order-1","eventId":"start","timestamp":1000,"type":"Start"}'
 ```
@@ -83,8 +83,8 @@ Use a single writable copy. Copying a checkpoint to a new path with the CLI pres
 and command namespace but the locks on the two paths are independent.
 
 For a [read-only summary](../relang-docs/topics/reference-cli.md#inspecting-a-checkpoint),
-run `relang-core --inspect-state run.pb --state-format protobuf` from the JVM
-distribution or use `relang` in place of `relang-core` with the native interpreter.
+run `relang --inspect-state run.pb --state-format protobuf` from the JVM
+distribution or the native interpreter.
 Omit the format for JSON. This requires a committed checkpoint,
 its journal and the blob directory. A pending timer stays pending. Use
 `operationId` to match outstanding work or history to a trace.

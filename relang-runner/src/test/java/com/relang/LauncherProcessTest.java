@@ -373,8 +373,31 @@ class LauncherProcessTest {
     }
 
     @Test
+    void installedStepLauncherRequiresOneEventAndWritesOnlyTheFrame() throws Exception {
+        var launcher = Path.of(System.getProperty("relang.install"), "bin", "relang-step");
+        var file = Files.writeString(temp.resolve("echo.re"), "await dispatch(\"echo\", 41)");
+        var request = Files.write(temp.resolve("start.rls3"),
+                StepWire.request(StepRequest.newBuilder().setStart("job").build()));
+        var stdout = temp.resolve("response.rls3");
+        var stderr = temp.resolve("errors.txt");
+        var process = new ProcessBuilder(launcher.toString(), file.toString(), "--request", request.toString())
+                .redirectOutput(stdout.toFile()).redirectError(stderr.toFile()).start();
+        assertEquals(0, process.waitFor(), Files.readString(stderr));
+        var response = StepWire.response(Files.readAllBytes(stdout));
+        assertEquals(1, response.getCommandsCount());
+        assertEquals("echo", response.getCommands(0).getAction());
+        var missing = new ProcessBuilder(launcher.toString(), file.toString())
+                .redirectOutput(stdout.toFile()).redirectError(stderr.toFile()).start();
+        assertEquals(1, missing.waitFor());
+        assertEquals(0, Files.size(stdout));
+        assertTrue(Files.readString(stderr).contains("--request"));
+    }
+
+    @Test
     void installedLauncherRunsFromARelocatedDistribution() throws Exception {
         var installation = Path.of(System.getProperty("relang.install"));
+        assertFalse(Files.exists(installation.resolve("bin/relang-core")));
+        assertFalse(Files.exists(installation.resolve("bin/relang-core.bat")));
         var moved = temp.resolve("relocated runner");
         try (var files = Files.walk(installation)) {
             for (var file : files.toList()) {
@@ -383,7 +406,7 @@ class LauncherProcessTest {
         }
         var file = Files.writeString(temp.resolve("sum.re"), "1 + 2;");
         var log = temp.resolve("installed.log");
-        var process = new ProcessBuilder(moved.resolve("bin/relang-core").toString(), file.toString())
+        var process = new ProcessBuilder(moved.resolve("bin/relang").toString(), file.toString())
                 .directory(temp.toFile()).redirectErrorStream(true).redirectOutput(log.toFile()).start();
         if (!process.waitFor(30, TimeUnit.SECONDS)) {
             process.destroyForcibly();

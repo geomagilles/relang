@@ -7,7 +7,7 @@ description: Implement or test the ReLang reference host that executes commands 
 
 Start with event-driven execution in `relang-core/README.md` and the prototype in `experiments/native-runtime/README.md`. Inspect the engine boundary, command types, event contract and snapshot semantics. Distinguish CLI file launchers from a host that drives execution. The [managed runner](../../../relang-runner/README.md) owns `DurableWorker`, the file launcher, checkpoint storage and publication. Keep language evaluation inside core.
 
-Use `./gradlew :relang-runner:run` for the JVM launcher or `./gradlew :relang-runner:installDist` for `relang-runner/build/install/relang-core/bin/relang-core`. For managed recovery keep the checkpoint and `<checkpoint>.inbox` together with the matching runtime build, source and bindings. Check the original emission time on replay, stable `Request.commandKey()` across attempts and provider evidence before retrying an uncertain send.
+Use `./gradlew :relang-runner:run` for the JVM launcher or `./gradlew :relang-runner:installDist` for `relang-runner/build/install/relang/bin/relang`. For managed recovery keep the checkpoint and `<checkpoint>.inbox` together with the matching runtime build, source and bindings. Check the original emission time on replay, stable `Request.commandKey()` across attempts and provider evidence before retrying an uncertain send.
 
 Compare `StepProgramTest` and the prototype runner tests. A raw `StepResponse` lists newly emitted commands. `WorkflowRunner` returns outstanding unacknowledged commands, including earlier ones. Publish durably before acknowledging. Test duplicate replies and the crash window before acknowledgement.
 

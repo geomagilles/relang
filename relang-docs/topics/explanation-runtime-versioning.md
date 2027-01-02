@@ -5,7 +5,7 @@ runtime finish the order? Start by identifying what saved the execution.
 
 | How you run the program | Where to look | What can resume it |
 |---|---|---|
-| The JVM launcher `relang-core`, the native interpreter `relang`, an executable built by `relangc`, or a host using `DurableWorker` | A JSON or Protobuf checkpoint, sibling `.inbox` journal and `.blobs` directory | A worker with the matching build, source and bindings |
+| The JVM or native launcher `relang`, an executable built by `relangc`, or a host using `DurableWorker` | A JSON or Protobuf checkpoint, sibling `.inbox` journal and `.blobs` directory | A worker with the matching build, source and bindings |
 | The `WorkflowRunner` prototype in `experiments/native-runtime` | A store directory containing `runtimes/`, `modules/` and `executions/` | The last-used shared library or a compatible higher patch, with the original compiled module, language identity and action signatures |
 
 The next section covers the portable ReLang v0.1 rules. The worker and native

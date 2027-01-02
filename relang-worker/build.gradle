@@ -1,5 +1,6 @@
 plugins {
     id 'java-library'
+    id 'application'
 }
 
 dependencies {
@@ -16,9 +17,16 @@ dependencies {
 }
 
 test {
+    dependsOn installDist
+    inputs.dir(installDist.destinationDir)
+    systemProperty 'relang.worker.install', installDist.destinationDir
     inputs.file(rootProject.file("conformance/events/queued/program.re"))
     inputs.file(rootProject.file("conformance/events/immediate-map/program.re"))
     doFirst {
         systemProperty 'relang.test.classpath', classpath.asPath
     }
+}
+
+application {
+    mainClass = 'com.relang.worker.WorkerLauncher'
 }

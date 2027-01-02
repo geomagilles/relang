@@ -156,7 +156,7 @@ Run these commands from the repository root. Start with the
 
 ```bash
 ./gradlew :relang-runner:installDist
-bin=./relang-runner/build/install/relang-core/bin/relang-core
+bin=./relang-runner/build/install/relang/bin/relang
 "$bin" examples/hello.re
 ```
 
@@ -230,7 +230,7 @@ to select a free local port. The default is 4711.
 
 ```sh
 ./gradlew :relang-runner:installDist
-relang-runner/build/install/relang-core/bin/relang-core --inspect --inspect.port 0 program.re
+relang-runner/build/install/relang/bin/relang --inspect --inspect.port 0 program.re
 ```
 
 The native launcher accepts `relang --inspect program.re`.
@@ -366,7 +366,7 @@ Only the reply to 7 issues 700. Both reply orders finish with 705. See
 and [RFC 008](../development/decisions/008-unified-execution.md).
 
 For one event per process, run
-`relang-core --step request.pb conformance/events/queued/program.re > response.pb`
+`relang-step --request request.pb conformance/events/queued/program.re > response.pb`
 from the repository root with a binary `StepRequest`. An accepted transition
 returns exit code 0 and a binary `StepResponse`, even at suspension.
 Commit state and commands together before dispatch. Preserve the previous

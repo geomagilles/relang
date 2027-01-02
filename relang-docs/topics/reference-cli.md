@@ -1,6 +1,11 @@
 # File launcher reference
 
-The JVM distribution provides `relang-core`. The native interpreter is named `relang`.
+The JVM and native interpreters both use `relang` for one script execution.
+The JVM distribution also includes `relang-step` for [one Core event](reference-cli.md#one-event-per-process).
+Install [relang-worker](reference-worker.md#queue-worker-command) separately for queue consumption.
+For crash recovery of one execution, start with `--input` and `--state-out`.
+Retain the checkpoint, journal and blobs together. A plain invocation without
+a state path does not persist the run.
 With no arguments the JVM launcher starts an interactive session.
 
 ```text
@@ -39,16 +44,16 @@ are alternatives if `start.json` contains the displayed object. Use
 `order.re` from the [shipping example](tutorial-execution-control.md).
 
 ```bash
-relang-core order.re --input start.json --state-out run.json --trace 2>start.trace
-relang-core order.re --input '{"executionId":"order-1","eventId":"start","timestamp":1000,"type":"Start"}' --state-out run.json --trace 2>start.trace
+relang order.re --input start.json --state-out run.json --trace 2>start.trace
+relang order.re --input '{"executionId":"order-1","eventId":"start","timestamp":1000,"type":"Start"}' --state-out run.json --trace 2>start.trace
 ```
 
 For the next invocation use the [timer walkthrough](howto-suspend-resume.md#continue-in-another-process)
 to create `event.json`. Both forms below deliver the same event.
 
 ```bash
-relang-core order.re --state-in run.json --event event.json --state-out run.json
-relang-core order.re --state-in run.json --event "$(cat event.json)" --state-out run.json
+relang order.re --state-in run.json --event event.json --state-out run.json
+relang order.re --state-in run.json --event "$(cat event.json)" --state-out run.json
 ```
 
 A leading `{` after whitespace selects inline JSON. A malformed object
@@ -131,16 +136,15 @@ separately. The same rule applies to accepting and matching a signal.
 ## Inspecting a checkpoint
 
 Use the JVM launcher or the native interpreter to see why an execution
-is waiting without waking it. For the native interpreter, replace
-`relang-core` with `relang`. Compiled standalone programs do not accept
+is waiting without waking it. Compiled standalone programs do not accept
 this option.
 
 Run the first command for the [shipping example](howto-suspend-resume.md#check-the-saved-timer).
 Use the second for a checkpoint saved as Protobuf.
 
 ```bash
-relang-core --inspect-state run.json
-relang-core --inspect-state run.pb --state-format protobuf
+relang --inspect-state run.json
+relang --inspect-state run.pb --state-format protobuf
 ```
 
 Supply the checkpoint path without a source file. The default encoding is
@@ -310,8 +314,12 @@ given a binary start request in `request.rls3`, run the queued echo case from th
 repository root.
 
 ```bash
-relang --step request.rls3 conformance/events/queued/program.re > response.rls3
+relang-step conformance/events/queued/program.re --request request.rls3 > response.rls3
 ```
+
+The JVM command requires a request and never starts a REPL. The native
+and JVM interpreters also accept `relang --step request.rls3 FILE`.
+The caller persists the response, dispatches commands and supplies the next event.
 
 This implementation-specific mode uses [the step protocol](https://github.com/geomagilles/relang/blob/specs/relang-core/src/main/proto/step.proto).
 Frame each protobuf message with the four ASCII bytes `RLS3` and a four-byte big-endian

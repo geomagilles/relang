@@ -12,6 +12,47 @@ the returned commands. The database worker adds an outbox entry at
 admission, even when the handle was committed in an earlier transition.
 The original deadline also applies to a queued action.
 
+## Queue worker command
+
+Build from the repository root and submit the order example to SQLite.
+Start a listener in the foreground. Stop it with Ctrl+C and repeat the
+`run` command to recover. Use another terminal for inspection.
+
+```bash
+./gradlew :relang-worker:installDist
+worker=./relang-worker/build/install/relang-worker/bin/relang-worker
+"$worker" start examples/order.re --id order-1 --database sqlite:orders.db
+"$worker" run examples/order.re --database sqlite:orders.db
+```
+
+```bash
+./relang-worker/build/install/relang-worker/bin/relang-worker inspect order-1 --database sqlite:orders.db
+```
+
+The result is `long_value: 42`. Inspection requires a committed revision
+and never advances it. The listener scans deadlines and enqueues explicit
+`TimerFired` inputs. Use `--once` to poll once and exit, even if execution
+is still pending. Repeating a start with the same ID retries that start.
+
+Use the same trusted program, database and queue settings for every
+process. Use `--root` and `--entry` for module selection. Keep a dedicated
+database and destinations per deployment. The default destination names
+are `relang_events` and `relang_commands`. Replace `relang` with
+`--prefix NAME` on both start and run. Use a lowercase letter followed
+by up to 37 lowercase letters, digits or underscores.
+
+| Database option | Queue option | Connection settings |
+| --- | --- | --- |
+| `--database sqlite:PATH` | `--queue sqlite` (default) | Local file |
+| `--database postgresql` | `--queue pgmq` (default) | Set `RELANG_POSTGRES_URL` to a JDBC URL with credentials and install PGMQ |
+| `--database postgresql` | `--queue kafka` | Also set `RELANG_KAFKA_BOOTSTRAP` and provision the topics. Each group uses its topic name. |
+| `--database postgresql` | `--queue rabbitmq` | Also set `RELANG_RABBITMQ_URI` |
+
+By default an external action handler consumes commands and publishes
+correlated events. For an echo-only demonstration add `--echo` to
+`run`. It consumes the command queue itself. Do not mix this option with
+other action types. Linked providers require the Java integration below.
+
 ## Loading and validating
 
 Compile a script with `com.relang.bytecode.StepProgram.compile(source)`.

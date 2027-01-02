@@ -50,11 +50,26 @@ build dependencies on first use.
 git clone https://github.com/geomagilles/relang.git
 cd relang
 ./gradlew :relang-runner:installDist
-bin=./relang-runner/build/install/relang-core/bin/relang-core
+bin=./relang-runner/build/install/relang/bin/relang
 "$bin" examples/hello.re
 ```
 
 You should see `Result: Hello, ReLang!`. Run `"$bin"` alone to open the REPL.
+
+### Choose a command
+
+| Command | Responsibility |
+| --- | --- |
+| `relang` | Run one script. Use managed state for recovery across crashes. |
+| `relang-step` | Apply [one explicit Core event](relang-docs/topics/reference-cli.md#one-event-per-process) and return a binary response with state and commands. |
+| `relang-worker` | [Consume queued work](relang-docs/topics/reference-worker.md#queue-worker-command) across processes sharing a database. |
+
+Install the JVM commands from the repository root.
+
+```sh
+./gradlew :relang-runner:installDist :relang-worker:installDist
+export PATH="$PWD/relang-runner/build/install/relang/bin:$PWD/relang-worker/build/install/relang-worker/bin:$PATH"
+```
 
 ### Checkpoint and resume
 

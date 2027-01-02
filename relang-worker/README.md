@@ -11,6 +11,14 @@ See the [JVM worker reference](../relang-docs/topics/reference-worker.md),
 [step messages](../relang-core/src/main/proto/step.proto) and
 [checked byte count trace](../relang-docs/examples/step/byte-count.re).
 
+## Queue listener
+
+Install with `./gradlew :relang-worker:installDist`. Use
+`relang-worker start` to publish a start, `relang-worker run` to
+listen and `relang-worker inspect` to read a committed revision.
+See [commands and backend configuration](../relang-docs/topics/reference-worker.md#queue-worker-command).
+Use `relang` for one managed script or `relang-step` for a single Core request.
+
 ## Choosing an entry point
 
 | Use case | Entry point |

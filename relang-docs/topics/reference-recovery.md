@@ -54,7 +54,7 @@ source, checkpoint and event. For example, repeat the last delivery in
 the [timer walkthrough](howto-suspend-resume.md#continue-in-another-process).
 
 ```bash
-relang-core order.re --state-in run.json --event event.json --state-out run.json --trace
+relang order.re --state-in run.json --event event.json --state-out run.json --trace
 ```
 
 Keep the IDs, timestamp and payload unchanged. If the Start response was
