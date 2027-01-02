@@ -6,13 +6,15 @@
 
 [§6.6](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#66-signals) · [§6.7](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#67-ownership-cancellation-and-observation) · [§9.2](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#92-recovery-by-operation)
 
-**Requires** 093, 086, 087
+**Requires** 093, 108
 
 **Inventory** [HOST, SAVE, STEP, WORK](../../LANGUAGE.md)
 
 ## Scope
 
 Drive child creation, reports and signal matching within the selected root. Persist external waits when there is no local progress. Define how a trusted host supplies explicit typed input to the local inbox.
+
+Drive shared branch, child and signal coordination within the selected root. See [increment 108](../108-runtime-correlations/README.md).
 
 ## Acceptance
 

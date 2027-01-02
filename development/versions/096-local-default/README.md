@@ -14,6 +14,8 @@
 
 Make `relang program.re` create a new durable run and drive it automatically. Accept `--id ID` for a caller-assigned ID. Keep terminal records available for later inspection. Use the same store for resume, list, inspect and cancel.
 
+Run one foreground tree through the embedded worker. Keep `relang-worker` listening for multiple roots. See [increment 109](../109-runtime-worker/README.md).
+
 ## Acceptance
 
 Run a script twice from the same directory while the first run is suspended. Verify separate IDs and outputs. Resume the first by ID after renaming its file. A new invocation never guesses which run to resume.

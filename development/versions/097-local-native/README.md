@@ -14,6 +14,8 @@
 
 Bring the same default and management commands to the native `relang` executable. Keep SQLite and scheduling in the host. Preserve Core, standalone compiler, shared library and managed ABI boundaries.
 
+Package the embedded loop, runner and SQLite adapters independently of broker clients. See [increment 101](../101-runtime-sqlite/README.md).
+
 ## Acceptance
 
 Install the native distribution in a clean directory. Run a timer and configured action, kill the process, remove the source and resume by ID. Compare output, events, list, inspect and cancellation with the JVM.

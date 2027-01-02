@@ -14,6 +14,8 @@
 
 Complete `relang list`, add `relang inspect ID` and correlate `--trace` across start and resume. Separate owner activity from committed lifecycle, waiting reason and surviving obligations.
 
+Expose the last committed status through a read-only local projection. See [increment 109](../109-runtime-worker/README.md).
+
 ## Acceptance
 
 List concurrent runs of one program in stable creation order with ID, program label, creation time and status. Inspect a stopped execution with an overdue timer twice. No timer is queued and no revision, lease or receipt changes.

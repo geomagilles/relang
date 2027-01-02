@@ -6,13 +6,15 @@
 
 [§6.5](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#65-timers-and-deadlines) · [§9.1](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#91-atomic-boundaries) · [§9.2](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#92-recovery-by-operation)
 
-**Requires** 090, 084
+**Requires** 090, 106
 
 **Inventory** [HOST, SAVE, STEP, WORK](../../LANGUAGE.md)
 
 ## Scope
 
 Drive the local scheduler until completion or an external wait. Persist absolute deadlines and turn clock observations into explicit `TimerFired` or deadline `Tick` events, one per Core transition.
+
+Use the shared scheduler for timers and retries. The foreground host handles sleeping and waking. See [increment 106](../106-runtime-scheduling/README.md).
 
 ## Acceptance
 

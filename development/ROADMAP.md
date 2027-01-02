@@ -219,6 +219,46 @@ Keep input order, admission order and winner order distinct. Demonstrate a five-
 | 048 | [Limit a batch of actions](versions/048-dispatch-limit/README.md) | [§6.10](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#610-limiting-action-dispatch) | 039, 041, 042, 045 | Done | [Plan](versions/048-dispatch-limit/plan.md) | [Record](versions/048-dispatch-limit/verification.md) |
 | 049 | [Combine limits across shared graphs](versions/049-overlapping-limits/README.md) | [§6.10](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#610-limiting-action-dispatch) | 048 | Not started | [Plan](versions/049-overlapping-limits/plan.md) | [Record](versions/049-overlapping-limits/verification.md) |
 
+### Shared message-driven runtime
+
+Plan 099–110 against [v0.1 at c3a1ea9](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md). The [088 evidence](versions/088-worker-recovery/verification.md)
+covers the existing database transition and outbox design. Keep those entry points working while
+testing each adapter against a common harness. Switch the distributed host in 109.
+
+- Follow Lemline's [WorkflowCommandHandler](https://github.com/lemline/lemline/blob/5164144630c6494f16c072b6743a430a709db23e/lemline-runner/src/main/kotlin/com/lemline/runner/messaging/commands/WorkflowCommandHandler.kt) for local activities and
+  [MessageHandler](https://github.com/lemline/lemline/blob/5164144630c6494f16c072b6743a430a709db23e/lemline-runner-common/src/main/kotlin/com/lemline/runner/common/messaging/MessageHandler.kt) for publishing before acknowledgement.
+  Follow the [reuse and licensing assessment](versions/076-worker-boundary/reuse.md) when adapting these patterns.
+- Both hosts consume a trusted continuation, give Core one explicit event and commit the resulting
+  position and intents. The consuming worker runs eligible commands through the local runner.
+  Feed the outcome back as an explicit event. Acknowledge only after a durable successor,
+  coordinated wait or terminal result exists. Recover without trusting state supplied by callers.
+- SQLite queues, PostgreSQL with PGMQ, Kafka and RabbitMQ carry the same logical messages.
+  Database queues naturally perform SQL. Broker profiles can use PostgreSQL for synchronization
+  without PGMQ. Avoid a separate workflow checkpoint on every sequential transition.
+- Coordinate shared ownership, future deadlines, retries, branch joins, limits, external signals,
+  children and cancellation where needed. Measure queue operations separately from these writes.
+  Require durable admission and effect evidence wherever transport guarantees are insufficient.
+  A replayed message alone never authorizes repeating an uncertain external call.
+- Before changing contracts, review [compatibility RFCs](decisions/README.md#snapshot-and-runtime-compatibility-rfcs)
+  covering message authority, storage, crash windows and replay. Preserve [§9.1](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#91-atomic-boundaries) and [§9.2](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#92-recovery-by-operation).
+  Keep the existing safe path for any profile until fencing and recovery are demonstrated.
+  Record additional storage and its justification in 110.
+
+| ID | Increment | Source | Requires | Status | Plan | Evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| 099 | [Extract the shared execution loop](versions/099-runtime-boundary/README.md) | [§9.1](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#91-atomic-boundaries) | 088, 049 | Not started | [Plan](versions/099-runtime-boundary/plan.md) | [Record](versions/099-runtime-boundary/verification.md) |
+| 100 | [Carry committed state in trusted continuation messages](versions/100-continuation-envelope/README.md) | [§3.4](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#34-code-and-snapshot-compatibility) | 099 | Not started | [Plan](versions/100-continuation-envelope/plan.md) | [Record](versions/100-continuation-envelope/verification.md) |
+| 101 | [Commit message handoffs in the SQLite queue](versions/101-runtime-sqlite/README.md) | [§9.1](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#91-atomic-boundaries) | 100 | Not started | [Plan](versions/101-runtime-sqlite/plan.md) | [Record](versions/101-runtime-sqlite/verification.md) |
+| 102 | [Transfer continuations atomically through PGMQ](versions/102-runtime-pgmq/README.md) | [§9.1](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#91-atomic-boundaries) | 101 | Not started | [Plan](versions/102-runtime-pgmq/plan.md) | [Record](versions/102-runtime-pgmq/verification.md) |
+| 103 | [Fence continuation publication and offsets on Kafka](versions/103-runtime-kafka/README.md) | [§9.1](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#91-atomic-boundaries) | 101 | Not started | [Plan](versions/103-runtime-kafka/plan.md) | [Record](versions/103-runtime-kafka/verification.md) |
+| 104 | [Recover RabbitMQ deliveries across lost confirmations](versions/104-runtime-rabbit/README.md) | [§9.1](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#91-atomic-boundaries) | 101 | Not started | [Plan](versions/104-runtime-rabbit/plan.md) | [Record](versions/104-runtime-rabbit/verification.md) |
+| 105 | [Execute eligible activities inside the consuming worker](versions/105-runtime-activities/README.md) | [§6.1](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#61-effect-boundary) | 102, 103, 104 | Not started | [Plan](versions/105-runtime-activities/plan.md) | [Record](versions/105-runtime-activities/verification.md) |
+| 106 | [Park waits and delayed retries in coordination storage](versions/106-runtime-scheduling/README.md) | [§6.5](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#65-timers-and-deadlines) | 105 | Not started | [Plan](versions/106-runtime-scheduling/plan.md) | [Record](versions/106-runtime-scheduling/verification.md) |
+| 107 | [Coordinate fan-out, joins and shared dispatch limits](versions/107-runtime-branches/README.md) | [§6.4](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#64-composition) | 105, 049 | Not started | [Plan](versions/107-runtime-branches/plan.md) | [Record](versions/107-runtime-branches/verification.md) |
+| 108 | [Coordinate children, signals and cancellation across workers](versions/108-runtime-correlations/README.md) | [§6.6](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#66-signals) | 106, 107 | Not started | [Plan](versions/108-runtime-correlations/plan.md) | [Record](versions/108-runtime-correlations/verification.md) |
+| 109 | [Run the distributed CLI on the shared runtime](versions/109-runtime-worker/README.md) | [§9.3](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#93-policy-visibility) | 108 | Not started | [Plan](versions/109-runtime-worker/plan.md) | [Record](versions/109-runtime-worker/verification.md) |
+| 110 | [Qualify crash recovery and coordination costs on four transports](versions/110-runtime-qualification/README.md) | [§9.2](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#92-recovery-by-operation) | 109 | Not started | [Plan](versions/110-runtime-qualification/plan.md) | [Record](versions/110-runtime-qualification/verification.md) |
+
 ### Durable local runtime
 
 Plan 089–098 against [v0.1 at c3a1ea9](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md). Command names, UUIDv7 and SQLite are host choices.
@@ -232,7 +272,7 @@ It does not establish a default local runtime. Check the [installed launchers](.
 - Persist the immutable program and recoverable start before publishing the ID and before any effects.
   A restart requires `relang resume ID`. Loading data alone never steps Core.
   Resume drives local work until completion or a documented external blocker.
-- Reuse the worker transition and queue code, with action execution in the runner.
+- Embed the [qualified runtime](versions/110-runtime-qualification/README.md) with SQLite messaging and coordination. Scope each foreground worker to one execution tree.
   [RFC 034](decisions/034-worker-transitions.md) binds one module per deployment.
   Resolve isolation of multiple programs and root-specific scheduling in a reviewed
   [storage RFC](decisions/README.md#snapshot-and-runtime-compatibility-rfcs) before implementation.
@@ -244,12 +284,12 @@ It does not establish a default local runtime. Check the [installed launchers](.
 
 | ID | Increment | Source | Requires | Status | Plan | Evidence |
 | --- | --- | --- | --- | --- | --- | --- |
-| 089 | [Register durable local executions in SQLite](versions/089-local-start/README.md) | [§9.1](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#91-atomic-boundaries) | 088, 075 | Not started | [Plan](versions/089-local-start/plan.md) | [Record](versions/089-local-start/verification.md) |
+| 089 | [Register durable local executions in SQLite](versions/089-local-start/README.md) | [§9.1](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#91-atomic-boundaries) | 110, 075 | Not started | [Plan](versions/089-local-start/plan.md) | [Record](versions/089-local-start/verification.md) |
 | 090 | [Resume by ID with exclusive execution ownership](versions/090-local-resume/README.md) | [§3.4](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#34-code-and-snapshot-compatibility) | 089 | Not started | [Plan](versions/090-local-resume/plan.md) | [Record](versions/090-local-resume/verification.md) |
 | 091 | [List and inspect local executions without advancing them](versions/091-local-observation/README.md) | [§9.4](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#94-runtime-diagnostics) | 090, 073, 072 | Not started | [Plan](versions/091-local-observation/plan.md) | [Record](versions/091-local-observation/verification.md) |
-| 092 | [Drive local timers and deadlines automatically](versions/092-local-timers/README.md) | [§6.5](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#65-timers-and-deadlines) | 090, 084 | Not started | [Plan](versions/092-local-timers/plan.md) | [Record](versions/092-local-timers/verification.md) |
-| 093 | [Run configured actions and reconcile uncertain attempts](versions/093-local-actions/README.md) | [§6.1](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#61-effect-boundary) | 092, 085, 049 | Not started | [Plan](versions/093-local-actions/plan.md) | [Record](versions/093-local-actions/verification.md) |
-| 094 | [Recover child executions and external waits locally](versions/094-local-workflows/README.md) | [§6.6](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#66-signals) | 093, 086, 087 | Not started | [Plan](versions/094-local-workflows/plan.md) | [Record](versions/094-local-workflows/verification.md) |
+| 092 | [Drive local timers and deadlines automatically](versions/092-local-timers/README.md) | [§6.5](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#65-timers-and-deadlines) | 090, 106 | Not started | [Plan](versions/092-local-timers/plan.md) | [Record](versions/092-local-timers/verification.md) |
+| 093 | [Run configured actions and reconcile uncertain attempts](versions/093-local-actions/README.md) | [§6.1](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#61-effect-boundary) | 092, 105 | Not started | [Plan](versions/093-local-actions/plan.md) | [Record](versions/093-local-actions/verification.md) |
+| 094 | [Recover child executions and external waits locally](versions/094-local-workflows/README.md) | [§6.6](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#66-signals) | 093, 108 | Not started | [Plan](versions/094-local-workflows/plan.md) | [Record](versions/094-local-workflows/verification.md) |
 | 095 | [Cancel a running or interrupted execution by ID](versions/095-local-cancel/README.md) | [§6.7](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#67-ownership-cancellation-and-observation) | 094, 091 | Not started | [Plan](versions/095-local-cancel/plan.md) | [Record](versions/095-local-cancel/verification.md) |
 | 096 | [Make SQLite the default for JVM script runs](versions/096-local-default/README.md) | [§9.1](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#91-atomic-boundaries) | 095 | Not started | [Plan](versions/096-local-default/plan.md) | [Record](versions/096-local-default/verification.md) |
 | 097 | [Package the durable runtime for the native interpreter](versions/097-local-native/README.md) | [§3.4](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#34-code-and-snapshot-compatibility) | 096, 064 | Not started | [Plan](versions/097-local-native/plan.md) | [Record](versions/097-local-native/verification.md) |
@@ -389,6 +429,7 @@ These checks belong in the increment that introduces the behavior.
 | 075 | Require an explicit Start and one event per subsequent CLI transition. Check overdue timers, buffered signals and retained inputs never advance on load. |
 | 037–043 | Provide linked actions, timer events in 040 before lost-response tests in 038, then typed signal events in 041 and child creation and reports in 042. Repeat managed tests through the external runner at each extension. |
 | 076–088 | Compare committed traces under redelivery, restart and competing consumers across SQLite, PGMQ, Kafka and RabbitMQ. |
+| 099–110 | Compare committed traces, provider effects and coordination costs under redelivery and process loss on all four transports. |
 | 089–098 | Compare new starts, source-free resume, read-only queries and durable cancellation across process loss. Verify automatic action and timer events on JVM and native installations. |
 | 045–055 | Restore traversal progress, reservations, winner identities and corrections in each affected format. Test warning and silence pairs over CLI and LSP, including transitive effects. |
 | 074 | Compare recorded and recomputed outcomes with publishers disconnected. Reject incomplete or incompatible histories. |

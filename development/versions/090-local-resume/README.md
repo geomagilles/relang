@@ -14,6 +14,8 @@
 
 Implement `relang resume ID` against the stored module and entry, including a committed start that has yet to run. Restore the exact input position and drive only that root and its owned work. Surface a durable waiting state until the relevant handler is available.
 
+Resume the selected tree from its eligible continuation or parked wait. The catalog locates the run without maintaining a parallel checkpoint. See [increment 100](../100-continuation-envelope/README.md).
+
 ## Acceptance
 
 Delete the source and imports after suspension. Restart from another process by ID, preserving arguments and partially evaluated operands. Race two resumes. Only one can drive the execution. Kill the owner and recover with no lost or repeated transition.

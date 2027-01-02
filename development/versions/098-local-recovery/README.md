@@ -14,6 +14,8 @@
 
 Qualify the installed local commands end to end on fresh stores. Compare uninterrupted and killed runs with the same committed event order through the direct step API and queue worker.
 
+Extend shared recovery qualification with installed CLI lifecycle and ownership checks. See [increment 110](../110-runtime-qualification/README.md).
+
 ## Acceptance
 
 Run two IDs of one script plus a different program in one local store. Force process loss at registration, claim, send, receipt, timer, child report, cancellation and terminal output. Remove the source. List, inspect and resume each ID independently.

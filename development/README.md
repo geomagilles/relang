@@ -8,8 +8,8 @@
 | Which execution decision applies? | [RFC 008](decisions/008-unified-execution.md) is accepted for 061–063. [RFC 009](decisions/009-native-runner.md) amends the native library dependency for 064. |
 | What follows 088? | [049 — Combine limits across shared graphs](versions/049-overlapping-limits/README.md). |
 | Where is cross-transport traversal recovery tested? | [Worker increments 076–088](ROADMAP.md#worker-and-messaging) cover SQLite, PostgreSQL/PGMQ, Kafka and RabbitMQ. [088](versions/088-worker-recovery/plan.md) owns the 045 redelivery regression. |
-| What follows 049? | [089–098 — Durable local runtime](ROADMAP.md#durable-local-runtime) precede 050. SQLite by default, recovery by execution ID, automatic actions and timers, listing, inspection and cancellation are planned. |
-| How far does the plan go? | [95 increments after 000](ROADMAP.md#reading-the-sequence), through [060 — v0.1 readiness](versions/060-v01-readiness/README.md). |
+| What follows 049? | [099–110 — Shared message-driven runtime](ROADMAP.md#shared-message-driven-runtime), then [089–098 — Durable local runtime](ROADMAP.md#durable-local-runtime), before 050. SQLite by default, recovery by execution ID, automatic actions and timers, listing, inspection and cancellation are planned. |
+| How far does the plan go? | [107 increments after 000](ROADMAP.md#reading-the-sequence), through [060 — v0.1 readiness](versions/060-v01-readiness/README.md). |
 | Which decisions are pending? | [056–058](ROADMAP.md#decisions-needed-for-full-compensation) need rules for overlapping registrations, winning selections and late child effects. They block full readiness. [074](versions/074-offline-replay/README.md) also requires a reviewed history RFC. |
 | Last full verification | [2027-01-02, macOS arm64](versions/088-worker-recovery/verification.md) |
 | Current functional compliance | [20 behavior families](COMPLIANCE.md). All required local suites passed. Direct evidence varies by host. |
