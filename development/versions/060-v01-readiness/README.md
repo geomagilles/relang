@@ -8,7 +8,7 @@
 
 Use the [issue 91 update](../../ROADMAP.md#decisions-from-issue-91) for the current grammar, assignment and diagnostic rules.
 
-**Requires** 056, 057, 058, 059, 074
+**Requires** 056, 057, 058, 059, 074, 098
 
 **Inventory** [HOST, WORK, STEP, DIAG, EDIT](../../LANGUAGE.md)
 

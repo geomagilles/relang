@@ -1,0 +1,8 @@
+# 097 — Package the durable runtime for the native interpreter
+
+- [ ] Reproduce the [acceptance case](README.md#acceptance) as a failing process test and record the affected hosts.
+- [ ] Resolve native SQLite library packaging, driver initialization and filesystem access on supported platforms. Test missing dependencies and unwritable storage without silent fallback or partial execution.
+- [ ] Record actual native and JVM processes, exact build identities and separate restart evidence. Test cross-host restoration only where the reviewed contract permits it. Otherwise demonstrate safe refusal.
+- [ ] Compare uninterrupted execution with fresh-process recovery. Record the event order, stored revisions, effect counts and refusal paths. Verify that observation alone makes no progress.
+- [ ] Update affected examples, fixtures, help and Writerside references. Follow the [RFC procedure](../../decisions/README.md#snapshot-and-runtime-compatibility-rfcs) before persistence or compatibility changes.
+- [ ] Run focused tests, `verifyFast` and `verifyAll`. Apply [Every increment](../../ROADMAP.md#every-increment) and the [Definition of Done](../../../AGENTS.md#definition-of-done), including applicable native checks under the delivery timing rules. Explain exclusions and record [results](verification.md).
