@@ -1,6 +1,29 @@
 # 088 — Verification
 
-Focused matrix passed on 2027-01-02. Aggregate verification is in progress.
+## 2027-01-02 UTC — Focused and fast verification
+
+Implementation `a5b554314ff3ffda4166b26f588bb332940c3a19` from `b6844eb58f0f03da48acc1247f5d57b6651e3238`.
+The [pinned scope](README.md) matches the target specification tree.
+
+Before 088 the per-feature tests did not combine child creation, signal
+acceptance, provider reconciliation and late replies or replay the fourth
+map reply through each queue. The first run failed to parse the test
+conditional. The next rejected an unqualified signal in the linked module.
+Corrected the fixture to compare with false and use http.Approval.
+No production changes were required.
+
+WorkerRecoveryTest compares each stored response, checkpoint and
+command with a direct JVM step. Independent review added losses after
+a claim and a reservation, a fenced first attempt, a confirmed replacement
+and SQL checks for both receipts. WorkerCompetitionTest exercises stale
+claims across JVMs. WorkerMapRecoveryTest halts the process after the
+fourth admission before acknowledgment and verifies the saved prefix,
+four resolutions and total 20 on redelivery. The 12 cases passed with
+no skips. See [restart guidance](../../../relang-docs/topics/reference-worker.md#restarting-after-interruption).
+Applied [Lemline fixture patterns](../076-worker-boundary/reuse.md) to
+the existing ReLang deployment fixtures without importing licensed code.
+No new guest syntax, diagnostics, lowering, Language Guide behavior,
+editor features, persisted formats or compatibility changes.
 
 ## Recovery matrix
 
@@ -21,3 +44,22 @@ Both external brokers used PostgreSQL image
 Single-node tests use deterministic clocks, a provider fixture and injected
 publication errors. Cluster failover, retention beyond an outage and live
 HTTP services are outside these results.
+
+## Standard checks before publication
+
+
+Ran `./gradlew --no-daemon --continue :relang-worker:test verifyExecutionGraph`
+and `./gradlew --no-daemon --continue verifyFast` on macOS arm64 with the Java 21
+toolchain, Node 24 and Python 3.13. Aggregate checks used an isolated copy
+of indexed inputs excluding unrelated untracked delivery examples.
+191 worker tests and 286 JVM conformance cases passed.
+All five independent review perspectives cleared. Skill, roadmap,
+automation and specification checks passed. Claude review and full
+verification pending.
+
+## Native qualification
+
+088 UNVERIFIED through 088. Run verifyNative on the combined reviewed
+candidate to compare Core interpreter and compiled step recovery,
+the managed runner, shared library and Python hosts. The worker module
+targets the JVM.
