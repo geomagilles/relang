@@ -2,6 +2,8 @@ package com.relang.worker;
 
 import com.relang.launcher.LaunchTarget;
 import com.relang.proto.StepProtos.StepRequest;
+import com.relang.proto.StepProtos.ResourceDiagnostic;
+import com.relang.proto.StepProtos.StepResponse;
 import org.postgresql.ds.PGSimpleDataSource;
 import org.sqlite.SQLiteDataSource;
 
@@ -108,6 +110,7 @@ public final class WorkerLauncher {
                 if (saved.isPresent()) {
                     var state = saved.get().state();
                     text.append("%s revision=%d status=%s%n".formatted(args[1], saved.get().revision(), state.getPositionCase()));
+                    text.append(blockers(args[1], saved.get()));
                     if (state.hasResult()) text.append(state.getResult());
                 }
                 text.append(diagnose(connection, args[1], null));
@@ -153,6 +156,16 @@ public final class WorkerLauncher {
         }
     }
 
+    private static String limit(String id, ResourceDiagnostic reason) {
+        return "%s ResourceLimit kind=%s bound=%s disposition=%s%n".formatted(id, reason.getKind(),
+                Long.toUnsignedString(reason.getBound()), reason.getDisposition());
+    }
+
+    private static String blockers(String id, WorkerStore.Snapshot saved) {
+        var blockers = saved.state().getBlockersList();
+        return blockers.isEmpty() ? "" : "%s blockers=%s%n".formatted(id, blockers);
+    }
+
     /** Report a selected input once, or all retained refusals during inspection. */
     private static String diagnose(Connection connection, String id, String record)
             throws SQLException {
@@ -175,6 +188,10 @@ public final class WorkerLauncher {
                 }
             }
         }
+        WorkerJournal.limit(connection, id).ifPresent(reason -> text.append(limit(id, reason)));
+        WorkerPolicy.error(connection, id).ifPresent(error -> text.append(
+                "%s InvalidPolicy family=%s operation=%s setting=%s%n".formatted(
+                        id, error.getFamily(), error.getOperation(), error.getSetting())));
         return text.toString();
     }
 
@@ -197,9 +214,16 @@ public final class WorkerLauncher {
         loop.enqueueDue(currentTimeMillis(), 100);
         for (var id : loop.pendingExecutions()) {
             var selected = loop.select(id, currentTimeMillis());
-            if (selected.isPresent() && loop.advanceSelected(id, selected.get()).isEmpty()) {
-                String report = db.transaction(c -> diagnose(c, id, selected.get().id()));
-                System.err.print(report);
+            if (selected.isPresent()) {
+                var response = loop.advanceSelected(id, selected.get());
+                if (response.isEmpty() || response.get().hasResourceLimit() || response.get().hasInvalidPolicy()
+                        || response.get().getState().getBlockersCount() > 0) {
+                    String report = db.transaction(c -> diagnose(c, id, selected.get().id())
+                            + new WorkerStore(db).load(c, id).map(saved -> blockers(id, saved)).orElse(""));
+                    System.err.print(report);
+                    response.filter(StepResponse::hasResourceLimit)
+                            .ifPresent(step -> System.err.print(limit(id, step.getResourceLimit())));
+                }
             }
             loop.children().poll(id, currentTimeMillis());
             loop.enqueueMatch(id, currentTimeMillis());

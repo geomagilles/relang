@@ -55,6 +55,27 @@ class WorkerLauncherTest {
         assertTrue(Files.readString(work.resolve("stderr")).contains("Quarantined frame"));
     }
 
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void reportsResourceLimitsAtStartAndAfterTimer(boolean afterTimer) throws Exception {
+        Files.writeString(work.resolve("limit.re"), (afterTimer ? "await timer(1ms)\n" : "") + """
+                var n = 2
+                var i = 0
+                while i < 21 { n = n * n; i += 1 }
+                n
+                """);
+        launch(0, "start", "limit.re", "--id", "job");
+        if (afterTimer) launch(0, "run", "limit.re", "--once");
+        launch(0, "run", "limit.re", "--once");
+        var errors = Files.readString(work.resolve("stderr"));
+        assertTrue(errors.contains("ResourceLimit kind="), errors);
+        var inspected = launch(0, "inspect", "job");
+        assertTrue(inspected.contains(afterTimer ? "status=CHECKPOINT" : "status=START"), inspected);
+        var reason = afterTimer ? "ResourceLimit kind=" : "blockers=[ResourceLimit]";
+        assertTrue(inspected.contains(reason), inspected);
+        assertTrue(errors.contains(reason), errors);
+    }
+
     @Test
     void showsRejectedStartEvenWithoutCheckpoint() throws Exception {
         Files.writeString(work.resolve("bad.re"), "await dispatch(\"price\", 1)");

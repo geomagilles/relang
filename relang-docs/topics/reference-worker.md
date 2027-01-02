@@ -61,6 +61,13 @@ before the first checkpoint or a stall alongside the last committed state.
 Admission failures without an inbox row appear on standard error by
 quarantine digest. Version 3 UUIDs are reserved for child IDs.
 
+A resource limit can also stop progress. Check the listener and `inspect`
+for a saved `ResourceLimit` blocker at start or an active limit with
+its kind, bound and disposition on a later input. The checkpoint stays
+at the last committed revision. Repeated polling cannot lift a limit.
+Check the recorded policy and use the worker host controls for recovery
+or cancellation.
+
 ## Loading and validating
 
 Compile a script with `com.relang.bytecode.StepProgram.compile(source)`.
